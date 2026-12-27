@@ -71,6 +71,11 @@ test('the README opens with the full demo and displays the plugin setup without 
   const readme=readFileSync('README.md','utf8')
   const visible=readme.replace(/<details>[\s\S]*?<\/details>/g,'')
   assert.match(visible,/^!\[.*?\]\(docs\/demos\/Busy-Codex-Classic\.gif\)/)
+  const intro=visible.split('## Install the Codex plugin')[0]
+  assert.ok(intro.includes('## Pick a look') && intro.includes('(docs/looks.gif)'))
+  for(const look of ['classic','sprout','wizard','crown','headphones','santa','space','plugin']){
+    assert.ok(intro.includes('https://rishigith.github.io/busy-codex/#'+look))
+  }
   assert.ok(visible.includes('codex plugin marketplace add RishiGitH/busy-codex\ncodex plugin add busy-codex@busy-pets'))
   assert.ok(visible.includes('Use the Busy Codex plugin to add the Classic pet.'))
   for(const variant of ['Classic','Santa','Space']){

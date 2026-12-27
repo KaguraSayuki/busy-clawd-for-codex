@@ -2,13 +2,31 @@
 
 # Busy Codex
 
-A little blue cloud for Codex. It thinks for a moment, ducks behind your message box and pops up at a keyboard. When the agents show up, they each get a laptop.
+A pixel cloud that acts out your local Codex work. When subagents join, each gets a tiny laptop.
 
-**[Set up the live crew in Codex ↗](https://rishigith.github.io/busy-codex/#plugin)** · [Manual install](#install-the-codex-plugin) · [Add just a pet](https://rishigith.github.io/busy-codex/) · [Santa and Space GIFs](#meet-the-crews) · [Controls and terminal mode](ADVANCED.md)
+**[Set up the live crew ↗](https://rishigith.github.io/busy-codex/#plugin)**　·　**[Add a single pet ↗](https://rishigith.github.io/busy-codex/)**　·　[Install commands](#install-the-codex-plugin)　·　[Controls](ADVANCED.md#mac-controls)
+
+## Pick a look
+
+[![Seven animated pets, from the Classic cloud to Santa and an astronaut with a tiny passenger](docs/looks.gif)](https://rishigith.github.io/busy-codex/)
+
+[Classic](https://rishigith.github.io/busy-codex/#classic) · [Sprout](https://rishigith.github.io/busy-codex/#sprout) · [Wizard](https://rishigith.github.io/busy-codex/#wizard) · [Crown](https://rishigith.github.io/busy-codex/#crown) · [Headphones](https://rishigith.github.io/busy-codex/#headphones) · [Santa](https://rishigith.github.io/busy-codex/#santa) · [Space](https://rishigith.github.io/busy-codex/#space)
+
+Choose a name above, then click **Add pet to Codex**. Each pet has nine animations and works without hooks or session access. [Pet setup help](#add-a-native-pet)
+
+## Meet the crews
+
+The opening GIF features **Classic**. Right-click the Mac cloud and open **Settings → Crews** to try all 22 teams. The demos show scripted turns above an illustrated composer.
+
+| [Santa’s workshop ↗](docs/demos/Busy-Codex-Santa.gif) | [Space mission ↗](docs/demos/Busy-Codex-Space.gif) |
+| :---: | :---: |
+| ![Santa and his helpers at their laptops](docs/demos/Busy-Codex-Santa.gif) | ![An astronaut and a tiny space crew](docs/demos/Busy-Codex-Space.gif) |
 
 ## Install the Codex plugin
 
-[Open crew setup](https://rishigith.github.io/busy-codex/#plugin) and click **Set up in Codex**. A local chat opens with the install request ready to review. Press **Send**, then review the two Busy Codex hooks under **Settings → Hooks**. Once trusted, the crew starts on your next local prompt. No separate launch command or terminal to keep open.
+1. [Open crew setup](https://rishigith.github.io/busy-codex/#plugin) and click **Set up in Codex**. Review the draft in a local chat and press **Send**.
+2. Open **Settings → Hooks** or type `/hooks` in the CLI. Review **SessionStart** and **UserPromptSubmit** under `busy-codex@busy-pets`. Trust them if you’re comfortable with the [local activity reader](ADVANCED.md#how-live-activity-works).
+3. Send a local prompt. The crew starts automatically. Up to five helpers appear while subagents are working and leave when they finish, including in persistent chats.
 
 **If the app didn’t open**, paste this request into a local Codex chat.
 
@@ -33,16 +51,19 @@ codex plugin marketplace upgrade busy-pets
 codex plugin add busy-codex@busy-pets
 ```
 
-1. In the desktop app, open **Settings → Hooks** or **Review hooks**. In the CLI, type `/hooks`. If the plugin hasn’t appeared yet, restart the app after your current work finishes.
-2. Review **SessionStart** and **UserPromptSubmit** from `busy-codex@busy-pets`. Trust them if you’re comfortable with the [local activity reader](ADVANCED.md#how-live-activity-works). Codex may request another review after updates.
-3. Send a prompt in a new **local** chat. The cloud starts automatically. To see helpers, try this in a project.
+If the hooks are missing, reopen the app after your current work finishes. Codex may request another review after an update.
+
+**Try two helpers** in a project.
 
 ```text
 Use two subagents in parallel. Have one review this project’s README and the other
 inspect its tests. Summarize what they find without editing files.
 ```
 
-The GIF shows a scripted turn above an illustrated composer. Live helpers appear only while Codex runs subagents, up to five at once. Persistent mode alone doesn’t create helpers. Right-click the Mac cloud to choose **Crews**, **Motion** or **Quit**. The next session can start it again.
+Right-click the Mac cloud to change **Motion** settings or **Quit Busy Codex**. Disable both hooks to prevent future launches.
+
+<details>
+<summary><strong>System requirements and privacy</strong></summary>
 
 | Where you work | What opens automatically |
 | --- | --- |
@@ -52,13 +73,11 @@ The GIF shows a scripted turn above an illustrated composer. Live helpers appear
 
 The crew reads recent local Codex session logs and keeps animation state on your machine. Cloud-only chats, headless systems and workspaces that block [plugin hooks](https://learn.chatgpt.com/docs/hooks#plugin-bundled-hooks) can’t start it. [Troubleshooting, privacy and removal](ADVANCED.md#automatic-startup)
 
-## Pick a look
+</details>
 
-[![Seven animated pets, from the Classic cloud to Santa and an astronaut with a tiny passenger](docs/looks.gif)](https://rishigith.github.io/busy-codex/)
+## Add a native pet
 
-[Classic](https://rishigith.github.io/busy-codex/#classic) · [Sprout](https://rishigith.github.io/busy-codex/#sprout) · [Wizard](https://rishigith.github.io/busy-codex/#wizard) · [Crown](https://rishigith.github.io/busy-codex/#crown) · [Headphones](https://rishigith.github.io/busy-codex/#headphones) · [Santa](https://rishigith.github.io/busy-codex/#santa) · [Space](https://rishigith.github.io/busy-codex/#space)
-
-**Only want one pet?** Choose a look above and click **Add pet to Codex**. That installs a native pet with nine states, including working, reviewing and waving. It needs no hooks or log access. The live crew is separate, so you can keep your existing pet. [Pet settings and supported clients](https://learn.chatgpt.com/docs/pets)
+You can keep your current native pet while using the live crew. [Pet settings and supported clients](https://learn.chatgpt.com/docs/pets)
 
 With the plugin installed, you can also ask for a pet by name.
 
@@ -91,23 +110,7 @@ Create the pets directory if necessary. Refresh **Settings → Pets** and choose
 
 </details>
 
-## Meet the crews
-
-**Classic** opens this page with a wizard, a sprout and a helper in headphones. The [live companion](ADVANCED.md) follows local Codex session activity and can show up to five agents. In the Mac wardrobe, open **Crews** to switch between 22 teams.
-
-### Santa’s workshop
-
-Two elves and a reindeer help Santa get the tests passing. [Open the Santa GIF](docs/demos/Busy-Codex-Santa.gif) · [Add Santa as a pet](https://rishigith.github.io/busy-codex/#santa)
-
-![Santa thinks, pops up at his desk and sends a paper plane to the workshop crew](docs/demos/Busy-Codex-Santa.gif)
-
-### Space mission
-
-A tiny astronaut, an alien and a crewmate in headphones report for duty. [Open the Space GIF](docs/demos/Busy-Codex-Space.gif) · [Add Space as a pet](https://rishigith.github.io/busy-codex/#space)
-
-![A blue astronaut codes with three helpers, then jumps for joy](docs/demos/Busy-Codex-Space.gif)
-
-### More live animations
+## More live animations
 
 <table>
 <tr>
