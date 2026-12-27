@@ -90,3 +90,16 @@ footer a:hover{text-decoration:underline}
 .plugin pre{white-space:pre-wrap;overflow-wrap:anywhere}
 .plugin a{font-weight:600}
 @media(max-width:480px){.plugin{padding:16px}.plugin pre{font-size:11px}}
+
+.actions{display:flex;align-items:center;justify-content:center;gap:14px;width:min(100%,538px)}
+.actions .primary{font-size:16px}
+.actions #install{background:white;color:var(--ink);border:1px solid #bfcbe4;box-shadow:0 3px 0 #d6dded}
+.actions #install:hover{background:#f5f8ff}
+.plugin h3{font-size:16px;margin:20px 0 0}
+.crew{aspect-ratio:608/196;margin-top:14px;display:block;border-radius:12px;width:100%;image-rendering:pixelated}
+@media(max-width:540px){
+  .actions{flex-direction:column;gap:12px}
+  .actions #install{margin-top:0;height:44px;font-size:15px}
+}
+#plugin{scroll-margin-top:30px}
+@media(prefers-reduced-motion:reduce){.crew{display:none}}

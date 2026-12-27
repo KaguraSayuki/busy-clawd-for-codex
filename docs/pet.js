@@ -42,7 +42,7 @@
     $('request').textContent='Add '+name+' to my local Codex pet picker from https://rishigith.github.io/busy-codex/pets/'+id+'.zip. Copy only pet.json and spritesheet.webp into a new '+id+' folder under my Codex pets directory. Keep existing pets and settings unchanged.'
     $('pet-name').textContent=name
     $('prompt').textContent='Use the Busy Codex plugin to add the '+title(slug)+' pet.'
-    $('how').textContent='Opens the pet installer in the desktop app.'
+    $('how').textContent='The crew follows agents. The pet button adds one cloud.'
     frame=0;cycle=0
     refresh()
   }
@@ -61,7 +61,14 @@
     options.push(option)
     $('looks').append(button)
   }
-  const initial=()=>select(options.find(o=>o.slug===location.hash.slice(1))||options[0])
+  const initial=()=>{
+    if(active&&location.hash==='#plugin'){
+      history.replaceState({look:active.slug},'','#plugin')
+      return
+    }
+    const look=location.hash==='#plugin'?history.state?.look:location.hash.slice(1)
+    select(options.find(o=>o.slug===look)||options[0])
+  }
   initial()
   window.addEventListener('hashchange',initial)
   $('back').onclick=()=>change(-1)
@@ -71,7 +78,7 @@
   $('install').onclick=()=>{
     $('how').textContent='Confirm in the desktop app, then type /pet. If nothing opened, use the options below.'
   }
-  for(const [button,source] of [['copy-request','request'],['copy','commands'],['copy-prompt','prompt']]){
+  for(const [button,source] of [['copy-setup','setup'],['copy-request','request'],['copy','commands'],['copy-prompt','prompt']]){
     const label=$(button).textContent
     $(button).onclick=async()=>{
       try{

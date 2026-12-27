@@ -4,6 +4,7 @@ import WebKit
 
 private let html = URL(fileURLWithPath: CommandLine.arguments.dropFirst().first ?? "").standardizedFileURL.resolvingSymlinksInPath()
 private let smoke = CommandLine.arguments.dropFirst(2).contains("--smoke-test")
+private let plugin = CommandLine.arguments.dropFirst(2).contains("--plugin")
 
 private func fail(_ message: String) -> Never {
     FileHandle.standardError.write(Data("Busy Codex: \(message)\n".utf8))
@@ -81,6 +82,7 @@ private final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandle
         guard html.pathExtension == "html", FileManager.default.isReadableFile(atPath: html.path)
             else { fail("expected a readable HTML file as the first argument") }
         let config = WKWebViewConfiguration()
+        if smoke { config.websiteDataStore = .nonPersistent() }
         let bridge = config.userContentController
         bridge.add(self, name: "busy")
         if let saved = prefs.string(forKey: "busy-codex"),
@@ -142,6 +144,15 @@ private final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandle
         }
     }
 
+    // Report the rendered canvas width, including agents playing their exit animation.
+    // No session information or settings travel back over the plugin's stdout pipe.
+    private func reportWidth(ready: Bool = false) {
+        guard plugin && loaded else { return }
+        let count = Int((width - 96) / 38)
+        let line = ready ? #"{"ready":true,"helpers":\#(count)}"# : #"{"helpers":\#(count)}"#
+        FileHandle.standardOutput.write(Data((line + "\n").utf8))
+    }
+
     private func receive(_ doing: [String: Any]) {
         latest = doing
         guard loaded else { return }
@@ -150,26 +161,35 @@ private final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandle
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        loaded = true
-        if let latest { receive(latest) }
-        if smoke {
-            // Exercise the bridge without opening a window or changing the user's choices.
-            receive(["act": "command", "task": "command", "computer": 0, "helpers": [], "born": 0])
-            webView.evaluateJavaScript("""
-                (() => {
-                    if (location.search !== '?native=1' || !document.body.classList.contains('floating')) return false;
-                    if (document.getElementById('status').textContent !== 'Running a command') return false;
-                    window.showSettings(true);
-                    const ok = !document.body.classList.contains('floating') &&
-                        document.querySelectorAll('#panel canvas').length > 1;
-                    document.getElementById('close').click();
-                    return ok && document.body.classList.contains('floating');
-                })()
-                """) { result, error in
-                guard result as? Bool == true else { fail(error?.localizedDescription ?? "native UI failed") }
-                print("Busy Codex WebKit smoke test passed")
-                exit(0)
+        webView.evaluateJavaScript("""
+            typeof window.updateDoing === 'function' && typeof window.showSettings === 'function'
+                && document.body.classList.contains('floating') && !!document.querySelector('#actor')
+            """) { [weak self] result, error in
+                guard let self else { return }
+                guard result as? Bool == true else { fail(error?.localizedDescription ?? "native UI failed to load") }
+                self.loaded = true
+                self.reportWidth(ready: true)
+                if let latest = self.latest { self.receive(latest) }
+                if smoke { self.smokeTest() }
             }
+    }
+    private func smokeTest() {
+        // Exercise the bridge without opening a window or changing the user's choices.
+        receive(["act": "command", "task": "command", "computer": 0, "helpers": [], "born": 0])
+        view.evaluateJavaScript("""
+            (() => {
+                if (location.search !== '?native=1' || !document.body.classList.contains('floating')) return false;
+                if (document.getElementById('status').textContent !== 'Running a command') return false;
+                window.showSettings(true);
+                const ok = !document.body.classList.contains('floating') &&
+                    document.querySelectorAll('#panel canvas').length > 1;
+                document.getElementById('close').click();
+                return ok && document.body.classList.contains('floating');
+            })()
+            """) { result, error in
+            guard result as? Bool == true else { fail(error?.localizedDescription ?? "native UI failed") }
+            if !plugin { print("Busy Codex WebKit smoke test passed") }
+            exit(0)
         }
     }
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!,
@@ -194,6 +214,7 @@ private final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandle
         if let value = data["width"] as? Double, value != width, (96...286).contains(value) {
             width = value
             if !settings { layout() }
+            reportWidth()
         }
         if !smoke {
             if let value = data["settings"] as? Bool { setSettings(value) }

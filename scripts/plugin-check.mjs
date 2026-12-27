@@ -1,0 +1,78 @@
+// Run on a logged-in Mac. Only synthetic sessions and a private plugin copy
+// are used. The real Codex profile and the user's hook approvals are untouched.
+import assert from 'node:assert/strict'
+import {execFile} from 'node:child_process'
+import {appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import {setTimeout as wait} from 'node:timers/promises'
+import {promisify} from 'node:util'
+
+assert.equal(process.platform,'darwin','Run the native integration test on macOS')
+const temp=mkdtempSync(join(tmpdir(),'Busy Codex test '))
+const root=join(temp,'test plugin')
+const sessions=join(temp,'sessions')
+const data=join(temp,'plugin data')
+const status=join(data,'crew.json')
+const lock=join(data,'crew.pid')
+const read=()=>existsSync(status)?JSON.parse(readFileSync(status,'utf8')):null
+const until=async predicate=>{
+  for(let i=0;i<120;i++){
+    if(predicate(read()))return read()
+    await wait(120)
+  }
+  assert.fail('Timed out waiting for the Mac overlay. Last state '+JSON.stringify(read()))
+}
+const stop=async()=>{
+  const s=read()
+  if(s && existsSync(lock) && String(s.pid)===readFileSync(lock,'utf8'))process.kill(s.pid,'SIGTERM')
+  await until(s=>!s&&!existsSync(lock))
+}
+try{
+  cpSync('plugins/busy-codex',root,{recursive:true})
+  mkdirSync(sessions)
+  mkdirSync(data)
+  const {hooks}=JSON.parse(readFileSync(join(root,'hooks/hooks.json')))
+  const trigger=async event=>{
+    const {command}=hooks[event][0].hooks[0]
+    const result=promisify(execFile)('/bin/sh',['-c',command],{cwd:temp,timeout:4500,
+      env:{HOME:temp,PATH:'/usr/bin:/bin',PLUGIN_DATA:data,PLUGIN_ROOT:root,CODEX_HOME:temp}})
+    result.child.stdin.end(JSON.stringify({prompt:'PRIVATE TEST PROMPT'}))
+    const {stdout,stderr}=await result
+    assert.equal(stdout+stderr,'')
+  }
+  const record=(id,type,payload)=>appendFileSync(join(sessions,id+'.jsonl'),JSON.stringify({timestamp:new Date(),type,payload})+'\n')
+  const start=(id,parent)=> {
+    record(id,'session_meta',{id,parent_thread_id:parent})
+    record(id,'event_msg',{type:'task_started'})
+  }
+  start('desk')
+  writeFileSync(lock,'2147483646') // abandoned owner
+  await Promise.all(['SessionStart','SessionStart','UserPromptSubmit','UserPromptSubmit'].map(trigger))
+  const {pid}=await until(s=>s?.display==='overlay'&&s.act==='ponder')
+  for(let i=1;i<=3;i++)start('private-helper-'+i,'desk')
+  start('other')
+  await until(s=>s?.agents===3 && s.drawn===3)
+  await trigger('UserPromptSubmit')
+  for(let i=4;i<=5;i++)start('private-helper-'+i,'desk')
+  const crew=await until(s=>s?.agents===5&&s.drawn===5)
+  assert.equal(crew.pid,pid)
+  assert.doesNotMatch(JSON.stringify(crew),/private|desk|prompt/i)
+  for(let i=1;i<=5;i++)record('private-helper-'+i,'event_msg',{type:'task_complete'})
+  await until(s=>s?.agents===0&&s.drawn===0)
+  await stop()
+  await trigger('UserPromptSubmit')
+  const next=await until(s=>s?.display==='overlay')
+  assert.notEqual(next.pid,pid)
+  await stop()
+  writeFileSync(join(data,'paused'),'')
+  await trigger('UserPromptSubmit')
+  await wait(500)
+  assert.equal(read(),null)
+  await trigger('SessionStart')
+  await until(s=>s?.display==='overlay')
+  console.log('Mac hooks passed. Concurrent startup, stale lock recovery, 3 → 5 → 0 helpers, prompt recovery, quit and new session.')
+}finally{
+  await stop()
+  rmSync(temp,{recursive:true,force:true})
+}

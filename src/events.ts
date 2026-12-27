@@ -8,6 +8,10 @@ const POLL = 350
 const STALE = 10 * 60_000
 const TAIL = 512 * 1024
 const MAX_ACTIVE = 48
+// A spawn is a useful provisional signal until its child log arrives. A child
+// doing real work stays visible longer, even while its parent is quiet.
+const SPAWN_GRACE = 30_000
+const HELPER_FRESH = 120_000
 
 // Only use a log's structural fields. In particular, never pass through messages,
 // arguments, outputs, paths, tool names, model reasoning, IDs or account data.
@@ -29,6 +33,7 @@ function tool(name: string): OwnWork | 'team' {
 type Agent = { active: boolean; at: number; cut?: Cut }
 type Track = {
   id: string; parent: string; cwd: string; offset: number; size: number; inode: number; mtime: number; latest: number
+  activity: number; turn: number; nested: boolean
   active: boolean; act: Act; task: OwnWork | null; computer: number; until: number
   shell?: Shell; spent?: Spent; cut?: Cut; compacted?: boolean
   agents: Map<string, Agent>
@@ -47,6 +52,7 @@ function consume(t: Track, record: Fields, now: number, nextMail: () => number) 
   if (now - time > STALE) return
   t.latest = Math.max(t.latest, time)
   const show = (act: Act, duration = 0) => {
+    t.activity = time
     t.act = act
     t.until = duration ? time + duration : 0
     t.active = !['idle', 'pause', 'done', 'lost', 'spent'].includes(act)
@@ -60,10 +66,11 @@ function consume(t: Track, record: Fields, now: number, nextMail: () => number) 
     show(act, finished ? 1800 : 0)
   }
   const agent = (id: string, status: string) => {
+    status = status.toLowerCase()
     if (!id || status === 'interacted') return
     const cut = /fail|errored/.test(status) ? 'failed' : /shutdown|abort|closed|stopped/.test(status) ? 'stopped' : undefined
     if (t.agents.size >= 64) t.agents.delete(t.agents.keys().next().value ?? '')
-    t.agents.set(id, { active: !cut && !/complete|finished/.test(status), at: time, ...(cut && { cut }) })
+    t.agents.set(id, { active: /^(started|running|pending_init|pendinginit|resumed|in_progress)$/.test(status), at: time, ...(cut && { cut }) })
   }
   const send = (way: Mail['way'], target?: string) => {
     if (now - time < 2500) t.mail = [...t.mail.slice(-3), { id: nextMail(), way, ...(target && { target }) }]
@@ -101,6 +108,7 @@ function consume(t: Track, record: Fields, now: number, nextMail: () => number) 
   switch (kind) {
     case 'task_started':
     case 'turn_started':
+      t.turn = time
       t.task = null
       t.computer = (t.computer + 1) % 5
       t.mail = []
@@ -150,7 +158,7 @@ function consume(t: Track, record: Fields, now: number, nextMail: () => number) 
     case 'web_search_begin': work('web'); break
     case 'web_search_end': work('web', true); break
     case 'mcp_tool_call_begin': work(tool(str(fields(p.invocation).tool))); break
-    case 'collab_agent_spawn_end': agent(str(p.new_agent_id), str(p.status)); break
+    case 'collab_agent_spawn_end': agent(str(p.new_agent_id), str(p.status) || 'started'); break
     case 'collab_close_end': agent(str(p.receiver_thread_id), 'closed'); break
     case 'collab_waiting_end':
       for (const [id, status] of Object.entries(fields(p.statuses))) agent(id, str(status) || Object.keys(fields(status))[0] || '')
@@ -165,7 +173,7 @@ function consume(t: Track, record: Fields, now: number, nextMail: () => number) 
           const status = str(item.kind)
           if (status === 'interacted') send('out', id)
           else agent(id, status)
-          work('team', true)
+          if (t.active || t.agents.get(id)?.active) work('team', true)
           break
         }
         case 'CommandExecution': {
@@ -230,7 +238,7 @@ function update(path: string, previous: Track | undefined, now: number, nextMail
       const parent = str(spawn.parent_thread_id) || str(m.parent_thread_id)
       const id = str(m.id) || str(m.session_id)
       if (!id) return
-      t = { id, parent, cwd: str(m.cwd), offset: end + 1, size, inode, mtime, latest: 0, active: false, act: 'idle',
+      t = { id, parent, nested: Number(spawn.depth) > 1, turn: 0, activity: 0, cwd: str(m.cwd), offset: end + 1, size, inode, mtime, latest: 0, active: false, act: 'idle',
         task: null, computer: 0, until: 0, agents: new Map(), mail: [] }
     }
     t.mtime = mtime
@@ -248,6 +256,60 @@ function update(path: string, previous: Track | undefined, now: number, nextMail
   } finally { closeSync(fd) }
 }
 
+type Root = Pick<Track, 'id' | 'cwd' | 'latest' | 'mtime' | 'turn' | 'agents' | 'mail' | 'active' | 'act' |
+  'until' | 'task' | 'computer' | 'compacted' | 'shell' | 'spent'>
+
+// Resolve a close or failure before ranking sessions. Otherwise a finished agent
+// can keep its parent selected when another chat still has real work to show.
+function crew(root: Root, children: Track[], now: number) {
+  const agents = new Map(root.agents)
+  for (const [id, agent] of agents) {
+    if (agent.active && now - agent.at > SPAWN_GRACE) agents.delete(id)
+  }
+  let lastWork = 0
+  for (const child of children) {
+    if (!child.activity || child.activity < root.turn) continue
+    const event = agents.get(child.id)
+    if (event && !event.active && event.at >= child.activity) continue
+    const active = child.active && now - child.activity <= HELPER_FRESH
+    agents.set(child.id, { active, at: child.activity, ...(child.cut && { cut: child.cut }) })
+    if (active) lastWork = Math.max(lastWork, child.activity)
+  }
+  const live = root.active || (root.act === 'idle' && !!lastWork)
+  const rank = !live ? 0 : lastWork ? 3 : [...agents.values()].some(agent => agent.active) ? 2 : 1
+  return { root, agents, rank, latest: Math.max(root.latest, lastWork) }
+}
+
+function select(all: Track[], options: WatchOptions, now: number, current: string) {
+  const children = new Map<string, Track[]>()
+  const roots: Root[] = []
+  const known = new Set(all.map(t => t.id))
+  for (const t of all) {
+    if (options.session ? t.id === options.session : !t.parent) roots.push(t)
+    if (!t.parent) continue
+    const group = children.get(t.parent) ?? []
+    group.push(t)
+    children.set(t.parent, group)
+  }
+  // A parent waiting for a long job can fall outside the bounded file scan.
+  // Reconstruct only its desk from a fresh direct child, never its transcript.
+  for (const [id, group] of children) {
+    if (known.has(id) || (options.session && options.session !== id)) continue
+    const child = group.find(c => !c.nested && c.active && now - c.activity <= HELPER_FRESH)
+    if (!child) continue
+    roots.push({ id, cwd: child.cwd, latest: 0, mtime: 0, turn: 0, agents: new Map(), mail: [],
+      active: true, act: 'team', until: 0, task: null, computer: 0 })
+  }
+  const selected = roots
+    .filter(t => !options.cwd || (t.cwd && resolve(t.cwd) === resolve(options.cwd)))
+    .map(t => crew(t, children.get(t.id) ?? [], now))
+    .sort((a, b) => b.rank - a.rank ||
+      // Keep a live crew together while two parents and their helpers alternate writes.
+      (a.rank === 3 ? Number(b.root.id === current) - Number(a.root.id === current) : 0) ||
+      b.latest - a.latest || b.root.mtime - a.root.mtime)[0]
+  return { selected, children }
+}
+
 const idle = (): Doing => ({ act: 'idle', task: null, computer: 0, helpers: [], born: 0 })
 
 /** Read recent session tails and return a function to stop polling. */
@@ -255,7 +317,7 @@ export function watch(options: WatchOptions, emit: (doing: Doing) => void): () =
   const dir = join(options.home || process.env.CODEX_HOME || join(homedir(), '.codex'), 'sessions')
   const tracks = new Map<string, Track>()
   const ids = new Map<string, number>()
-  let born = 0, mail = 0, lastScan = 0, previous = ''
+  let born = 0, mail = 0, lastScan = 0, previous = '', current = ''
   const nextMail = () => ++mail
   const number = (key: string) => {
     if (!ids.has(key)) {
@@ -282,32 +344,33 @@ export function watch(options: WatchOptions, emit: (doing: Doing) => void): () =
       } catch { tracks.delete(path) }
     }
     const all = [...tracks.values()].filter(t => now - t.latest <= STALE)
-    const root = all.filter(t => (options.session ? t.id === options.session : !t.parent)
-      && (!options.cwd || (t.cwd && resolve(t.cwd) === resolve(options.cwd))))
-      .sort((a, b) => Number(b.active) - Number(a.active) || b.latest - a.latest || b.mtime - a.mtime)[0]
+    const { selected, children } = select(all, options, now, current)
+    current = selected?.root.id ?? ''
     const doing = idle()
-    if (root) {
+    if (selected) {
+      const { root, agents, rank } = selected
       let act = root.act
       if (root.until && now >= root.until) act = root.active ? 'think' : 'idle'
       // Don't replay a finished response on first opening the companion.
-      if (!previous && act === 'done') root.act = act = 'idle'
+      if (!previous && act === 'done') {
+        root.until = now
+        act = 'idle'
+      }
       if (!previous) root.mail = []
       const helpers: number[] = []
       const tiny: { id: number; of: number }[] = []
       const cut: { id: number; how: Cut }[] = []
-      const agents = new Map(root.agents)
-      for (const child of all) {
-        if (child.parent !== root.id || (agents.get(child.id)?.at ?? 0) > child.latest) continue
-        agents.set(child.id, { active: child.active, at: child.latest, ...(child.cut && { cut: child.cut }) })
-      }
       for (const [key, agent] of agents) {
+        if (!agent.active && !agent.cut) continue
         const id = number(key)
         if (agent.cut) cut.push({ id, how: agent.cut })
-        if (!agent.active || !root.active) continue
+        if (!agent.active || rank < 2) continue
         helpers.push(id)
-        for (const child of all) if (child.parent === key && child.active) tiny.push({ id: number(child.id), of: id })
+        for (const child of children.get(key) ?? []) {
+          if (child.active && child.activity >= root.turn && now - child.activity <= HELPER_FRESH) tiny.push({ id: number(child.id), of: id })
+        }
       }
-      if (act === 'think' && helpers.length) act = 'team'
+      if (helpers.length && (act === 'think' || act === 'ponder' || act === 'idle')) act = 'team'
       const notes = root.mail.map(({ id, way, target }) => ({ id, way, ...(target && { to: number(target) }) }))
       Object.assign(doing, { act, task: act === 'idle' ? null : root.task, computer: root.computer, born,
         helpers: helpers.sort((a, b) => a - b), cut, tiny, mail: notes, isCompacted: root.compacted,

@@ -1,0 +1,18 @@
+#!/bin/sh
+# Build the plugin's universal macOS host using Apple's command line tools.
+set -eu
+cd "$(dirname "$0")/.."
+build=$(mktemp -d "${TMPDIR:-/tmp}/busy-codex.XXXXXXXX")
+trap 'rm -rf "$build"' EXIT
+out=plugins/busy-codex/runtime
+mkdir -p "$out"
+
+for arch in arm64 x86_64; do
+    xcrun --sdk macosx swiftc -swift-version 5 -O -module-name BusyCodex \
+        -target "$arch-apple-macos12.0" native/BusyCodex.swift -o "$build/$arch"
+done
+xcrun lipo -create "$build/arm64" "$build/x86_64" -output "$build/BusyCodex"
+xcrun lipo "$build/BusyCodex" -verify_arch arm64 x86_64
+codesign --force --sign - --timestamp=none --identifier io.github.busy-codex.desktop "$build/BusyCodex"
+codesign --verify --strict --all-architectures "$build/BusyCodex"
+mv "$build/BusyCodex" "$out/BusyCodex"

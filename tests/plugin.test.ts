@@ -1,0 +1,48 @@
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import {existsSync, readFileSync, statSync} from 'node:fs'
+import {resolve} from 'node:path'
+import {spawnSync} from 'node:child_process'
+
+const root=resolve('plugins/busy-codex')
+const json=(file:string)=>JSON.parse(readFileSync(file,'utf8'))
+
+test('the marketplace installs a single compatible manifest and two nonblocking hooks',()=>{
+  const entry=json('.agents/plugins/marketplace.json').plugins[0]
+  assert.equal(resolve(entry.source.path),root)
+  // The portable overlay takes precedence and suppresses both hooks on Codex 0.166.
+  assert.equal(existsSync(root+'/plugin.json'),false)
+  const plugin=json(root+'/.codex-plugin/plugin.json')
+  assert.equal(plugin.name,entry.name)
+  assert.equal(plugin.version,json('package.json').version)
+  const hooks=json(resolve(root,plugin.hooks)).hooks
+  assert.deepEqual(Object.keys(hooks),['SessionStart','UserPromptSubmit'])
+  for(const [event,mode] of [['SessionStart','session'],['UserPromptSubmit','prompt']]){
+    const command=hooks[event][0].hooks[0]
+    assert.equal(command.async,true)
+    assert.equal(command.command,'/bin/sh "$PLUGIN_ROOT/hooks/start.sh" '+mode)
+    assert.ok(command.commandWindows.includes('live.mjs'))
+    assert.ok(command.commandWindows.endsWith(' '+mode))
+    assert.ok(command.timeout<=5)
+  }
+  const guide=readFileSync('README.md','utf8')
+  for(const term of ['SessionStart','UserPromptSubmit','Settings → Hooks','codex plugin marketplace upgrade busy-pets'])assert.ok(guide.includes(term))
+})
+test('the plugin ships the renderer, watcher and both Mac slices without package installation',()=>{
+  for(const name of ['index.html','style.css','web.js','mark.svg','live.mjs','BusyCodex']){
+    assert.ok(statSync(root+'/runtime/'+name).size>0)
+  }
+  const host=readFileSync(root+'/runtime/BusyCodex')
+  assert.equal(host.readUInt32BE(0),0xcafebabe)
+  assert.equal(host.readUInt32BE(4),2)
+  assert.deepEqual([host.readUInt32BE(8),host.readUInt32BE(28)].sort(),[0x1000007,0x100000c].sort())
+})
+test('remote shells quietly discard hook input without starting a display',{skip:process.platform==='win32'},()=>{
+  const r=spawnSync('/bin/sh',[root+'/hooks/start.sh','prompt'],{
+    env:{...process.env,PLUGIN_ROOT:root,SSH_CONNECTION:'remote',CODEX_HOME:root+'/never-created'},
+    input:'{"prompt":"private example"}',encoding:'utf8',timeout:5000
+  })
+  assert.equal(r.status,0)
+  assert.equal(r.stdout+r.stderr,'')
+  assert.equal(existsSync(root+'/never-created'),false)
+})

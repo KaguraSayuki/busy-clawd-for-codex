@@ -4,26 +4,52 @@
 
 A little blue cloud for Codex. It thinks for a moment, ducks behind your message box and pops up at a keyboard. When the agents show up, they each get a laptop.
 
-**[Add a pet to Codex](https://rishigith.github.io/busy-codex/)** · [Install the plugin](#install-the-codex-plugin) · [Get the live crew](ADVANCED.md) · [Santa and Space GIFs](#meet-the-crews)
-
-The GIF is a scripted demo of the **Mac overlay** with an illustrated composer. For the full crew, follow the [Mac or terminal guide](ADVANCED.md). For a single pet, choose a look in the gallery and click **Add to Codex**. The desktop app handles the animations. No terminal or separate app needed.
+**[Install the live crew](#install-the-codex-plugin)** · [Add just a pet](https://rishigith.github.io/busy-codex/) · [Santa and Space GIFs](#meet-the-crews) · [Controls and terminal mode](ADVANCED.md)
 
 ## Install the Codex plugin
 
-The optional plugin lets you add a pet by name. Run these two commands in a terminal with Git and the Codex CLI.
+Install once, review two hooks, then use Codex as usual. The plugin starts the animation on your first local prompt. There’s no separate launch command, build step or terminal to keep open.
+
+**Paste this into a local Codex chat** if you’d like Codex to handle the install.
+
+```text
+Install the Busy Codex live crew from RishiGitH/busy-codex using the Codex CLI.
+Add the marketplace (upgrade busy-pets if already added), then install busy-codex@busy-pets.
+Leave my pet and hook approvals unchanged. Show me where to review both hooks.
+```
+
+**Or run these commands once** with Git and a current Codex CLI.
 
 ```sh
 codex plugin marketplace add RishiGitH/busy-codex
 codex plugin add busy-codex@busy-pets
 ```
 
-**Copy this prompt into a new local Codex chat.**
+**Already have the pet-only plugin?** Upgrade it once.
 
-```text
-Use the Busy Codex plugin to add the Classic pet.
+```sh
+codex plugin marketplace upgrade busy-pets
+codex plugin add busy-codex@busy-pets
 ```
 
-Replace `Classic` with any look below. Refresh **Settings → Pets**, select the new pet and type `/pet` to show it. In a supported Codex CLI session, type `/pets`.
+1. In the desktop app, open **Settings → Hooks** or **Review hooks**. In the CLI, type `/hooks`. If the plugin hasn’t appeared yet, restart the app after your current work finishes.
+2. Review **SessionStart** and **UserPromptSubmit** from `busy-codex@busy-pets`. Trust them if you’re comfortable with the [local activity reader](ADVANCED.md#how-live-activity-works). Codex may request another review after updates.
+3. Send a prompt in a new **local** chat. The cloud starts automatically. To see helpers, try this in a project.
+
+```text
+Use two subagents in parallel. Have one review this project’s README and the other
+inspect its tests. Summarize what they find without editing files.
+```
+
+The GIF shows a scripted turn above an illustrated composer. Live helpers appear only while Codex runs subagents, up to five at once. Persistent mode alone doesn’t create helpers. Right-click the Mac cloud to choose **Crews**, **Motion** or **Quit**. The next session can start it again.
+
+| Where you work | What opens automatically |
+| --- | --- |
+| Mac with the desktop app | A draggable overlay. Uses the app’s bundled Node when available. Includes Apple Silicon and Intel builds. |
+| Windows or graphical Linux | A live view in the default browser. Requires Node.js 20+ on PATH and a desktop browser. Linux uses `xdg-open`. |
+| Mac where the native host can’t start | The same local browser view. Mac CLI-only setups need Node.js 20+. |
+
+The crew reads recent local Codex session logs and keeps animation state on your machine. Cloud-only chats, headless systems and workspaces that block [plugin hooks](https://learn.chatgpt.com/docs/hooks#plugin-bundled-hooks) can’t start it. [Troubleshooting, privacy and removal](ADVANCED.md#automatic-startup)
 
 ## Pick a look
 
@@ -31,9 +57,17 @@ Replace `Classic` with any look below. Refresh **Settings → Pets**, select the
 
 [Classic](https://rishigith.github.io/busy-codex/#classic) · [Sprout](https://rishigith.github.io/busy-codex/#sprout) · [Wizard](https://rishigith.github.io/busy-codex/#wizard) · [Crown](https://rishigith.github.io/busy-codex/#crown) · [Headphones](https://rishigith.github.io/busy-codex/#headphones) · [Santa](https://rishigith.github.io/busy-codex/#santa) · [Space](https://rishigith.github.io/busy-codex/#space)
 
-Each native pet has nine states, including working, reviewing and waving. The plugin installs only the two pet files. It leaves your settings alone and never reads session logs. [Pet settings and supported clients](https://learn.chatgpt.com/docs/pets)
+**Only want one pet?** Choose a look above and click **Add pet to Codex**. That installs a native pet with nine states, including working, reviewing and waving. It needs no hooks or log access. The live crew is separate, so you can keep your existing pet. [Pet settings and supported clients](https://learn.chatgpt.com/docs/pets)
 
-**If Add to Codex doesn't open**, paste this request into a local Codex chat. The [gallery](https://rishigith.github.io/busy-codex/) can also copy a prompt for any other look.
+With the plugin installed, you can also ask for a pet by name.
+
+```text
+Use the Busy Codex plugin to add the Classic pet.
+```
+
+Replace `Classic` with any look above. Refresh **Settings → Pets**, select it and type `/pet` to show it. In a supported Codex CLI session, type `/pets`.
+
+**If Add pet to Codex doesn't open**, paste this request into a local Codex chat. The [gallery](https://rishigith.github.io/busy-codex/) can also copy a prompt for any other look.
 
 ```text
 Add Busy Codex to my local pet picker from https://rishigith.github.io/busy-codex/pets/busy-codex.zip.

@@ -24,6 +24,7 @@ declare global {
 const get=(id:string)=>document.getElementById(id)!
 const canvas=get('actor') as HTMLCanvasElement
 const native=!!window.webkit?.messageHandlers?.busy
+const live=document.body.hasAttribute('data-live') && location.hostname==='127.0.0.1'
 const post=(value:object)=>window.webkit?.messageHandlers.busy.postMessage(value)
 const key='busy-codex'
 function readPrefs(){
@@ -32,13 +33,13 @@ function readPrefs(){
 }
 const raw=readPrefs()
 const prefs={
-  everyone:everyoneFrom(raw.everyone), stars:favouritesFrom(raw.stars),
+  everyone:everyoneFrom(raw.everyone??CREWS.classic), stars:favouritesFrom(raw.stars),
   limit:Number.isInteger(raw.limit)&&raw.limit>=0&&raw.limit<=5?raw.limit:5,
   choices:chosenFrom(raw.choices), table:timetableFrom(raw.table),
   motion:['always','still'].includes(raw.motion)?raw.motion:'system'
 }
 const current=()=>wearsAt(prefs.table,Date.now()).everyone??prefs.everyone
-const engine=new Engine(current(),prefs.choices,native)
+const engine=new Engine(current(),prefs.choices,native||live)
 const reduced=matchMedia('(prefers-reduced-motion: reduce)')
 function apply(){
   engine.live.wants=current()
@@ -94,8 +95,8 @@ document.body.classList.toggle('native',native)
 document.body.classList.toggle('floating',native)
 get('close').hidden=!native
 get('close').onclick=()=>window.showSettings(false)
-get('mode').textContent=native?'Preferences':'Preview'
-get('next').hidden=native
+get('mode').textContent=native?'Preferences':live?'Live':'Preview'
+get('next').hidden=native||live
 canvas.onclick=e=>{
   const r=canvas.getBoundingClientRect()
   const scale=Math.min(r.width/engine.width,r.height/HEIGHT)
@@ -115,7 +116,24 @@ function next(){
   window.updateDoing(d)
   timer=window.setTimeout(next,d.act==='team'?6600:3900)
 }
-if(!native){get('next').onclick=next;next()}
+async function follow(){
+  let previous='',failures=0
+  while(failures<4){
+    try {
+      const response=await fetch('./state',{cache:'no-store',signal:AbortSignal.timeout(4500)})
+      if(!response.ok)throw Error('Disconnected')
+      const frame=await response.text()
+      if(frame!==previous)window.updateDoing(JSON.parse(frame))
+      previous=frame
+      failures=0
+    }catch{failures++}
+    await new Promise(resolve=>setTimeout(resolve,400))
+  }
+  get('mode').textContent='Offline'
+  window.updateDoing({act:'lost',task:null,computer:0,helpers:[],born:0})
+}
+if(live)void follow()
+else if(!native){get('next').onclick=next;next()}
 render()
 setInterval(render,FRAME_MS)
 

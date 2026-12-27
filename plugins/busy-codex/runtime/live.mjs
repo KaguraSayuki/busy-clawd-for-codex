@@ -1,0 +1,628 @@
+// src/plugin.ts
+import { spawn } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync as readFileSync2, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { homedir as homedir2 } from "node:os";
+import { dirname, join as join3, resolve as resolve2 } from "node:path";
+import { createInterface } from "node:readline";
+import { fileURLToPath } from "node:url";
+
+// src/events.ts
+import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, readdirSync } from "node:fs";
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
+var POLL = 350;
+var STALE = 10 * 6e4;
+var TAIL = 512 * 1024;
+var MAX_ACTIVE = 48;
+var SPAWN_GRACE = 3e4;
+var HELPER_FRESH = 12e4;
+var fields = (value) => value && typeof value === "object" ? value : {};
+var str = (value) => typeof value === "string" ? value : "";
+var parse = (line) => {
+  try {
+    return fields(JSON.parse(line));
+  } catch {
+    return {};
+  }
+};
+function tool(name) {
+  if (/web_search|web_run|web_fetch|browser|image_query|literature_search|cua_repl/.test(name)) return "web";
+  if (/agent|send_message|send_input/.test(name)) return "team";
+  if (/apply_patch|edit_file|write_file|create_file|FileChange/.test(name)) return "code";
+  if (/read|search|list_|get_|find_|view_|grep|glob|ImageView/.test(name)) return "read";
+  return "command";
+}
+function consume(t, record, now, nextMail) {
+  const p = fields(record.payload);
+  const kind = str(p.type);
+  const stamp = Date.parse(str(record.timestamp));
+  const time = Number.isFinite(stamp) ? Math.min(stamp, now) : t.mtime;
+  if (now - time > STALE) return;
+  t.latest = Math.max(t.latest, time);
+  const show = (act, duration = 0) => {
+    t.activity = time;
+    t.act = act;
+    t.until = duration ? time + duration : 0;
+    t.active = !["idle", "pause", "done", "lost", "spent"].includes(act);
+    if (t.active) {
+      delete t.cut;
+      delete t.spent;
+    }
+  };
+  const work = (act, finished = false) => {
+    if (act !== "team") t.task = act;
+    show(act, finished ? 1800 : 0);
+  };
+  const agent = (id, status2) => {
+    status2 = status2.toLowerCase();
+    if (!id || status2 === "interacted") return;
+    const cut = /fail|errored/.test(status2) ? "failed" : /shutdown|abort|closed|stopped/.test(status2) ? "stopped" : void 0;
+    if (t.agents.size >= 64) t.agents.delete(t.agents.keys().next().value ?? "");
+    t.agents.set(id, { active: /^(started|running|pending_init|pendinginit|resumed|in_progress)$/.test(status2), at: time, ...cut && { cut } });
+  };
+  const send = (way, target) => {
+    if (now - time < 2500) t.mail = [...t.mail.slice(-3), { id: nextMail(), way, ...target && { target } }];
+  };
+  if (record.type === "compacted" || kind === "compaction" || kind === "context_compacted") {
+    t.compacted = true;
+    show("compact", 3e3);
+    return;
+  }
+  if (record.type === "response_item") {
+    switch (kind) {
+      case "message":
+        if (p.role === "assistant") work("reply");
+        else if (p.role === "user" && !t.active) show("ponder");
+        break;
+      case "reasoning":
+        show(t.task ? "think" : "ponder");
+        break;
+      case "agent_message":
+        send("in");
+        break;
+      case "web_search_call":
+        work("web", true);
+        break;
+      case "function_call":
+      case "custom_tool_call": {
+        const name = str(p.name);
+        const nested = name === "exec" ? /\btools\.([\w]+)/.exec(str(p.input))?.[1] : void 0;
+        work(tool(nested ?? name));
+        break;
+      }
+      case "function_call_output":
+      case "custom_tool_call_output":
+        if (t.active && t.act !== "compact") t.until = time + 1800;
+        break;
+    }
+    return;
+  }
+  if (record.type !== "event_msg") return;
+  switch (kind) {
+    case "task_started":
+    case "turn_started":
+      t.turn = time;
+      t.task = null;
+      t.computer = (t.computer + 1) % 5;
+      t.mail = [];
+      t.agents.clear();
+      delete t.compacted;
+      delete t.shell;
+      show("ponder");
+      break;
+    case "user_message":
+      show("ponder");
+      break;
+    case "agent_message":
+      work("reply");
+      break;
+    case "agent_reasoning":
+      show(t.task ? "think" : "ponder");
+      break;
+    case "task_complete":
+    case "turn_complete":
+      if (!t.spent && !t.cut) show("done", 4400);
+      break;
+    case "turn_aborted":
+      t.cut = "stopped";
+      show("pause", 15e3);
+      break;
+    case "stream_error":
+      show("stuck", 15e3);
+      break;
+    case "error": {
+      const error = p.codex_error_info;
+      if (/usage_limit|rate_limit|usageLimit|rateLimit/.test(str(error) || Object.keys(fields(error))[0] || "")) {
+        t.spent = { how: "slump", from: time, isAtDesk: !!t.task };
+        show("spent", STALE);
+      } else {
+        t.cut = "failed";
+        show("lost", 15e3);
+      }
+      break;
+    }
+    case "token_count": {
+      const limits = fields(p.rate_limits);
+      const until = Math.max(...[limits.primary, limits.secondary].map(fields).filter((w) => w.used_percent === 100 && typeof w.resets_at === "number").map((w) => Number(w.resets_at) * 1e3));
+      if (until > now && Number.isFinite(until)) {
+        t.spent = { how: "slump", from: time, until, isAtDesk: !!t.task };
+        show("spent", until - time);
+      }
+      break;
+    }
+    case "exec_command_begin":
+      work("command");
+      break;
+    case "exec_command_end":
+      work("command", true);
+      break;
+    case "patch_apply_begin":
+      work("code");
+      break;
+    case "patch_apply_end":
+      work("code", true);
+      break;
+    case "web_search_begin":
+      work("web");
+      break;
+    case "web_search_end":
+      work("web", true);
+      break;
+    case "mcp_tool_call_begin":
+      work(tool(str(fields(p.invocation).tool)));
+      break;
+    case "collab_agent_spawn_end":
+      agent(str(p.new_agent_id), str(p.status) || "started");
+      break;
+    case "collab_close_end":
+      agent(str(p.receiver_thread_id), "closed");
+      break;
+    case "collab_waiting_end":
+      for (const [id, status2] of Object.entries(fields(p.statuses))) agent(id, str(status2) || Object.keys(fields(status2))[0] || "");
+      break;
+    case "item_started":
+    case "item_completed": {
+      const item = fields(p.item);
+      const done = kind === "item_completed";
+      switch (item.type) {
+        case "SubAgentActivity": {
+          const id = str(item.agent_thread_id);
+          const status2 = str(item.kind);
+          if (status2 === "interacted") send("out", id);
+          else agent(id, status2);
+          if (t.active || t.agents.get(id)?.active) work("team", true);
+          break;
+        }
+        case "CommandExecution": {
+          const parts = Array.isArray(item.parsed_cmd) ? item.parsed_cmd : [];
+          const read = parts.length > 0 && parts.every((c) => ["read", "search", "list_files"].includes(str(fields(c).type)));
+          if (item.status === "in_progress" || item.status === "inProgress") t.shell = "running";
+          else if (t.shell === "running") t.shell = item.status === "failed" ? "failed" : "completed";
+          work(read ? "read" : "command", done);
+          break;
+        }
+        case "WebSearch":
+          work("web", done);
+          break;
+        case "FileChange":
+          work("code", done);
+          break;
+        case "ImageView":
+          work("read", done);
+          break;
+        case "McpToolCall":
+          work(tool(str(item.tool)), done);
+          break;
+        case "ContextCompaction":
+          t.compacted = done;
+          show("compact", 3e3);
+          break;
+        case "AgentMessage":
+          work("reply");
+          break;
+      }
+      break;
+    }
+  }
+}
+function discover(dir, since, depth = 0, out = []) {
+  try {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const path = join(dir, entry.name);
+      if (entry.isDirectory() && depth < 3 && /^\d{2,4}$/.test(entry.name)) discover(path, since, depth + 1, out);
+      if (!entry.isFile() || !entry.name.endsWith(".jsonl")) continue;
+      const stat = lstatSync(path, { throwIfNoEntry: false });
+      if (stat && stat.mtimeMs >= since) out.push([path, stat.mtimeMs]);
+    }
+  } catch {
+  }
+  return out;
+}
+function update(path, previous, now, nextMail) {
+  const info = lstatSync(path, { throwIfNoEntry: false });
+  if (!info?.isFile() || now - info.mtimeMs > STALE) return;
+  if (previous && previous.size === info.size && previous.inode === info.ino && previous.mtime === info.mtimeMs) return previous;
+  const fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | constants.O_NONBLOCK);
+  try {
+    const { size, mtimeMs: mtime, ino: inode } = fstatSync(fd);
+    const chunk = (offset2, limit = TAIL) => {
+      const buf2 = Buffer.allocUnsafe(Math.min(limit, size - offset2));
+      return buf2.subarray(0, readSync(fd, buf2, 0, buf2.length, offset2));
+    };
+    let t = previous;
+    if (!t || t.inode !== inode || size <= t.size) {
+      let first = chunk(0, 32 * 1024);
+      if (!first.includes(10) && first.length < size) first = chunk(0);
+      const end = first.indexOf(10);
+      if (end < 0) return;
+      const meta = parse(first.toString("utf8", 0, end));
+      if (meta.type !== "session_meta") return;
+      const m = fields(meta.payload);
+      const source = fields(m.source).subagent;
+      const spawn2 = fields(fields(source).thread_spawn);
+      if (m.thread_source === "guardian_review" || source && !spawn2.parent_thread_id) return;
+      const parent = str(spawn2.parent_thread_id) || str(m.parent_thread_id);
+      const id = str(m.id) || str(m.session_id);
+      if (!id) return;
+      t = {
+        id,
+        parent,
+        nested: Number(spawn2.depth) > 1,
+        turn: 0,
+        activity: 0,
+        cwd: str(m.cwd),
+        offset: end + 1,
+        size,
+        inode,
+        mtime,
+        latest: 0,
+        active: false,
+        act: "idle",
+        task: null,
+        computer: 0,
+        until: 0,
+        agents: /* @__PURE__ */ new Map(),
+        mail: []
+      };
+    }
+    t.mtime = mtime;
+    t.size = size;
+    const offset = Math.max(t.offset, size - TAIL);
+    const buf = chunk(offset);
+    let pos = offset > t.offset ? buf.indexOf(10) + 1 : 0;
+    for (let end; (end = buf.indexOf(10, pos)) !== -1; pos = end + 1) {
+      consume(t, parse(buf.toString("utf8", pos, end)), now, nextMail);
+      t.offset = offset + end + 1;
+    }
+    return t;
+  } finally {
+    closeSync(fd);
+  }
+}
+function crew(root, children, now) {
+  const agents = new Map(root.agents);
+  for (const [id, agent] of agents) {
+    if (agent.active && now - agent.at > SPAWN_GRACE) agents.delete(id);
+  }
+  let lastWork = 0;
+  for (const child of children) {
+    if (!child.activity || child.activity < root.turn) continue;
+    const event = agents.get(child.id);
+    if (event && !event.active && event.at >= child.activity) continue;
+    const active = child.active && now - child.activity <= HELPER_FRESH;
+    agents.set(child.id, { active, at: child.activity, ...child.cut && { cut: child.cut } });
+    if (active) lastWork = Math.max(lastWork, child.activity);
+  }
+  const live = root.active || root.act === "idle" && !!lastWork;
+  const rank = !live ? 0 : lastWork ? 3 : [...agents.values()].some((agent) => agent.active) ? 2 : 1;
+  return { root, agents, rank, latest: Math.max(root.latest, lastWork) };
+}
+function select(all, options, now, current) {
+  const children = /* @__PURE__ */ new Map();
+  const roots = [];
+  const known = new Set(all.map((t) => t.id));
+  for (const t of all) {
+    if (options.session ? t.id === options.session : !t.parent) roots.push(t);
+    if (!t.parent) continue;
+    const group = children.get(t.parent) ?? [];
+    group.push(t);
+    children.set(t.parent, group);
+  }
+  for (const [id, group] of children) {
+    if (known.has(id) || options.session && options.session !== id) continue;
+    const child = group.find((c) => !c.nested && c.active && now - c.activity <= HELPER_FRESH);
+    if (!child) continue;
+    roots.push({
+      id,
+      cwd: child.cwd,
+      latest: 0,
+      mtime: 0,
+      turn: 0,
+      agents: /* @__PURE__ */ new Map(),
+      mail: [],
+      active: true,
+      act: "team",
+      until: 0,
+      task: null,
+      computer: 0
+    });
+  }
+  const selected = roots.filter((t) => !options.cwd || t.cwd && resolve(t.cwd) === resolve(options.cwd)).map((t) => crew(t, children.get(t.id) ?? [], now)).sort((a, b) => b.rank - a.rank || // Keep a live crew together while two parents and their helpers alternate writes.
+  (a.rank === 3 ? Number(b.root.id === current) - Number(a.root.id === current) : 0) || b.latest - a.latest || b.root.mtime - a.root.mtime)[0];
+  return { selected, children };
+}
+var idle = () => ({ act: "idle", task: null, computer: 0, helpers: [], born: 0 });
+function watch(options, emit) {
+  const dir = join(options.home || process.env.CODEX_HOME || join(homedir(), ".codex"), "sessions");
+  const tracks = /* @__PURE__ */ new Map();
+  const ids = /* @__PURE__ */ new Map();
+  let born = 0, mail = 0, lastScan = 0, previous = "", current = "";
+  const nextMail = () => ++mail;
+  const number = (key) => {
+    if (!ids.has(key)) {
+      if (ids.size >= 512) ids.delete(ids.keys().next().value ?? "");
+      ids.set(key, ++born);
+    }
+    return ids.get(key);
+  };
+  const poll = () => {
+    const now = Date.now();
+    const scan = now - lastScan >= 1750;
+    const paths = scan ? discover(dir, now - STALE).sort((a, b) => b[1] - a[1]).slice(0, MAX_ACTIVE).map(([path]) => path) : [...tracks.keys()];
+    if (scan) {
+      lastScan = now;
+      for (const path of tracks.keys()) if (!paths.includes(path)) tracks.delete(path);
+    }
+    for (const path of paths) {
+      try {
+        const t = update(path, tracks.get(path), now, nextMail);
+        if (t) tracks.set(path, t);
+        else tracks.delete(path);
+      } catch {
+        tracks.delete(path);
+      }
+    }
+    const all = [...tracks.values()].filter((t) => now - t.latest <= STALE);
+    const { selected, children } = select(all, options, now, current);
+    current = selected?.root.id ?? "";
+    const doing = idle();
+    if (selected) {
+      const { root, agents, rank } = selected;
+      let act = root.act;
+      if (root.until && now >= root.until) act = root.active ? "think" : "idle";
+      if (!previous && act === "done") {
+        root.until = now;
+        act = "idle";
+      }
+      if (!previous) root.mail = [];
+      const helpers = [];
+      const tiny = [];
+      const cut = [];
+      for (const [key2, agent] of agents) {
+        if (!agent.active && !agent.cut) continue;
+        const id = number(key2);
+        if (agent.cut) cut.push({ id, how: agent.cut });
+        if (!agent.active || rank < 2) continue;
+        helpers.push(id);
+        for (const child of children.get(key2) ?? []) {
+          if (child.active && child.activity >= root.turn && now - child.activity <= HELPER_FRESH) tiny.push({ id: number(child.id), of: id });
+        }
+      }
+      if (helpers.length && (act === "think" || act === "ponder" || act === "idle")) act = "team";
+      const notes = root.mail.map(({ id, way, target }) => ({ id, way, ...target && { to: number(target) } }));
+      Object.assign(doing, {
+        act,
+        task: act === "idle" ? null : root.task,
+        computer: root.computer,
+        born,
+        helpers: helpers.sort((a, b) => a - b),
+        cut,
+        tiny,
+        mail: notes,
+        isCompacted: root.compacted,
+        shell: root.shell,
+        spent: act === "spent" ? root.spent : void 0
+      });
+    }
+    const key = JSON.stringify(doing);
+    if (previous !== key) {
+      previous = key;
+      emit(doing);
+    }
+  };
+  poll();
+  const timer = setInterval(poll, POLL);
+  return () => clearInterval(timer);
+}
+
+// src/live-view.ts
+import { readFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { join as join2 } from "node:path";
+import { randomUUID } from "node:crypto";
+function serveCrew(runtime2, frame, onOpen, onClose) {
+  const prefix = "/" + randomUUID() + "/";
+  const files = /* @__PURE__ */ new Map([
+    ["index.html", "text/html"],
+    ["style.css", "text/css"],
+    ["web.js", "text/javascript"],
+    ["mark.svg", "image/svg+xml"]
+  ]);
+  let host = "", lastSeen = Date.now();
+  const server = createServer((req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    res.setHeader("Referrer-Policy", "no-referrer");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Cross-Origin-Resource-Policy", "same-origin");
+    res.setHeader("Content-Security-Policy", "default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'");
+    const name = req.url?.startsWith(prefix) ? req.url.slice(prefix.length) : "";
+    if (req.method !== "GET" || req.headers.host !== host || !(files.has(name) || name === "state")) {
+      res.writeHead(404).end();
+      return;
+    }
+    if (name === "state") {
+      lastSeen = Date.now();
+      res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(frame()));
+      return;
+    }
+    try {
+      const file2 = readFileSync(join2(runtime2, name), "utf8");
+      res.writeHead(200, { "Content-Type": files.get(name) + "; charset=utf-8" });
+      res.end(name === "index.html" ? file2.replace("connect-src 'none'", "connect-src 'self'").replace("<body>", "<body data-live>") : file2);
+    } catch {
+      res.writeHead(404).end();
+    }
+  });
+  server.on("error", onClose);
+  server.listen(0, "127.0.0.1", () => {
+    const address = server.address();
+    if (!address || typeof address === "string") return onClose();
+    host = "127.0.0.1:" + address.port;
+    onOpen("http://" + host + prefix + "index.html");
+  });
+  const timer = setInterval(() => {
+    if (Date.now() - lastSeen > 125e3) onClose();
+  }, 5e3);
+  server.on("close", () => clearInterval(timer));
+  return server;
+}
+
+// src/plugin.ts
+var file = fileURLToPath(import.meta.url);
+var runtime = dirname(file);
+var home = resolve2(process.env.CODEX_HOME || join3(homedir2(), ".codex"));
+var data = resolve2(process.env.PLUGIN_DATA || join3(home, "busy-codex"));
+var lock = join3(data, "crew.pid");
+var status = join3(data, "crew.json");
+var paused = join3(data, "paused");
+var mode = process.argv.at(-1);
+var os = process.platform;
+function remove(path) {
+  try {
+    unlinkSync(path);
+  } catch {
+  }
+}
+function owner() {
+  try {
+    return Number(readFileSync2(lock, "utf8"));
+  } catch {
+    return 0;
+  }
+}
+function running() {
+  const pid = owner();
+  if (!Number.isSafeInteger(pid) || pid < 1) {
+    return Date.now() - (statSync(lock, { throwIfNoEntry: false })?.mtimeMs ?? 0) < 1e4;
+  }
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return err.code !== "ESRCH";
+  }
+}
+function launch() {
+  if (mode !== "session" && mode !== "prompt") return;
+  process.stdin.resume();
+  if (process.env.SSH_CONNECTION || os === "linux" && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY) return;
+  if (os !== "darwin" && os !== "linux" && os !== "win32") return;
+  if (mode === "session") remove(paused);
+  if (existsSync(paused) || running()) return;
+  const child = spawn(process.execPath, [file, "worker"], {
+    cwd: runtime,
+    detached: true,
+    stdio: "ignore",
+    windowsHide: true
+  });
+  child.unref();
+}
+function worker() {
+  mkdirSync(data, { recursive: true, mode: 448 });
+  if (existsSync(paused) || running()) return;
+  const stale = owner();
+  if (existsSync(lock) && !running() && owner() === stale) remove(lock);
+  try {
+    writeFileSync(lock, String(process.pid), { flag: "wx", mode: 384 });
+  } catch (err) {
+    if (err.code === "EEXIST") return;
+    throw err;
+  }
+  process.on("exit", () => {
+    if (owner() === process.pid) {
+      remove(status);
+      remove(lock);
+    }
+  });
+  const exit = () => process.exit(0);
+  process.on("SIGINT", exit);
+  process.on("SIGTERM", exit);
+  const quit = () => {
+    if (owner() === process.pid) writeFileSync(paused, "", { mode: 384 });
+    exit();
+  };
+  let state = { act: "idle", task: null, computer: 0, helpers: [], born: 0 };
+  let display = "starting", drawn = 0, latest = Date.now(), previous = "";
+  let send = (_doing) => {
+  };
+  const report = () => {
+    if (owner() !== process.pid) exit();
+    const json = JSON.stringify({ pid: process.pid, display, act: state.act, agents: state.helpers.length, drawn });
+    if (previous === json) return;
+    previous = json;
+    const temp = status + ".tmp";
+    writeFileSync(temp, json, { mode: 384 });
+    renameSync(temp, status);
+  };
+  setInterval(() => {
+    if (!existsSync(file) || owner() !== process.pid || Date.now() - latest > 30 * 6e4) exit();
+  }, 5e3);
+  watch({ home }, (d) => {
+    state = d;
+    latest = Date.now();
+    report();
+    send(d);
+  });
+  function browser() {
+    display = "browser";
+    send = () => {
+    };
+    report();
+    serveCrew(runtime, () => state, (url) => {
+      const [cmd, ...args] = os === "win32" ? [join3(process.env.SystemRoot || "C:\\Windows", "System32", "rundll32.exe"), "url.dll,FileProtocolHandler", url] : os === "darwin" ? ["/usr/bin/open", "-g", url] : ["xdg-open", url];
+      const opener = spawn(cmd, args, { stdio: "ignore", windowsHide: true });
+      opener.on("error", exit);
+      opener.on("exit", (code) => {
+        if (code) exit();
+      });
+    }, quit);
+  }
+  if (os !== "darwin" || process.env.BUSY_CODEX_DISPLAY === "browser") return browser();
+  const host = spawn(join3(runtime, "BusyCodex"), [join3(runtime, "index.html"), "--plugin"], { stdio: ["pipe", "pipe", "ignore"] });
+  const timeout = setTimeout(() => host.kill(), 15e3);
+  host.stdin.on("error", () => {
+  });
+  host.on("error", () => {
+  });
+  host.on("close", (code) => {
+    clearTimeout(timeout);
+    if (display === "starting") return browser();
+    if (code === 0) quit();
+    else exit();
+  });
+  createInterface({ input: host.stdout }).on("line", (line) => {
+    const ack = JSON.parse(line);
+    if (ack.ready) {
+      clearTimeout(timeout);
+      display = "overlay";
+    }
+    if (Number.isInteger(ack.helpers)) drawn = ack.helpers;
+    report();
+  });
+  send = (d) => {
+    if (host.stdin.writable) host.stdin.write(JSON.stringify(d) + "\n");
+  };
+  send(state);
+}
+if (mode === "worker") worker();
+else launch();

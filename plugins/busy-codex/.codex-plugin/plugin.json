@@ -1,7 +1,7 @@
 {
   "name": "busy-codex",
-  "version": "1.2.0",
-  "description": "Add a pixel cloud to your Codex pet picker. Pick from seven looks, with no background process.",
+  "version": "2.0.0",
+  "description": "A live pixel crew that follows local Codex activity, plus seven optional pets.",
   "author": {
     "name": "RishiGitH"
   },
@@ -17,17 +17,18 @@
   "onboardingSkill": "./skills/busy-codex/SKILL.md",
   "interface": {
     "displayName": "Busy Codex",
-    "shortDescription": "Add a pixel cloud to your Codex pet picker",
-    "longDescription": "Install a custom pet locally in Classic, Sprout, Wizard, Headphones, Crown, Santa or Space. Codex animates the pet. No app, session access or sign-in is needed.",
+    "shortDescription": "Watch a pixel crew act out local Codex work",
+    "longDescription": "Review the two hooks to start the live crew automatically in local chats. Busy Codex reads recent local session logs to animate tasks and up to five helpers. Includes a floating Mac overlay, a browser view and seven optional native pets.",
     "developerName": "RishiGitH",
     "category": "Productivity",
     "brandColor": "#4564F5",
     "composerIcon": "./assets/cloud.png",
     "logo": "./assets/cloud.png",
     "defaultPrompt": [
-      "Add the Busy Codex pet to my local picker",
-      "Show me the seven Busy Codex looks",
-      "Add the Busy Codex wizard pet"
+      "How do I enable the live Busy Codex crew?",
+      "Use the Busy Codex plugin to add the Classic pet.",
+      "Show me the seven Busy Codex looks"
     ]
-  }
+  },
+  "hooks": "./hooks/hooks.json"
 }

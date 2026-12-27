@@ -1,12 +1,22 @@
-# Live activity in a Mac overlay or terminal
+# Live activity and controls
 
-These optional renderers show individual tools and helpers from local Codex sessions. If you only want a pet, [pick a look and add it directly to Codex](https://rishigith.github.io/busy-codex/).
+The [Codex plugin](README.md#install-the-codex-plugin) automatically starts the crew for local sessions. The standalone tools below are optional. If you only want a pet, [pick a look and add it directly to Codex](https://rishigith.github.io/busy-codex/).
 
 ![Animated preview of a Codex turn, including a terminal, edits, three helpers, a paper plane and a celebration](docs/response.gif)
 
 <sub>Illustrated composer preview. The floating companion uses these same animation frames.</sub>
 
-## Run the live companion
+## Automatic startup
+
+The plugin includes [two command hooks](plugins/busy-codex/hooks/hooks.json). Each one starts a short check in the background. They discard the hook input, including any prompt text. The first check starts one local watcher per plugin data directory. Further checks reuse that watcher. There is no login item, shell configuration or scheduled job.
+
+- **Nothing appeared?** Open **Settings → Hooks** or `/hooks`. Both Busy Codex entries should be enabled and trusted. After a CLI install, you may need to reopen the desktop app. Send a message in a fresh local chat. Command hooks need a supported local client and a workspace that permits them.
+- **Just one cloud?** The native pet picker and gallery install only a single pet. To see the crew, install the plugin, review the hooks and ask Codex to use subagents. Under **Motion**, check the agent limit and reduced motion. The crew follows work recorded on this machine, including local persistent chats.
+- **Mac** uses a bundled, ad hoc signed universal WebKit host built from [Swift source](native/BusyCodex.swift). It is not Apple-notarized. If macOS blocks launch, leave the security settings in place. The plugin tries the local browser view when the host can’t start. Set `BUSY_CODEX_DISPLAY=browser` in the launching environment to choose that view directly.
+- **Windows and Linux** use a local browser and require Node.js 20+ on PATH. Linux needs a graphical session with `xdg-open`. The browser view was tested in Chrome on macOS. Native Windows and Linux launchers have not been verified on those systems.
+- **Pause or remove** with **Quit Busy Codex** in the Mac menu or close the browser view. A closed tab times out after about two minutes. Quit pauses prompt launches until a new session. The watcher stops after 30 minutes without state changes. To prevent future launches disable both hooks, or run `codex plugin remove busy-codex@busy-pets`. Quit any open crew as well. Your native pets stay installed.
+
+## Standalone development and terminal mode
 
 Use [Node.js](https://nodejs.org/) 22.12 or newer. The overlay also requires macOS and Apple's Swift compiler. Run `xcode-select --install` if you need the Command Line Tools.
 
@@ -78,20 +88,21 @@ Choose `--style blocks` for terminals with Unicode octants or `--style quarters`
 
 ## How live activity works
 
-The Mac and terminal companions read recent local JSONL session logs under `$CODEX_HOME/sessions` (normally `~/.codex/sessions`). They follow the most recently active top-level session. To narrow the view, pass `--cwd /path/to/project` or `--session THREAD_ID`. Use `--home PATH` for a different Codex home.
+The plugin and standalone companions read recent local JSONL session logs under `$CODEX_HOME/sessions` (normally `~/.codex/sessions`). They prioritize active groups of agents over unrelated solo chats and keep a working group together while different windows receive updates. The newest active chat wins when no agents are running. In standalone mode, pass `--cwd /path/to/project` or `--session THREAD_ID`. Use `--home PATH` for a different Codex home.
 
-Session records can contain prompts, code and tool output. Busy Codex parses recent records locally and sends only animation state to the renderer. It makes no network requests at runtime, stores no session transcript, and leaves Codex configuration and logs untouched. The overlay uses window bounds for positioning. Preferences and position stay on your Mac.
+Session records can contain prompts, code and tool output. Busy Codex parses recent records locally and sends only animation state to the renderer. It stores no transcript and leaves Codex configuration and logs untouched. The plugin keeps a process ID, live action category, helper counts and optional pause marker in its private data directory. The native overlay reads animation state through a pipe. The browser view binds only to `127.0.0.1` on a random port, with a per-launch random URL. It serves only the four UI assets and animation state. Neither renderer uploads session content. The overlay uses window bounds for positioning. Preferences and position stay on your Mac.
 
-Logs are a best-effort signal. The watcher reads up to 512 KiB at a time, considers the 48 most recently modified session files within ten minutes, and drops stale activity. Remote-only sessions, disabled logging, long quiet operations and very short events may leave the cloud idle or skip an animation. Try `--demo` to check rendering independently.
+Logs are a best-effort signal. The watcher reads up to 512 KiB at a time, considers the 48 most recently modified session files within ten minutes, and drops stale activity. A spawn without child events expires after 30 seconds. A helper with no fresh activity disappears after two minutes. Remote-only sessions, disabled logging, long quiet operations and very short events may leave the cloud idle or skip an animation. Try `--demo` to check rendering independently.
 
 ## Update, remove or develop
 
 - Update a clone with `git pull --ff-only`, then `npm ci` and restart the companion.
 - To remove it, quit the companion and delete the clone. See the [pet guide](README.md) for the native install.
-- Run `npm run check`, `npm test` and `npm run build` for type checking, tests and bundling. `npm run assets` regenerates the sprite atlases, ZIP files and animated examples. `node scripts/browser-check.mjs` checks the built preview in a local Chrome installation. Use `node scripts/page-check.mjs` to check the installer and `node scripts/banner.mjs` to render the gallery banner. With FFmpeg installed, `npm run demos` exports the three scripted 36.6-second GIFs and silent MP4s to `dist/demos/`. Copy the GIFs into `docs/demos/` to update the README.
+- Run `npm run build`, `npm run check` and `npm test` for bundling, type checking and tests. Commit the regenerated plugin runtime alongside source changes. Rebuild the universal host on macOS with `sh scripts/build-mac.sh`. Run `node scripts/plugin-check.mjs` on a Mac and `node --import tsx scripts/live-check.mjs` with Chrome to check automatic startup and the live browser view. `npm run assets` regenerates the sprite atlases, ZIP files and animated examples. `node scripts/browser-check.mjs` checks the built preview in a local Chrome installation. Use `node scripts/page-check.mjs` to check the installer and `node scripts/banner.mjs` to render the gallery banner. With FFmpeg installed, `npm run demos` exports the three scripted 36.6-second GIFs and silent MP4s to `dist/demos/`. Copy the GIFs into `docs/demos/` to update the README.
 
 | Area | Source |
 | --- | --- |
+| Plugin startup and local browser | [plugin.ts](src/plugin.ts), [live-view.ts](src/live-view.ts) |
 | Activity and timing | [events.ts](src/events.ts), [engine.ts](src/engine.ts) |
 | Artwork, scenes and wardrobe | [src/art](src/art) |
 | Desktop and preferences | [BusyCodex.swift](native/BusyCodex.swift), [web.ts](src/web.ts) |
