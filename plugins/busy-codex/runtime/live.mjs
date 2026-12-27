@@ -44,6 +44,7 @@ function consume(t, record, now, nextMail) {
     t.act = act;
     t.until = duration ? time + duration : 0;
     t.active = !["idle", "pause", "done", "lost", "spent"].includes(act);
+    if (!t.active) t.openCalls.clear();
     if (t.active) {
       delete t.cut;
       delete t.spent;
@@ -85,6 +86,8 @@ function consume(t, record, now, nextMail) {
         break;
       case "function_call":
       case "custom_tool_call": {
+        const id = str(p.call_id);
+        if (id && t.openCalls.size < 128) t.openCalls.add(id);
         const name = str(p.name);
         const nested = name === "exec" ? /\btools\.([\w]+)/.exec(str(p.input))?.[1] : void 0;
         work(tool(nested ?? name));
@@ -92,6 +95,7 @@ function consume(t, record, now, nextMail) {
       }
       case "function_call_output":
       case "custom_tool_call_output":
+        if (t.openCalls.delete(str(p.call_id)) && t.active) t.activity = time;
         if (t.active && t.act !== "compact") t.until = time + 1800;
         break;
     }
@@ -105,7 +109,11 @@ function consume(t, record, now, nextMail) {
       t.task = null;
       t.computer = (t.computer + 1) % 5;
       t.mail = [];
-      t.agents.clear();
+      t.openCalls.clear();
+      for (const [id, agent2] of t.agents) {
+        if (agent2.active) t.agents.delete(id);
+        else delete agent2.cut;
+      }
       delete t.compacted;
       delete t.shell;
       show("ponder");
@@ -151,9 +159,11 @@ function consume(t, record, now, nextMail) {
       break;
     }
     case "exec_command_begin":
+      t.shell = "running";
       work("command");
       break;
     case "exec_command_end":
+      t.shell = "completed";
       work("command", true);
       break;
     case "patch_apply_begin":
@@ -281,6 +291,7 @@ function update(path, previous, now, nextMail) {
         task: null,
         computer: 0,
         until: 0,
+        openCalls: /* @__PURE__ */ new Set(),
         agents: /* @__PURE__ */ new Map(),
         mail: []
       };
@@ -306,14 +317,16 @@ function crew(root, children, now) {
   }
   let lastWork = 0;
   for (const child of children) {
-    if (!child.activity || child.activity < root.turn) continue;
+    const pending = child.openCalls.size > 0 || child.shell === "running";
+    const priorTurn = root.act === "done" ? child.activity <= root.activity : child.activity < root.turn;
+    if (!child.activity || priorTurn && !pending) continue;
     const event = agents.get(child.id);
     if (event && !event.active && event.at >= child.activity) continue;
     const active = child.active && now - child.activity <= HELPER_FRESH;
     agents.set(child.id, { active, at: child.activity, ...child.cut && { cut: child.cut } });
     if (active) lastWork = Math.max(lastWork, child.activity);
   }
-  const live = root.active || root.act === "idle" && !!lastWork;
+  const live = root.active || (root.act === "idle" || root.act === "done") && !!lastWork;
   const rank = !live ? 0 : lastWork ? 3 : [...agents.values()].some((agent) => agent.active) ? 2 : 1;
   return { root, agents, rank, latest: Math.max(root.latest, lastWork) };
 }
@@ -338,6 +351,7 @@ function select(all, options, now, current) {
       latest: 0,
       mtime: 0,
       turn: 0,
+      activity: 0,
       agents: /* @__PURE__ */ new Map(),
       mail: [],
       active: true,
@@ -408,7 +422,7 @@ function watch(options, emit) {
           if (child.active && child.activity >= root.turn && now - child.activity <= HELPER_FRESH) tiny.push({ id: number(child.id), of: id });
         }
       }
-      if (helpers.length && (act === "think" || act === "ponder" || act === "idle")) act = "team";
+      if (helpers.length && (act === "think" || act === "ponder" || act === "idle" || act === "done")) act = "team";
       const notes = root.mail.map(({ id, way, target }) => ({ id, way, ...target && { to: number(target) } }));
       Object.assign(doing, {
         act,

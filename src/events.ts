@@ -36,6 +36,7 @@ type Track = {
   activity: number; turn: number; nested: boolean
   active: boolean; act: Act; task: OwnWork | null; computer: number; until: number
   shell?: Shell; spent?: Spent; cut?: Cut; compacted?: boolean
+  openCalls: Set<string>
   agents: Map<string, Agent>
   mail: { id: number; way: Mail['way']; target?: string }[]
 }
@@ -56,6 +57,7 @@ function consume(t: Track, record: Fields, now: number, nextMail: () => number) 
     t.act = act
     t.until = duration ? time + duration : 0
     t.active = !['idle', 'pause', 'done', 'lost', 'spent'].includes(act)
+    if (!t.active) t.openCalls.clear()
     if (t.active) {
       delete t.cut
       delete t.spent
@@ -92,6 +94,8 @@ function consume(t: Track, record: Fields, now: number, nextMail: () => number) 
       case 'function_call':
       case 'custom_tool_call': {
         // Desktop can wrap a named tool inside the generic functions.exec tool.
+        const id = str(p.call_id)
+        if (id && t.openCalls.size < 128) t.openCalls.add(id)
         const name = str(p.name)
         const nested = name === 'exec' ? /\btools\.([\w]+)/.exec(str(p.input))?.[1] : undefined
         work(tool(nested ?? name))
@@ -99,6 +103,7 @@ function consume(t: Track, record: Fields, now: number, nextMail: () => number) 
       }
       case 'function_call_output':
       case 'custom_tool_call_output':
+        if (t.openCalls.delete(str(p.call_id)) && t.active) t.activity = time
         if (t.active && t.act !== 'compact') t.until = time + 1800
         break
     }
@@ -112,7 +117,13 @@ function consume(t: Track, record: Fields, now: number, nextMail: () => number) 
       t.task = null
       t.computer = (t.computer + 1) % 5
       t.mail = []
-      t.agents.clear()
+      t.openCalls.clear()
+      // A prompt supersedes provisional spawns, but an explicit close still
+      // overrides an older, unfinished tool record in the child's file.
+      for (const [id, agent] of t.agents) {
+        if (agent.active) t.agents.delete(id)
+        else delete agent.cut
+      }
       delete t.compacted
       delete t.shell
       show('ponder')
@@ -151,8 +162,8 @@ function consume(t: Track, record: Fields, now: number, nextMail: () => number) 
       }
       break
     }
-    case 'exec_command_begin': work('command'); break
-    case 'exec_command_end': work('command', true); break
+    case 'exec_command_begin': t.shell = 'running'; work('command'); break
+    case 'exec_command_end': t.shell = 'completed'; work('command', true); break
     case 'patch_apply_begin': work('code'); break
     case 'patch_apply_end': work('code', true); break
     case 'web_search_begin': work('web'); break
@@ -239,7 +250,7 @@ function update(path: string, previous: Track | undefined, now: number, nextMail
       const id = str(m.id) || str(m.session_id)
       if (!id) return
       t = { id, parent, nested: Number(spawn.depth) > 1, turn: 0, activity: 0, cwd: str(m.cwd), offset: end + 1, size, inode, mtime, latest: 0, active: false, act: 'idle',
-        task: null, computer: 0, until: 0, agents: new Map(), mail: [] }
+        task: null, computer: 0, until: 0, openCalls: new Set(), agents: new Map(), mail: [] }
     }
     t.mtime = mtime
     t.size = size
@@ -256,7 +267,7 @@ function update(path: string, previous: Track | undefined, now: number, nextMail
   } finally { closeSync(fd) }
 }
 
-type Root = Pick<Track, 'id' | 'cwd' | 'latest' | 'mtime' | 'turn' | 'agents' | 'mail' | 'active' | 'act' |
+type Root = Pick<Track, 'id' | 'cwd' | 'latest' | 'mtime' | 'turn' | 'activity' | 'agents' | 'mail' | 'active' | 'act' |
   'until' | 'task' | 'computer' | 'compacted' | 'shell' | 'spent'>
 
 // Resolve a close or failure before ranking sessions. Otherwise a finished agent
@@ -268,14 +279,19 @@ function crew(root: Root, children: Track[], now: number) {
   }
   let lastWork = 0
   for (const child of children) {
-    if (!child.activity || child.activity < root.turn) continue
+    // Persistent chats can finish a turn and start another while a child is
+    // still inside a tool. A task start, token update or old spawn is weaker
+    // evidence and must not keep an abandoned helper alive across that boundary.
+    const pending = child.openCalls.size > 0 || child.shell === 'running'
+    const priorTurn = root.act === 'done' ? child.activity <= root.activity : child.activity < root.turn
+    if (!child.activity || (priorTurn && !pending)) continue
     const event = agents.get(child.id)
     if (event && !event.active && event.at >= child.activity) continue
     const active = child.active && now - child.activity <= HELPER_FRESH
     agents.set(child.id, { active, at: child.activity, ...(child.cut && { cut: child.cut }) })
     if (active) lastWork = Math.max(lastWork, child.activity)
   }
-  const live = root.active || (root.act === 'idle' && !!lastWork)
+  const live = root.active || ((root.act === 'idle' || root.act === 'done') && !!lastWork)
   const rank = !live ? 0 : lastWork ? 3 : [...agents.values()].some(agent => agent.active) ? 2 : 1
   return { root, agents, rank, latest: Math.max(root.latest, lastWork) }
 }
@@ -297,7 +313,7 @@ function select(all: Track[], options: WatchOptions, now: number, current: strin
     if (known.has(id) || (options.session && options.session !== id)) continue
     const child = group.find(c => !c.nested && c.active && now - c.activity <= HELPER_FRESH)
     if (!child) continue
-    roots.push({ id, cwd: child.cwd, latest: 0, mtime: 0, turn: 0, agents: new Map(), mail: [],
+    roots.push({ id, cwd: child.cwd, latest: 0, mtime: 0, turn: 0, activity: 0, agents: new Map(), mail: [],
       active: true, act: 'team', until: 0, task: null, computer: 0 })
   }
   const selected = roots
@@ -370,7 +386,7 @@ export function watch(options: WatchOptions, emit: (doing: Doing) => void): () =
           if (child.active && child.activity >= root.turn && now - child.activity <= HELPER_FRESH) tiny.push({ id: number(child.id), of: id })
         }
       }
-      if (helpers.length && (act === 'think' || act === 'ponder' || act === 'idle')) act = 'team'
+      if (helpers.length && (act === 'think' || act === 'ponder' || act === 'idle' || act === 'done')) act = 'team'
       const notes = root.mail.map(({ id, way, target }) => ({ id, way, ...(target && { to: number(target) }) }))
       Object.assign(doing, { act, task: act === 'idle' ? null : root.task, computer: root.computer, born,
         helpers: helpers.sort((a, b) => a - b), cut, tiny, mail: notes, isCompacted: root.compacted,
