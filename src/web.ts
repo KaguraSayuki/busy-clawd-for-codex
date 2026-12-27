@@ -1,0 +1,229 @@
+import type { Doing, Everyone, Look, Step } from './types'
+import { Engine, demoAt, labels } from './engine'
+import { frame, COMPUTER, CHEER } from './art/scenes'
+import { type Part, HEIGHT } from './art/pixels'
+import { FRAME_MS } from './art/motion'
+import { CREWS } from './art/crews'
+import { ARRIVE } from './art/arrivals'
+import { IDLE } from './art/idles'
+import { SILLY } from './art/thoughts'
+import { SPENT } from './art/spent'
+import { MESSAGE, LETTER } from './art/mail'
+import { WARDROBE, NOBODY, everyoneFrom, favouritesFrom, isSameEveryone } from './art/wardrobe'
+import { type Kind, chosenFrom, isTicked, tick } from './art/repertoire'
+import { DAYS, clockOf, stepped, timetableFrom, wearsAt, whenText, MOST_ENTRIES } from './art/schedule'
+
+declare global {
+  interface Window {
+    webkit?: { messageHandlers:{busy:{postMessage:(o:object)=>void}} }
+    updateDoing:(d:Doing)=>void
+    showSettings:(open:boolean)=>void
+    busyPrefs?:string
+  }
+}
+const get=(id:string)=>document.getElementById(id)!
+const canvas=get('actor') as HTMLCanvasElement
+const native=!!window.webkit?.messageHandlers?.busy
+const post=(value:object)=>window.webkit?.messageHandlers.busy.postMessage(value)
+const key='busy-codex'
+function readPrefs(){
+  try {return JSON.parse(window.busyPrefs??localStorage.getItem(key)??'{}')??{}}
+  catch{return {}}
+}
+const raw=readPrefs()
+const prefs={
+  everyone:everyoneFrom(raw.everyone), stars:favouritesFrom(raw.stars),
+  limit:Number.isInteger(raw.limit)&&raw.limit>=0&&raw.limit<=5?raw.limit:5,
+  choices:chosenFrom(raw.choices), table:timetableFrom(raw.table),
+  motion:['always','still'].includes(raw.motion)?raw.motion:'system'
+}
+const current=()=>wearsAt(prefs.table,Date.now()).everyone??prefs.everyone
+const engine=new Engine(current(),prefs.choices,native)
+const reduced=matchMedia('(prefers-reduced-motion: reduce)')
+function apply(){
+  engine.live.wants=current()
+  engine.live.chosen=prefs.choices
+  engine.limit=prefs.limit
+  engine.still=prefs.motion==='still'||(prefs.motion==='system'&&reduced.matches)
+}
+reduced.addEventListener('change',apply)
+apply()
+setInterval(apply,15000)
+function save(){
+  apply()
+  const json=JSON.stringify(prefs)
+  try {localStorage.setItem(key,json)} catch { /* Native host retains a copy. */ }
+  post({prefs:json})
+}
+function draw(c:HTMLCanvasElement, parts:readonly Part[],width:number,height:number,dx=0,dy=0){
+  const scale=4
+  if(c.width!==width*scale||c.height!==height*scale){c.width=width*scale;c.height=height*scale}
+  const ctx=c.getContext('2d')!
+  ctx.clearRect(0,0,c.width,c.height)
+  for(const [x,y,w,h,color] of parts){
+    ctx.fillStyle=color
+    ctx.fillRect(Math.round((x+dx)*scale),Math.round((y+dy)*scale),Math.round(w*scale),Math.round(h*scale))
+  }
+}
+let last='',bounds='',width=0
+function render(){
+  engine.advance()
+  const parts=engine.draw()
+  const hash=JSON.stringify(parts)
+  if(last===hash&&width===engine.width)return
+  last=hash
+  draw(canvas,parts,engine.width,HEIGHT)
+  if(width!==engine.width){width=engine.width;post({width})}
+  if(native&&parts.length){
+    const x=Math.min(...parts.map(([x])=>x)), y=Math.min(...parts.map(([,y])=>y))
+    const hit=[x,y,Math.max(...parts.map(([x,,w])=>x+w))-x,Math.max(...parts.map(([,y,,h])=>y+h))-y]
+    if(bounds!==String(hit)){bounds=String(hit);post({hit})}
+  }
+}
+window.updateDoing=d=>{
+  engine.update(d)
+  get('status').textContent=labels[d.act]
+  canvas.setAttribute('aria-label',labels[d.act]+'. Click to wave.')
+}
+window.showSettings=open=>{
+  document.body.classList.toggle('floating',!open&&native)
+  if(open)panel()
+  post({settings:open})
+}
+document.body.classList.toggle('native',native)
+document.body.classList.toggle('floating',native)
+get('close').hidden=!native
+get('close').onclick=()=>window.showSettings(false)
+get('mode').textContent=native?'Preferences':'Preview'
+get('next').hidden=native
+canvas.onclick=e=>{
+  const r=canvas.getBoundingClientRect()
+  const scale=Math.min(r.width/engine.width,r.height/HEIGHT)
+  engine.click((e.clientX-r.left-r.width/2)/scale+engine.width/2,(e.clientY-r.bottom)/scale+HEIGHT)
+}
+canvas.onkeydown=e=>{
+  if(['Enter',' '].includes(e.key)){
+    e.preventDefault()
+    const [x,y,w,h]=engine.draw().filter(([x])=>x>=engine.width-96).sort((a,b)=>b[2]*b[3]-a[2]*a[3])[0]??[0,0,0,0]
+    engine.click(x+w/2,y+h/2)
+  }
+}
+let scene=1, timer:number
+function next(){
+  clearTimeout(timer)
+  const d=demoAt(scene++)
+  window.updateDoing(d)
+  timer=window.setTimeout(next,d.act==='team'?6600:3900)
+}
+if(!native){get('next').onclick=next;next()}
+render()
+setInterval(render,FRAME_MS)
+
+const tabs=['Wardrobe','Crews','Favorites','Schedule','Motion']
+let tab=tabs[0], who=0, slot:keyof Look='hat'
+const parent=get('panel')
+function add<T extends keyof HTMLElementTagNameMap>(to:HTMLElement,tag:T,text='',cls=''){
+  const el=document.createElement(tag);el.textContent=text;el.className=cls;to.append(el);return el
+}
+const row=()=>add(parent,'div','','row')
+function button(to:HTMLElement,text:string,click:()=>void,active?:boolean){
+  const b=add(to,'button',text)
+  if(active!==undefined)b.setAttribute('aria-pressed',String(active))
+  b.onclick=click
+  return b
+}
+function select(to:HTMLElement,name:string,options:string[],value:number,change?:(i:number)=>void){
+  const s=add(to,'select')
+  s.setAttribute('aria-label',name)
+  options.forEach(label=>add(s,'option',label))
+  s.selectedIndex=value
+  s.onchange=()=>change?.(s.selectedIndex)
+  return s
+}
+function plan(step:Step){prefs.table=timetableFrom(stepped(prefs.table,step));save();panel()}
+function wear(everyone:Everyone){
+  prefs.everyone=everyoneFrom(everyone)
+  const active=wearsAt(prefs.table,Date.now()).span
+  if(active)plan({is:'dressed',byHand:{id:active.entry.id,day:active.day,everyone:prefs.everyone}})
+  else {save();panel(true)}
+}
+function tile(to:HTMLElement,title:string,look:Look,click:()=>void,active:boolean){
+  const b=button(to,'',click,active)
+  b.className='tile'
+  const c=add(b,'canvas')
+  draw(c,frame('idle',0,0,undefined,undefined,0,undefined,false,{outfit:look}),54,36,-9,-12)
+  add(b,'span',title)
+}
+function panel(keep=false){
+  const scroll=parent.scrollTop
+  const nav=document.querySelector('nav')!
+  nav.replaceChildren()
+  for(const t of tabs)button(nav,t,()=>{tab=t;panel()},t===tab)
+  parent.replaceChildren()
+  const all=current()
+  if(tab==='Wardrobe'){
+    const top=row()
+    select(top,'Dress',['Codex',...Array.from({length:5},(_,i)=>'Agent '+(i+1))],who,i=>{who=i;panel()})
+    const look=who===0?all.him:all.minis[who-1]
+    for(const s of ['hat','clothes','accessory'] as const)button(top,{hat:'Hats',clothes:'Clothes',accessory:'Extras'}[s],()=>{slot=s;panel()},s===slot)
+    const saved=prefs.stars.some(star=>isSameEveryone(star,all))
+    button(top,saved?'★ Saved':'☆ Save crew',()=>{
+      prefs.stars=saved?prefs.stars.filter(star=>!isSameEveryone(star,all)):favouritesFrom([all,...prefs.stars])
+      save();panel(true)
+    },saved).disabled=isSameEveryone(all,NOBODY)
+    const grid=add(parent,'div','','grid')
+    for(const id of ['',...Object.keys(WARDROBE[slot])]){
+      const next={...look,[slot]:id||undefined}
+      tile(grid,id?WARDROBE[slot][id].name:'None',next,()=>{
+        const team=everyoneFrom(all)
+        if(who)Object.assign(team.minis,{[who-1]:next})
+        else team.him=next
+        wear(team)
+      },(look[slot]??'')===id)
+    }
+  } else if(tab==='Crews'||tab==='Favorites'){
+    const fav=tab==='Favorites'
+    add(parent,'p',fav?'Save a crew in Wardrobe to keep its six outfits here.':'Choose a look for Codex and all five agents.')
+    const grid=add(parent,'div','','grid')
+    const teams=fav?prefs.stars.map((s,i)=>({...s,name:'Crew '+(i+1)})):[{...NOBODY,name:'Original'},...Object.values(CREWS)]
+    for(const team of teams)tile(grid,team.name,team.him,()=>wear(team),isSameEveryone(team,all))
+    if(fav&&prefs.stars.some(s=>isSameEveryone(s,all)))button(parent,'Remove selected crew',()=>{prefs.stars=prefs.stars.filter(s=>!isSameEveryone(s,all));save();panel()})
+  } else if(tab==='Schedule'){
+    add(parent,'p','Schedule the current outfits in local time. The first matching schedule wins.')
+    const top=row(), days=select(top,'Days',['Every day','Weekdays','Weekends'],0)
+    const hours=Array.from({length:49},(_,i)=>clockOf(i))
+    const start=select(top,'From',hours.slice(0,-1),18)
+    add(top,'span','to')
+    const end=select(top,'To',hours.slice(1),33)
+    button(top,'Add schedule',()=>plan({is:'put',isNow:true,entry:{id:crypto.randomUUID(),from:start.selectedIndex,to:end.selectedIndex+1,days:Object.values(DAYS)[days.selectedIndex],everyone:all,isOn:true}})).disabled=prefs.table.entries.length>=MOST_ENTRIES
+    for(const entry of prefs.table.entries){
+      const line=row()
+      const c=add(line,'canvas')
+      draw(c,frame('idle',0,0,undefined,undefined,0,undefined,false,{outfit:entry.everyone.him}),54,36,-9,-12)
+      c.className="thumb"
+      add(line,'span',whenText(entry))
+      button(line,entry.isOn?'On':'Off',()=>plan({is:'switched',id:entry.id,isOn:!entry.isOn}),entry.isOn)
+      button(line,'↑',()=>plan({is:'first',id:entry.id})).title='Move to top'
+      button(line,'Remove',()=>plan({is:'gone',id:entry.id}))
+    }
+  } else {
+    const top=row()
+    const modes=['system','always','still']
+    select(top,'Animation',['System motion','Always animate','Hold still'],modes.indexOf(prefs.motion),i=>{prefs.motion=modes[i];save()})
+    select(top,'Agent limit',['Hide agents','1 agent','2 agents','3 agents','4 agents','5 agents'],prefs.limit,i=>{prefs.limit=i;save()})
+    button(top,'Reset motion',()=>{prefs.choices={};prefs.limit=5;prefs.motion='system';save();panel()})
+    for(const kind of [ARRIVE,COMPUTER,CHEER,SILLY,IDLE,MESSAGE,LETTER,SPENT] as Kind[]){
+      const fold=add(parent,'details')
+      add(fold,'summary',kind.title)
+      const list=add(fold,'div','','choices')
+      for(const turn of kind.turns){
+        const label=add(list,'label'), check=add(label,'input')
+        check.type='checkbox';check.checked=isTicked(kind,turn,prefs.choices)
+        add(label,'span',turn.name)
+        check.onchange=()=>{prefs.choices=tick(kind,turn,prefs.choices);check.checked=isTicked(kind,turn,prefs.choices);save()}
+      }
+    }
+  }
+  parent.scrollTop=keep?scroll:0
+}
+if(!native)panel()

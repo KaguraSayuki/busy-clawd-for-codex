@@ -1,0 +1,42 @@
+:root {font: 14px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; color-scheme: light dark; --bg:#fff; --ink:#181b24; --soft:#f4f6fa; --dim:#606679; --line:#e4e6ee; --blue:#344fe1; --tint:#edf2ff; --sky:#f6f9ff; --dot:#dbe2f5; color:var(--ink); accent-color:var(--blue)}
+@media(prefers-color-scheme:dark){:root {--bg:#191b21;--soft:#242730;--ink:#f8f9ff;--line:#343845;--dim:#afb5c5;--blue:#98abff;--tint:#2e3759;--sky:#202533;--dot:#333a50}}
+*{box-sizing:border-box}
+body {margin:0;display:grid;place-items:center;min-height:100vh;background:var(--soft)}
+main {width:min(660px,100vw);height:min(600px,100vh);background:var(--bg);border:1px solid var(--line);border-radius:20px;box-shadow:0 12px 72px #17295210;display:flex;flex-direction:column;overflow:hidden}
+header,nav,.row,.status {display:flex;align-items:center;gap:10px}
+header {padding:13px 20px}
+strong {font-size:18px;letter-spacing:-.55px}
+#mode {font-size:12px;color:var(--dim)}
+button,select,input {font:inherit;color:inherit;cursor:pointer}
+button,select {border:1px solid var(--line);background:var(--bg);border-radius:9px;padding:7px 11px}
+button:hover,select:hover {background:var(--soft)}
+button[aria-pressed=true] {color:var(--blue);border-color:var(--blue);background:var(--tint)}
+button:disabled {opacity:.45;cursor:default}
+#close {margin-left:auto;background:var(--ink);color:var(--bg);border:0;padding:8px 17px}
+#stage {position:relative;display:grid;place-items:end center;background:radial-gradient(var(--dot) .8px,transparent 1px) center/14px 14px,var(--sky);border-block:1px solid var(--line);height:121px;flex-shrink:0}
+.status {position:absolute;top:10px;left:14px;font-size:12px;color:var(--dim);gap:6px}
+i {border-radius:50%;background:#5076ff;width:6px;height:6px}
+canvas {image-rendering:pixelated;display:block;cursor:pointer}
+#actor {height:100%;max-height:118px;max-width:100%;width:auto;object-fit:contain;object-position:bottom}
+#next {position:absolute;right:12px;top:8px;padding:1px 8px;font-size:19px}
+nav {border-bottom:1px solid var(--line);padding:0 16px;gap:6px;overflow-x:auto;flex-shrink:0}
+nav button,nav button[aria-pressed=true] {border-radius:0;background:none;border:none;border-bottom:2px solid transparent;padding:13px 9px;font-weight:550;color:var(--dim)}
+nav button[aria-pressed=true] {border-color:var(--blue);color:var(--ink)}
+#panel {overflow:auto;padding:16px 20px 24px;flex:1}
+.row {flex-wrap:wrap;margin-bottom:14px;gap:8px}
+.grid {display:grid;grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:8px}
+.tile {font-size:12px;display:flex;flex-direction:column;align-items:center;gap:7px;padding:8px 2px 9px;border-radius:12px}
+.tile canvas {height:58px;width:87px;max-width:100%}
+label {display:flex;align-items:center;gap:6px}
+select {max-width:100%}
+summary {font-weight:550;cursor:pointer;padding:11px 0}
+details {border-top:1px solid var(--line)}
+.choices {display:grid;grid-template-columns:1fr 1fr;padding-bottom:12px;gap:9px}
+p {color:var(--dim);font-size:13px;line-height:1.5;margin:6px 0 14px}
+.native,.native main {background:transparent;box-shadow:none;border:none;width:100vw;height:100vh}
+.native main {background:var(--bg);border-radius:15px}
+.floating main,.floating #stage {display:block;background:transparent;border:0;border-radius:0;width:100%;height:100%}
+.floating header,.floating nav,.floating #panel,.floating .status,.floating #next,[hidden] {display:none!important}
+.floating #actor {width:100%;height:100%;max-height:none;outline:none}
+@media(max-width:540px){main {height:100vh;border:none;border-radius:0} nav {gap:0;padding:0 4px} nav button {padding:12px 6px;font-size:13px} #panel{padding:14px} .choices{grid-template-columns:1fr}}
+.thumb {width:64px}

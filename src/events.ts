@@ -1,0 +1,325 @@
+import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, readdirSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join, resolve } from 'node:path'
+import type { Act, Cut, Doing, Mail, OwnWork, Shell, Spent } from './types'
+
+export type WatchOptions = { home?: string; cwd?: string; session?: string }
+const POLL = 350
+const STALE = 10 * 60_000
+const TAIL = 512 * 1024
+const MAX_ACTIVE = 48
+
+// Only use a log's structural fields. In particular, never pass through messages,
+// arguments, outputs, paths, tool names, model reasoning, IDs or account data.
+type Fields = Record<string, unknown>
+const fields = (value: unknown): Fields => value && typeof value === 'object' ? value as Fields : {}
+const str = (value: unknown) => typeof value === 'string' ? value : ''
+const parse = (line: string): Fields => {
+  try { return fields(JSON.parse(line)) } catch { return {} }
+}
+
+function tool(name: string): OwnWork | 'team' {
+  if (/web_search|web_run|web_fetch|browser|image_query|literature_search|cua_repl/.test(name)) return 'web'
+  if (/agent|send_message|send_input/.test(name)) return 'team'
+  if (/apply_patch|edit_file|write_file|create_file|FileChange/.test(name)) return 'code'
+  if (/read|search|list_|get_|find_|view_|grep|glob|ImageView/.test(name)) return 'read'
+  return 'command'
+}
+
+type Agent = { active: boolean; at: number; cut?: Cut }
+type Track = {
+  id: string; parent: string; cwd: string; offset: number; size: number; inode: number; mtime: number; latest: number
+  active: boolean; act: Act; task: OwnWork | null; computer: number; until: number
+  shell?: Shell; spent?: Spent; cut?: Cut; compacted?: boolean
+  agents: Map<string, Agent>
+  mail: { id: number; way: Mail['way']; target?: string }[]
+}
+
+// Track the work at the desk separately from the current pose. Most commands
+// start and finish within one disk flush, so leave the screen visible briefly.
+function consume(t: Track, record: Fields, now: number, nextMail: () => number) {
+  const p = fields(record.payload)
+  const kind = str(p.type)
+  const stamp = Date.parse(str(record.timestamp))
+  const time = Number.isFinite(stamp) ? Math.min(stamp, now) : t.mtime
+  // An old rollout can be touched by a sync or restore operation. Its file
+  // timestamp alone is insufficient evidence of a currently running turn.
+  if (now - time > STALE) return
+  t.latest = Math.max(t.latest, time)
+  const show = (act: Act, duration = 0) => {
+    t.act = act
+    t.until = duration ? time + duration : 0
+    t.active = !['idle', 'pause', 'done', 'lost', 'spent'].includes(act)
+    if (t.active) {
+      delete t.cut
+      delete t.spent
+    }
+  }
+  const work = (act: OwnWork | 'team', finished = false) => {
+    if (act !== 'team') t.task = act
+    show(act, finished ? 1800 : 0)
+  }
+  const agent = (id: string, status: string) => {
+    if (!id || status === 'interacted') return
+    const cut = /fail|errored/.test(status) ? 'failed' : /shutdown|abort|closed|stopped/.test(status) ? 'stopped' : undefined
+    if (t.agents.size >= 64) t.agents.delete(t.agents.keys().next().value ?? '')
+    t.agents.set(id, { active: !cut && !/complete|finished/.test(status), at: time, ...(cut && { cut }) })
+  }
+  const send = (way: Mail['way'], target?: string) => {
+    if (now - time < 2500) t.mail = [...t.mail.slice(-3), { id: nextMail(), way, ...(target && { target }) }]
+  }
+  if (record.type === 'compacted' || kind === 'compaction' || kind === 'context_compacted') {
+    t.compacted = true
+    show('compact', 3000)
+    return
+  }
+  if (record.type === 'response_item') {
+    switch (kind) {
+      case 'message':
+        if (p.role === 'assistant') work('reply')
+        else if (p.role === 'user' && !t.active) show('ponder')
+        break
+      case 'reasoning': show(t.task ? 'think' : 'ponder'); break
+      case 'agent_message': send('in'); break
+      case 'web_search_call': work('web', true); break
+      case 'function_call':
+      case 'custom_tool_call': {
+        // Desktop can wrap a named tool inside the generic functions.exec tool.
+        const name = str(p.name)
+        const nested = name === 'exec' ? /\btools\.([\w]+)/.exec(str(p.input))?.[1] : undefined
+        work(tool(nested ?? name))
+        break
+      }
+      case 'function_call_output':
+      case 'custom_tool_call_output':
+        if (t.active && t.act !== 'compact') t.until = time + 1800
+        break
+    }
+    return
+  }
+  if (record.type !== 'event_msg') return
+  switch (kind) {
+    case 'task_started':
+    case 'turn_started':
+      t.task = null
+      t.computer = (t.computer + 1) % 5
+      t.mail = []
+      t.agents.clear()
+      delete t.compacted
+      delete t.shell
+      show('ponder')
+      break
+    case 'user_message': show('ponder'); break
+    case 'agent_message': work('reply'); break
+    case 'agent_reasoning': show(t.task ? 'think' : 'ponder'); break
+    case 'task_complete':
+    case 'turn_complete':
+      if (!t.spent && !t.cut) show('done', 4400)
+      break
+    case 'turn_aborted':
+      t.cut = 'stopped'
+      show('pause', 15_000)
+      break
+    case 'stream_error': show('stuck', 15_000); break
+    case 'error': {
+      const error = p.codex_error_info
+      if (/usage_limit|rate_limit|usageLimit|rateLimit/.test(str(error) || Object.keys(fields(error))[0] || '')) {
+        t.spent = { how: 'slump', from: time, isAtDesk: !!t.task }
+        show('spent', STALE)
+      } else {
+        t.cut = 'failed'
+        show('lost', 15_000)
+      }
+      break
+    }
+    case 'token_count': {
+      const limits = fields(p.rate_limits)
+      const until = Math.max(...[limits.primary, limits.secondary].map(fields)
+        .filter(w => w.used_percent === 100 && typeof w.resets_at === 'number')
+        .map(w => Number(w.resets_at) * 1000))
+      if (until > now && Number.isFinite(until)) {
+        t.spent = { how: 'slump', from: time, until, isAtDesk: !!t.task }
+        show('spent', until - time)
+      }
+      break
+    }
+    case 'exec_command_begin': work('command'); break
+    case 'exec_command_end': work('command', true); break
+    case 'patch_apply_begin': work('code'); break
+    case 'patch_apply_end': work('code', true); break
+    case 'web_search_begin': work('web'); break
+    case 'web_search_end': work('web', true); break
+    case 'mcp_tool_call_begin': work(tool(str(fields(p.invocation).tool))); break
+    case 'collab_agent_spawn_end': agent(str(p.new_agent_id), str(p.status)); break
+    case 'collab_close_end': agent(str(p.receiver_thread_id), 'closed'); break
+    case 'collab_waiting_end':
+      for (const [id, status] of Object.entries(fields(p.statuses))) agent(id, str(status) || Object.keys(fields(status))[0] || '')
+      break
+    case 'item_started':
+    case 'item_completed': {
+      const item = fields(p.item)
+      const done = kind === 'item_completed'
+      switch (item.type) {
+        case 'SubAgentActivity': {
+          const id = str(item.agent_thread_id)
+          const status = str(item.kind)
+          if (status === 'interacted') send('out', id)
+          else agent(id, status)
+          work('team', true)
+          break
+        }
+        case 'CommandExecution': {
+          const parts = Array.isArray(item.parsed_cmd) ? item.parsed_cmd : []
+          const read = parts.length > 0 && parts.every(c => ['read', 'search', 'list_files'].includes(str(fields(c).type)))
+          if (item.status === 'in_progress' || item.status === 'inProgress') t.shell = 'running'
+          else if (t.shell === 'running') t.shell = item.status === 'failed' ? 'failed' : 'completed'
+          work(read ? 'read' : 'command', done)
+          break
+        }
+        case 'WebSearch': work('web', done); break
+        case 'FileChange': work('code', done); break
+        case 'ImageView': work('read', done); break
+        case 'McpToolCall': work(tool(str(item.tool)), done); break
+        case 'ContextCompaction': t.compacted = done; show('compact', 3000); break
+        case 'AgentMessage': work('reply'); break
+      }
+      break
+    }
+  }
+}
+
+// Scan only Codex's date folders. A resumed thread can be in an old folder.
+// No symlink following, no writes, and no persistent open descriptors.
+function discover(dir: string, since: number, depth = 0, out: [string, number][] = []) {
+  try {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const path = join(dir, entry.name)
+      if (entry.isDirectory() && depth < 3 && /^\d{2,4}$/.test(entry.name)) discover(path, since, depth + 1, out)
+      if (!entry.isFile() || !entry.name.endsWith('.jsonl')) continue
+      const stat = lstatSync(path, { throwIfNoEntry: false })
+      if (stat && stat.mtimeMs >= since) out.push([path, stat.mtimeMs])
+    }
+  } catch { /* Missing, private or concurrently archived. Try again next scan. */ }
+  return out
+}
+
+function update(path: string, previous: Track | undefined, now: number, nextMail: () => number) {
+  const info = lstatSync(path, { throwIfNoEntry: false })
+  if (!info?.isFile() || now - info.mtimeMs > STALE) return
+  if (previous && previous.size === info.size && previous.inode === info.ino && previous.mtime === info.mtimeMs) return previous
+  const fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | constants.O_NONBLOCK)
+  try {
+    const { size, mtimeMs: mtime, ino: inode } = fstatSync(fd)
+    const chunk = (offset: number, limit = TAIL) => {
+      const buf = Buffer.allocUnsafe(Math.min(limit, size - offset))
+      return buf.subarray(0, readSync(fd, buf, 0, buf.length, offset))
+    }
+    let t = previous
+    if (!t || t.inode !== inode || size <= t.size) {
+      let first = chunk(0, 32 * 1024)
+      if (!first.includes(10) && first.length < size) first = chunk(0)
+      const end = first.indexOf(10)
+      if (end < 0) return
+      const meta = parse(first.toString('utf8', 0, end))
+      if (meta.type !== 'session_meta') return
+      const m = fields(meta.payload)
+      // Internal review runs also have a parent thread, but are not user agents.
+      const source = fields(m.source).subagent
+      const spawn = fields(fields(source).thread_spawn)
+      if (m.thread_source === 'guardian_review' || (source && !spawn.parent_thread_id)) return
+      const parent = str(spawn.parent_thread_id) || str(m.parent_thread_id)
+      const id = str(m.id) || str(m.session_id)
+      if (!id) return
+      t = { id, parent, cwd: str(m.cwd), offset: end + 1, size, inode, mtime, latest: 0, active: false, act: 'idle',
+        task: null, computer: 0, until: 0, agents: new Map(), mail: [] }
+    }
+    t.mtime = mtime
+    t.size = size
+    const offset = Math.max(t.offset, size - TAIL)
+    const buf = chunk(offset)
+    // Never retain partial lines. Resume at the first unread byte next poll,
+    // including when a multibyte UTF-8 character spans two writes.
+    let pos = offset > t.offset ? buf.indexOf(10) + 1 : 0
+    for (let end; (end = buf.indexOf(10, pos)) !== -1; pos = end + 1) {
+      consume(t, parse(buf.toString('utf8', pos, end)), now, nextMail)
+      t.offset = offset + end + 1
+    }
+    return t
+  } finally { closeSync(fd) }
+}
+
+const idle = (): Doing => ({ act: 'idle', task: null, computer: 0, helpers: [], born: 0 })
+
+/** Read recent session tails and return a function to stop polling. */
+export function watch(options: WatchOptions, emit: (doing: Doing) => void): () => void {
+  const dir = join(options.home || process.env.CODEX_HOME || join(homedir(), '.codex'), 'sessions')
+  const tracks = new Map<string, Track>()
+  const ids = new Map<string, number>()
+  let born = 0, mail = 0, lastScan = 0, previous = ''
+  const nextMail = () => ++mail
+  const number = (key: string) => {
+    if (!ids.has(key)) {
+      if (ids.size >= 512) ids.delete(ids.keys().next().value ?? '')
+      ids.set(key, ++born)
+    }
+    return ids.get(key)!
+  }
+  const poll = () => {
+    const now = Date.now()
+    const scan = now - lastScan >= 1750
+    const paths = scan
+      ? discover(dir, now - STALE).sort((a, b) => b[1] - a[1]).slice(0, MAX_ACTIVE).map(([path]) => path)
+      : [...tracks.keys()]
+    if (scan) {
+      lastScan = now
+      for (const path of tracks.keys()) if (!paths.includes(path)) tracks.delete(path)
+    }
+    for (const path of paths) {
+      try {
+        const t = update(path, tracks.get(path), now, nextMail)
+        if (t) tracks.set(path, t)
+        else tracks.delete(path)
+      } catch { tracks.delete(path) }
+    }
+    const all = [...tracks.values()].filter(t => now - t.latest <= STALE)
+    const root = all.filter(t => (options.session ? t.id === options.session : !t.parent)
+      && (!options.cwd || (t.cwd && resolve(t.cwd) === resolve(options.cwd))))
+      .sort((a, b) => Number(b.active) - Number(a.active) || b.latest - a.latest || b.mtime - a.mtime)[0]
+    const doing = idle()
+    if (root) {
+      let act = root.act
+      if (root.until && now >= root.until) act = root.active ? 'think' : 'idle'
+      // Don't replay a finished response on first opening the companion.
+      if (!previous && act === 'done') root.act = act = 'idle'
+      if (!previous) root.mail = []
+      const helpers: number[] = []
+      const tiny: { id: number; of: number }[] = []
+      const cut: { id: number; how: Cut }[] = []
+      const agents = new Map(root.agents)
+      for (const child of all) {
+        if (child.parent !== root.id || (agents.get(child.id)?.at ?? 0) > child.latest) continue
+        agents.set(child.id, { active: child.active, at: child.latest, ...(child.cut && { cut: child.cut }) })
+      }
+      for (const [key, agent] of agents) {
+        const id = number(key)
+        if (agent.cut) cut.push({ id, how: agent.cut })
+        if (!agent.active || !root.active) continue
+        helpers.push(id)
+        for (const child of all) if (child.parent === key && child.active) tiny.push({ id: number(child.id), of: id })
+      }
+      if (act === 'think' && helpers.length) act = 'team'
+      const notes = root.mail.map(({ id, way, target }) => ({ id, way, ...(target && { to: number(target) }) }))
+      Object.assign(doing, { act, task: act === 'idle' ? null : root.task, computer: root.computer, born,
+        helpers: helpers.sort((a, b) => a - b), cut, tiny, mail: notes, isCompacted: root.compacted,
+        shell: root.shell, spent: act === 'spent' ? root.spent : undefined })
+    }
+    const key = JSON.stringify(doing)
+    if (previous !== key) {
+      previous = key
+      emit(doing)
+    }
+  }
+  poll()
+  const timer = setInterval(poll, POLL)
+  return () => clearInterval(timer)
+}
