@@ -53,5 +53,5 @@ try{
     frames.push(await sharp(png).removeAlpha().raw().toBuffer())
   }
   await sharp(Buffer.concat(frames),{raw:{width,height:height*frames.length,channels:3,pageHeight:height}})
-    .gif({delay:160,loop:0,effort:4,dither:0}).toFile('docs/looks.gif')
+    .gif({delay:frames.map(()=>160),loop:0,effort:4,dither:0}).toFile('docs/looks.gif')
 }finally{await browser.close()}

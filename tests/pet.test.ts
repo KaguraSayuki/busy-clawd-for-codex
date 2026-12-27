@@ -54,3 +54,15 @@ for(const slug of ['classic','sprout','wizard','headphones','crown','space']){
     }
   })
 }
+
+test('gallery and companion GIFs loop with explicit timings for every frame',async()=>{
+  for(const [name,duration] of Object.entries({pet:5280,looks:5760,agents:5400,response:17200})){
+    const {pages,delay,loop}=await sharp('docs/'+name+'.gif',{animated:true}).metadata()
+    assert.equal(loop,0)
+    assert.ok(pages && pages>1)
+    assert.equal(delay?.length,pages)
+    // GIF encoders merge repeated frames. A hold can span several ticks.
+    assert.ok(delay?.every(ms=>ms>=100),name)
+    assert.equal(delay?.reduce((total,ms)=>total+ms,0),duration,name)
+  }
+})

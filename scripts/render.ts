@@ -19,7 +19,7 @@ function blit(image:Buffer,width:number,parts:readonly Part[],scale:number,dx:nu
 }
 function gif(name:string,frames:Buffer[],width:number,height:number,delay:number){
   return sharp(Buffer.concat(frames),{raw:{width,height:height*frames.length,channels:4,pageHeight:height}})
-    .gif({delay,loop:0,effort:3,dither:0}).toFile('docs/'+name+'.gif')
+    .gif({delay:frames.map(()=>delay),loop:0,effort:3,dither:0}).toFile('docs/'+name+'.gif')
 }
 
 // The Space pet has a little passenger. Both are part of one native sprite.
@@ -153,6 +153,10 @@ for (const row of [0,3,7,7,8,4]){
   }
 }
 await gif('pet',preview,192,208,160)
+
+// Reproduce the same blinks and idle choices on every documentation build.
+let seed=1024
+Math.random=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296)
 
 // A miniature composer, rendered locally. No text from an actual session is used.
 const mark=readFileSync('src/mark.svg','utf8')
