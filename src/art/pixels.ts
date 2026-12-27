@@ -16,10 +16,10 @@ export const INSET = 2
 export const MOST_HELPERS = 5
 export const HEIGHT = 48
 
-export const CLAY = '#6d8fff'
+export const CLAY = '#819fff'
 /** Two text cells reserved for a legible prompt on the back of the laptop. */
 export const TERMINAL_BADGE = '#4155ff'
-export const HAND = '#4658ff'
+export const HAND = '#4964f5'
 export const INK = '#081a43'
 export const PAPER = '#f6faff'
 export const LINE = '#95abc9'
@@ -232,9 +232,9 @@ export type View = readonly [left: number, right: number, low: number, high?: nu
 export type Worn = { x: number; y: number; draw: (x: number, y: number) => void; tall: number; over: (from: number, to: number) => number; isOnEars: boolean }
 // The cloud's silhouette has a high dome, two side lobes and a cobalt base.
 // The simplified terminal palette keeps a whole eye in a single text cell.
-const SKY = '#a797ff'
-const GLEAM = '#d4caff'
-const BASE = '#3529eb'
+const SKY = '#acaeff'
+const GLEAM = '#d4d8ff'
+const BASE = '#343fca'
 const WHITE = '#ffffff'
 
 /** White prompt on the shell and the lid, in a 9 by 5 grid. */
@@ -251,39 +251,48 @@ export const cloud = (x: number, y: number, w: number, h: number, lean = 0, badg
   const flat = paint.isCoarse
   const side = Math.round(lean / 2)
   const wide = w - 24
-  const top = flat ? CLAY : SKY
-  const blue = flat ? CLAY : '#7682ff'
-  const band = flat ? CLAY : '#5a76ff'
-  const lower = flat ? CLAY : HAND
-  const base = flat ? HAND : BASE
+  const frost = flat ? CLAY : GLEAM
+  const lilac = flat ? CLAY : SKY
+  const edge = flat ? CLAY : '#607ff9'
 
-  // Two overlapping puffs meet at the top, above the side lobes.
-  r(x + 6 + lean, y, 7 + wide, 1, top)
-  r(x + 4 + side, y + 1, 9 + wide - side, 2, top)
-  r(x + 15 + wide, y + 1, 4, 1, top)
-  r(x + 4 + side, y + 2, 17 + wide - side, 1, top)
-  r(x + 4, y + 3, w - 6, 1, blue)
-  r(x + 2, y + 4, w - 4, 1, blue)
-  r(x + 1, y + 5, w - 2, 1, CLAY)
-  r(x, y + 6, w, h - 8, CLAY)
-  r(x + 1, bottom - 6, w - 1, 3, band)
-  r(x, bottom - 4, w - 1, 2, lower)
-  r(x + 1, bottom - 2, w - 4, 1, lower)
-  r(x + 3, bottom - 1, w - 8, 1, base)
+  // Staggered lobes at the crown. Keep the forehead straight under a hat.
+  if (!flat && !dressed.hat && h >= 14) {
+    r(x + 6 + lean, y - 2, 6 + wide, 1, frost)
+    r(x + 4 + lean, y - 1, 10 + wide, 2, lilac)
+    r(x + 5 + lean, y - 1, 3, 1, frost)
+    r(x + 15 + wide, y - 1, 4, 1, frost)
+    r(x + 14 + wide, y, 7, 2, lilac)
+  } else r(x + 4 + side, y, w - 8 - side, 1, frost)
+  r(x + 3 + side, y + 1, w - 6 - side, 3, lilac)
+  r(x + 2, y + 3, w - 4, 1, lilac)
+  r(x + 4 + side, y + 3, w - 8 - side, 1, CLAY)
+  r(x + 1, y + 4, w - 2, h - 6, CLAY)
+  r(x, y + 6, w, h - 10, CLAY)
+  r(x + 1, bottom - 4, w - 2, 2, edge)
+  r(x + 3, bottom - 3, w - 6, 2, edge)
+  r(x + 3, bottom - 2, w - 6, 2, flat ? CLAY : HAND)
   if (flat) return
 
-  r(x + 6 + lean, y, 6, 1, GLEAM)
-  r(x + 15 + wide, y + 1, 3, 1, GLEAM)
-  r(x + 4, y + 3, 2, 1, SKY)
-  r(x + w - 5, y + 3, 2, 1, SKY)
-  r(x, y + 6, 1, 3, SKY)
-  if (h >= 14) r(x + w - 1, bottom - 8, 1, 5, band)
-  r(x + w - 2, bottom - 5, 1, 2, lower)
-  r(x + 2, bottom - 5, 5 + wide, 1, lower)
-  if (h >= 14) r(x + 7, bottom - 7, 6 + wide, 1, band)
-  r(x + 5, bottom - 2, w - 12, 1, base)
-  if (badge && h >= 15 && !isBack() && paint.lid === undefined) {
-    within(x + 2, y, x + w - 2, bottom, () => promptMark(x + 8 + paint.turned, y + 9))
+  // A single rim of light and a deeper blue ledge keep the face quiet at 1×.
+  r(x + 2, y + 3, 2, 1, frost)
+  r(x + 1, y + 4, 2, 1, lilac)
+  r(x, y + 6, 1, Math.min(3, h - 8), lilac)
+  r(x + w - 1, y + 6, 1, h - 10, edge)
+  r(x + w - 2, bottom - 6, 1, 3, edge)
+  r(x + 2, bottom - 3, 3, 1, HAND)
+  r(x + w - 5, bottom - 3, 3, 1, HAND)
+  if (badge && h >= 13 && !isBack() && paint.lid === undefined && !dressed.isCovered) {
+    const at = x + 12 + paint.turned
+    const pin = h >= 20 ? bottom - 2 : bottom
+    within(x + 2, y, x + w - 2, bottom, () => {
+      r(at - 5, pin - 6, 10, 6, '#3d52df')
+      r(at - 6, pin - 5, 12, 4, '#3d52df')
+      // The white command prompt is a pin on the front of the cloud.
+      for (const [dx, dy] of [[0,0],[1,1],[2,2],[1,3],[0,4]]) {
+        put(at - 4 + dx, pin - 5.5 + dy, 1.5, 1, WHITE)
+      }
+      put(at + 0.5, pin - 2, 3.5, 1.5, WHITE)
+    })
   }
 }
 
@@ -302,7 +311,8 @@ export const stub = (x: number, y: number, isRight = false): void => {
   const { length } = paint.parts
   if (!paint.isCoarse) {
     r(left, top + 3, 5, 1, HAND)
-    r(left + (isRight ? 2 : 0), top, 3, 1, SKY)
+    r(left + (isRight ? 1 : 0), top, 4, 1, SKY)
+    r(left + (isRight ? 5 : -1), top + 1, 1, 2, CLAY)
   }
   dressed.arm?.(left, top, isRight)
   // The pointer handler raises every piece of an arm together.
@@ -313,7 +323,7 @@ export const foot = (x: number, y: number, high: number): void => {
   r(x, y, 4, high, HAND)
   if (high < 2 || paint.isCoarse) return
   r(x - 1, y + high - 2, 6, 2, BASE)
-  r(x, y + high - 2, 4, 1, CLAY)
+  r(x - 1, y + high - 2, 6, 1, HAND)
 }
 export const legs = (x: number, y: number): void => [4, 16].forEach(q => foot(x + q, y - 1, 5))
 /** A helper's 12-pixel shell. Its full-width middle starts two pixels below its crown. */
@@ -351,16 +361,22 @@ export const eyes = (ahead: number, high: number, look: Look, apart = 12): void 
   ;[left, left + gap].forEach((x, i) => {
     if ((look === 'open' && !paint.isBlinking) || (look === 'peek' && i === 1)) {
       if (paint.isCoarse || dressed.face || paint.turned !== 0 || paint.wider !== 0) return r(x, y, 2, 4, INK)
-      const eye = Math.min(paint.head[0] + 20, Math.max(paint.head[0] + 2, Math.round(x + (gap > 12 ? 1 - 2 * i : 0))))
-      const top = Math.max(paint.head[1] + 4, Math.round(y))
-      r(eye, top, 2, 4, INK)
-      r(eye, top, 1, 1, WHITE)
+      const eye = Math.min(paint.head[0] + 19, Math.max(paint.head[0] + 2,
+        Math.round(x + (gap > 12 ? 1 - 2 * i : 0) - i)))
+      const top = Math.max(paint.head[1] + 3, Math.round(y))
+      r(eye, top + 1, 3, 3, INK)
+      put(eye + 0.5, top, 2, 5, INK)
+      put(eye + 0.5, top + 0.5, 1, 1, WHITE)
+      if (!dressed.view && !dressed.face && top <= paint.head[1] + 5) {
+        put(eye + (i ? 1.5 : -1.5), top + 5, 3, 1, '#ffc0d8')
+      }
       return
     }
     if (look === 'stir' && i === 1) return r(x, y + 2, 2, 2, INK)
     if (look !== 'happy') return r(x - 1, y + 2, 4, 1, INK)
-    r(x - 2, y + 2, 2, 2, INK)
-    r(x, y, 2, 2, INK)
-    r(x + 2, y + 2, 2, 2, INK)
+    const smile = dressed.face || paint.isCoarse ? x : Math.max(paint.head[0]+4, Math.min(paint.head[0]+18, x))
+    r(smile - 2, y + 2, 2, 2, INK)
+    r(smile - 1, y + 1, 4, 2, INK)
+    r(smile + 2, y + 2, 2, 2, INK)
   })
 }

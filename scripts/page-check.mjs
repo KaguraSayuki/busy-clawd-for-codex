@@ -1,0 +1,62 @@
+import { chromium } from 'playwright-core'
+import { pathToFileURL } from 'node:url'
+import assert from 'node:assert/strict'
+import sharp from 'sharp'
+
+const browser=await chromium.launch({channel:'chrome',headless:true})
+try{
+  const page=await browser.newPage({viewport:{width:1280,height:860}})
+  const errors=[]
+  page.on('pageerror',e=>errors.push(e.message))
+  page.on('console',e=>{if(e.type()==='error')errors.push(e.text())})
+  await page.goto(process.argv[2]||pathToFileURL('docs/index.html').href)
+  const capture=async name=>{if(process.argv[3])await page.screenshot({path:process.argv[3]+'/'+name+'.png',fullPage:true})}
+  await page.waitForFunction(()=>document.querySelectorAll('.look canvas').length===6,{},{timeout:3500})
+  await page.evaluate(()=>Promise.all([...document.querySelectorAll(".look")].map(button=>{const img=new Image();img.src="pets/"+button.textContent.toLowerCase()+".webp";return img.decode()})))
+  await capture('page')
+  await page.locator('#play').click()
+  for(const button of await page.locator('.look').all()){
+    await button.click()
+    const slug=(await button.textContent()).toLowerCase()
+    const url=new URL(await page.locator('#install').getAttribute('href'))
+    assert.equal(url.protocol,'codex:')
+    assert.equal(url.host,'pets')
+    assert.equal(url.searchParams.get('spriteVersionNumber'),'1')
+    assert.ok((await page.locator('#request').textContent()).includes(new URL(await page.locator('#zip').getAttribute('href'),'https://rishigith.github.io/busy-codex/').href))
+    assert.equal(url.pathname,'/install')
+    assert.equal(url.searchParams.get('imageUrl'),'https://rishigith.github.io/busy-codex/pets/'+slug+'.webp')
+    assert.equal(url.searchParams.get('name'),'Busy Codex'+(slug==='classic'?'':' '+await button.textContent()))
+    assert.equal(await page.locator('#zip').getAttribute('href'),'pets/busy-codex'+(slug==='classic'?'':'-'+slug)+'.zip')
+    assert.equal(await page.locator('.look[aria-pressed=true]').count(),1)
+    const snapshot=await page.locator('#picture').screenshot()
+    const {channels}=await sharp(snapshot).stats()
+    assert.ok(channels[0].min<80 && channels[2].max>210)
+  }
+  const poses=new Set()
+  for(let i=0;i<9;i++){
+    await page.locator('#forward').click()
+    poses.add(await page.locator('#state').textContent())
+  }
+  assert.equal(poses.size,9)
+  await page.locator('#pet').click()
+  assert.equal(await page.locator('#state').textContent(),'Waving')
+  await page.getByRole('button',{name:'Sprout'}).click()
+  await page.setViewportSize({width:390,height:844})
+  await capture('mobile')
+  await page.locator('summary').click()
+  await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{value:{writeText:async value=>window.pendingCopy=value}}))
+  await page.locator('#copy-request').click()
+  assert.equal(await page.evaluate(()=>window.pendingCopy),await page.locator('#request').textContent())
+  await page.locator('#copy').click()
+  assert.equal(await page.evaluate(()=>window.pendingCopy),await page.locator('#commands').textContent())
+  for(const [width,height] of [[320,568],[375,667],[720,850],[1024,768],[1440,900]]){
+    await page.setViewportSize({width,height})
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+  }
+  await page.emulateMedia({reducedMotion:'reduce'})
+  await page.reload()
+  assert.equal(await page.locator('#state').textContent(),'Idle')
+  assert.equal(await page.locator('[aria-pressed=true]').textContent(),'Sprout')
+  assert.deepEqual(errors,[])
+  console.log('Six installer links and ZIP links, pet previews, all nine states, responsive layout and reduced motion passed.')
+}finally{await browser.close()}

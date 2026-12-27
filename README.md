@@ -1,118 +1,55 @@
-<h1><img src="src/mark.svg" width="32" align="top" alt=""> Busy Codex</h1>
+[![Busy Codex · Six animated pixel pets, including an astronaut with a tiny passenger](docs/looks.gif)](https://rishigith.github.io/busy-codex/)
 
-A little blue cloud sits above your composer and acts out what Codex is doing. It hops across a keyboard, scans files, edits code, and sends paper planes to its helpers.
+# Busy Codex
 
-![Animated preview of a Codex turn, including a terminal, edits, three helpers, a paper plane and a celebration](docs/response.gif)
+A community pixel pet for Codex. It taps away on a laptop, flips through a book to review its work and waves hello. Look closely at the Space helmet while it types.
 
-<sub>Illustrated composer preview. The floating companion uses these same animation frames.</sub>
+**[Choose your pet →](https://rishigith.github.io/busy-codex/)** &nbsp; [Classic](https://rishigith.github.io/busy-codex/#classic) · [Sprout](https://rishigith.github.io/busy-codex/#sprout) · [Wizard](https://rishigith.github.io/busy-codex/#wizard) · [Headphones](https://rishigith.github.io/busy-codex/#headphones) · [Crown](https://rishigith.github.io/busy-codex/#crown) · [Space](https://rishigith.github.io/busy-codex/#space)
 
-An independent port of [Busy Clawd](https://github.com/samyin999/busy-clawd) for Codex. Unofficial and unaffiliated with OpenAI.
+## Add it to Codex
 
-## Choose where it lives
+1. [Open the gallery](https://rishigith.github.io/busy-codex/) on the computer where you use Codex.
+2. Pick a look, click **Add to Codex** and confirm in the desktop app.
+3. If needed, choose **Busy Codex** or your chosen look under **Settings → Pets**. Type `/pet` to show it.
 
-| Version | What you get | Start from the project folder |
-| --- | --- | --- |
-| **Mac overlay** | Draggable cloud, live activity, helpers, clicks and a wardrobe | `npm start` |
-| **Terminal** | Live animations in a second terminal or split pane | `npm start -- terminal` |
-| **Native pet** | A lightweight, nine-state sprite driven by the Codex pet picker | `npm start -- install-pet` |
+No terminal, Node.js, plugin or separate app needed. The [desktop installer](https://learn.chatgpt.com/docs/app/commands) requires pet links to be enabled. If the button doesn't open, use **Other ways to install → Copy prompt** and paste it into a local Codex chat.
 
-### Quick start
+Codex runs the nine built-in animation states. The pet contains only a manifest and a transparent sprite sheet. It never reads your sessions. See [pet settings and supported clients](https://learn.chatgpt.com/docs/pets).
 
-Use [Node.js](https://nodejs.org/) 22.12 or newer. The overlay also requires macOS and Apple's Swift compiler. Run `xcode-select --install` if you need the Command Line Tools.
+<details>
+<summary><strong>Install from a ZIP or use the Codex CLI pet picker</strong></summary>
 
-```sh
-git clone https://github.com/RishiGitH/busy-codex.git
-cd busy-codex
-npm ci
-npm start
-```
+Download [Classic](docs/pets/busy-codex.zip), [Space](docs/pets/busy-codex-space.zip) or your preferred ZIP under **Other ways to install** in the gallery. Unzip it and move the folder containing `pet.json` and `spritesheet.webp` into the appropriate pets directory.
 
-On a Mac you can also double-click **Busy Codex.command** in the cloned folder. The launcher builds the project on first use. On Linux and Windows, `npm start` starts the terminal version.
-
-**Try it without opening a session.** Run `npm run demo` for simulated activity, or `npm start -- preview` for an interactive wardrobe demo in your browser. Neither mode reads your sessions.
-
-## Watch it work
-
-<table>
-<tr>
-<td align="center" width="33%"><img src="docs/command.gif" alt="Typing on a giant keyboard"><br><b>Run commands</b></td>
-<td align="center" width="33%"><img src="docs/edit.gif" alt="Removing a red line and adding a green line"><br><b>Edit code</b></td>
-<td align="center" width="33%"><img src="docs/read.gif" alt="Scanning a document"><br><b>Read files</b></td>
-</tr>
-<tr>
-<td align="center"><img src="docs/web.gif" alt="Scrolling a page"><br><b>Browse the web</b></td>
-<td align="center"><img src="docs/compact.gif" alt="Compressing the conversation"><br><b>Compact context</b></td>
-<td align="center"><img src="docs/reply.gif" alt="Filling in a page"><br><b>Write a reply</b></td>
-</tr>
-<tr>
-<td align="center"><img src="docs/idle.gif" alt="A butterfly visits"><br><b>Wait for you</b></td>
-<td align="center"><img src="docs/sleep.gif" alt="Sleeping"><br><b>Take a nap</b></td>
-<td align="center"><img src="docs/done.gif" alt="Jumping with sparks"><br><b>Celebrate</b></td>
-</tr>
-</table>
-
-### A crew for parallel work
-
-![Three space-suited helpers join the cloud, receive a paper plane and head home](docs/agents.gif)
-
-Up to five agents appear beside the cloud. An agent's own helpers can perch on its laptop. The crew can wave, deliver mail and react to a failed task. Available events vary with the Codex version and what it records locally.
-
-### Mac controls
-
-- **Drag** the cloud into place. It estimates the position of the composer from the frontmost Codex window and remembers your adjustment. The overlay is a separate transparent window, so it can float over other apps too.
-- **Click** the cloud or a helper to say hello.
-- **Right-click** or use the terminal icon in the menu bar to open settings, turn window following on or off, reset position, resize from 1× to 4× or quit.
-- **Wardrobe** has 56 hats, 44 outfits and 33 extras. Dress each agent individually or try one of 21 crews. Save up to 24 favorites and schedule outfit changes by time and day group.
-- **Motion** controls the helper limit, reduced motion, nine entrances, 26 idle activities and more.
-
-![A chef-hat cloud on its giant keyboard above the wardrobe and schedule controls](docs/wardrobe.png)
-
-### Terminal controls
-
-Start Codex in one pane and run this in a second pane, at least 24 columns by 6 rows. The companion keeps its drawing separate from Codex's input and scrollback.
-
-```sh
-npm start -- terminal --crew space --limit 3
-```
-
-| Key | Action |
+| System | Pets directory |
 | --- | --- |
-| `w` | Wave when the cloud is in reach |
-| `c` | Cycle crews |
-| `m` | Toggle motion |
-| `q` | Quit and restore the terminal |
+| macOS and Linux | `~/.codex/pets/` |
+| Windows | `%USERPROFILE%\.codex\pets\` |
+| Custom Codex home | `$CODEX_HOME/pets/` |
 
-Choose `--style blocks` for terminals with Unicode octants or `--style quarters` for older fonts. Use `--still` to reduce motion. The terminal respects `NO_COLOR`. Run `npm start -- --help` for crew names and options.
+Create the pets directory if necessary. Refresh **Settings → Pets** and choose your new pet. In a supported Codex CLI session, type `/pets`. To remove a manually installed pet, switch to another pet and delete only the folder you added.
 
-### Native Codex pet
+</details>
+
+<details>
+<summary><strong>Optional community plugin for installing looks from chat</strong></summary>
+
+Use the current Codex CLI and Git to add this repository as a community marketplace and install the [Busy Codex skill](plugins/busy-codex/skills/busy-codex).
 
 ```sh
-npm start -- install-pet
+codex plugin marketplace add RishiGitH/busy-codex
+codex plugin add busy-codex@busy-pets
 ```
 
-Open the pet picker in a Codex client that supports local custom pets, restart it if needed, and choose **Busy Codex**. The installer adds [two files](pet) under `${CODEX_HOME:-$HOME/.codex}/pets/busy-codex/` and leaves existing installations alone. You can also copy that folder manually without installing Node. The [Codex pet format](https://github.com/openai/skills/blob/main/skills/.curated/hatch-pet/references/codex-pet-contract.md) uses 57 active frames in a transparent 8 × 9 grid. The client chooses when to display each state. The native pet runs independently of the live watcher, wardrobe and helper crew.
+Start a new local Codex chat and ask **“Use the Busy Codex plugin to add the Space pet.”** Refresh **Settings → Pets** and select **Busy Codex Space**. The plugin adds the requested look and leaves existing pets and your selection alone.
 
-## How live activity works
+</details>
 
-The Mac and terminal companions read recent local JSONL session logs under `$CODEX_HOME/sessions` (normally `~/.codex/sessions`). They follow the most recently active top-level session. To narrow the view, pass `--cwd /path/to/project` or `--session THREAD_ID`. Use `--home PATH` for a different Codex home.
+## Want the whole crew?
 
-Session records can contain prompts, code and tool output. Busy Codex parses recent records locally and sends only animation state to the renderer. It makes no network requests at runtime, stores no session transcript, and leaves Codex configuration and logs untouched. The overlay uses window bounds for positioning. Preferences and position stay on your Mac.
+![Astronaut helpers at their laptops, passing a paper plane](docs/agents.gif)
 
-Logs are a best-effort signal. The watcher reads up to 512 KiB at a time, considers the 48 most recently modified session files within ten minutes, and drops stale activity. Remote-only sessions, disabled logging, long quiet operations and very short events may leave the cloud idle or skip an animation. Try `--demo` to check rendering independently.
-
-## Update, remove or develop
-
-- Update a clone with `git pull --ff-only`, then `npm ci` and restart the companion.
-- To remove it, quit the companion and delete the clone. For the native pet, select a different pet and remove only the `pets/busy-codex` folder you installed.
-- Run `npm run check`, `npm test` and `npm run build` for type checking, tests and bundling. `npm run assets` regenerates the sprite atlas and animated examples. `node scripts/browser-check.mjs` checks the built preview in a local Chrome installation.
-
-| Area | Source |
-| --- | --- |
-| Activity and timing | [events.ts](src/events.ts), [engine.ts](src/engine.ts) |
-| Artwork, scenes and wardrobe | [src/art](src/art) |
-| Desktop and preferences | [BusyCodex.swift](native/BusyCodex.swift), [web.ts](src/web.ts) |
-| CLI and terminal | [cli.ts](src/cli.ts), [terminal.ts](src/terminal.ts) |
-| Pet and README animations | [render.ts](scripts/render.ts) |
+The [optional Mac overlay and terminal companion](ADVANCED.md) can show up to five helpers, pass paper planes and react to work recorded in local session logs. The Mac overlay can sit above the composer. The native Space pet has a tiny animated passenger of its own. It doesn't track individual agents or attach to the composer.
 
 ## Credits
 

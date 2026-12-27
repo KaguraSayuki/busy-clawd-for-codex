@@ -250,6 +250,8 @@ const isMiniBody = ([, , w, , color]: Part): boolean => w === 12 && color === CL
 const lift = (w: number, h: number, color: string, by: number): void => {
   const at = paint.parts.findLastIndex(part => part[2] === w && part[3] === h && part[4] === color)
   if (at === -1) return
+  const [x, y] = paint.parts[at]!
+  if (by > 3 && w === 5) paint.parts.push([x, y + 3 - by, 2, by - 2, HAND])
   const has = 1 + (w === 5 ? (dressed.sleeve ?? 0) : 0)
   paint.parts.slice(at, at + has).forEach(([x, y, ...rest], i) => (paint.parts[at + i] = [x, y - by, ...rest]))
 }

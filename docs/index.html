@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Busy Codex · A pixel pet for Codex</title>
+  <meta name="description" content="Choose a little blue cloud to keep you company in Codex. Preview six looks and add your favorite directly to the desktop app.">
+  <meta name="theme-color" content="#d4e7ff">
+  <meta property="og:title" content="Busy Codex · Choose a pixel pet">
+  <meta property="og:description" content="Six little clouds for Codex, from Sprout to Space. Preview the animations and install your favorite.">
+  <meta property="og:image" content="https://rishigith.github.io/busy-codex/social.png">
+  <link rel="icon" href="cloud.png">
+  <link rel="stylesheet" href="pet.css">
+  <script src="landscape.js" defer></script>
+  <script src="pet.js" defer></script>
+</head>
+<body>
+  <main>
+    <section class="sky" aria-label="Animated pet preview">
+      <canvas id="land" aria-hidden="true"></canvas>
+      <header>
+        <a href="https://github.com/RishiGitH/busy-codex" class="github" aria-label="Busy Codex on GitHub">
+          <svg viewBox="0 0 24 24" width="19" height="19" fill="currentColor" aria-hidden="true"><path d="M12 .7A11.5 11.5 0 0 0 8.36 23.1c.57.1.78-.25.78-.56v-2.15c-3.19.69-3.86-1.35-3.86-1.35-.52-1.33-1.28-1.68-1.28-1.68-1.04-.72.08-.7.08-.7 1.16.09 1.77 1.19 1.77 1.19 1.02 1.75 2.68 1.24 3.34.95.1-.74.4-1.24.73-1.52-2.55-.29-5.23-1.28-5.23-5.69 0-1.26.45-2.29 1.18-3.09-.12-.29-.51-1.46.12-3.05 0 0 .96-.3 3.16 1.18a11 11 0 0 1 5.76 0c2.2-1.48 3.16-1.18 3.16-1.18.63 1.59.24 2.76.12 3.05.74.8 1.18 1.83 1.18 3.09 0 4.42-2.69 5.39-5.25 5.68.41.35.78 1.05.78 2.13v3.15c0 .31.2.67.79.56A11.5 11.5 0 0 0 12 .7Z"/></svg>
+          GitHub
+        </a>
+      </header>
+      <h1><span>Busy Codex</span><canvas id="wordmark" aria-hidden="true" hidden></canvas></h1>
+      <p class="lead">A little pixel cloud for your Codex sessions.</p>
+      <div class="scene">
+        <button id="back" aria-label="Previous animation" class="arrow"><svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="2"><path d="m12.5 4-6 6 6 6"/></svg></button>
+        <button id="pet" aria-label="Say hello to the cloud" title="Click to wave"><canvas width="192" height="208" id="picture"></canvas></button>
+        <button id="forward" aria-label="Next animation" class="arrow"><svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="2"><path d="m7.5 4 6 6-6 6"/></svg></button>
+      </div>
+    </section>
+    <section class="picker" aria-label="Choose and install your pet">
+      <button id="play"><span class="pause" aria-hidden="true"></span><span id="state">Working</span></button>
+      <div id="looks" role="group" aria-label="Choose a look"></div>
+      <a id="install" class="primary" href="codex://pets/install?name=Busy%20Codex&amp;imageUrl=https%3A%2F%2Frishigith.github.io%2Fbusy-codex%2Fpets%2Fclassic.webp&amp;spriteVersionNumber=1">
+        <img src="mark.svg" alt="" width="26" height="26">Add to Codex
+        <svg width="18" height="18" viewBox="0 0 20 20" stroke="currentColor" stroke-linecap="round" stroke-width="2" fill="none"><path d="M5 15 15 5M5 5h10v10"/></svg>
+      </a>
+      <p id="how" role="status">Opens the pet installer in the desktop app.</p>
+      <noscript>Enable JavaScript to preview all six looks, or install Classic using the button above.</noscript>
+      <details id="other">
+        <summary>Other ways to install</summary>
+        <div class="options">
+          <h2>Ask Codex to add it</h2>
+          <p>Copy this request into a local Codex chat. Codex may ask permission to download the pet and save its files.</p>
+          <div class="copy"><p id="request">Add Busy Codex to my local Codex pet picker from https://rishigith.github.io/busy-codex/pets/busy-codex.zip. Copy only pet.json and spritesheet.webp into a new busy-codex folder under my Codex pets directory. Keep existing pets and settings unchanged.</p><button type="button" id="copy-request">Copy prompt</button></div>
+          <h2>Use the pet files</h2>
+          <p><a id="zip" href="pets/busy-codex.zip" download>Download Classic (.zip)</a> and unzip it. Put the folder containing <code>pet.json</code> and <code>spritesheet.webp</code> in <code>~/.codex/pets/</code> or your custom <code>$CODEX_HOME/pets/</code>. On Windows, the default is <code>%USERPROFILE%\.codex\pets\</code>.</p>
+          <p>Refresh <b>Settings → Pets</b> and select <b id="pet-name">Busy Codex</b>. Type <code>/pet</code> to show it. In a supported Codex terminal, type <code>/pets</code>.</p>
+          <h2>Install the optional Codex plugin</h2>
+          <p>To pick from all six looks in chat, add this community marketplace and plugin from a terminal with Git and the Codex CLI.</p>
+          <div class="copy"><pre id="commands">codex plugin marketplace add RishiGitH/busy-codex
+codex plugin add busy-codex@busy-pets</pre><button type="button" id="copy">Copy</button></div>
+          <p>Start a new local Codex chat and ask <b id="prompt">“Use the Busy Codex plugin to add the Classic pet.”</b> Then pick it in Settings.</p>
+        </div>
+      </details>
+    </section>
+  </main>
+  <footer>Community pet by <a href="https://github.com/RishiGitH">RishiGitH</a> · Inspired by <a href="https://github.com/samyin999/busy-clawd">Busy Clawd</a> · <a href="https://learn.chatgpt.com/docs/pets">Pet help</a></footer>
+</body>
+</html>

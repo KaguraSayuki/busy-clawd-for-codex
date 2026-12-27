@@ -63,6 +63,11 @@ export const him = ({ look = 'open', ex = 0, ey = 0, left = 0, right = 0, squash
   const to = (stands: number, down: number): number => stands + (down - stands) * lies
   const top = Math.round(to(28 + give, 40))
   if (lies > 0.5) [41, 45].forEach(y => r(36 + at, y, (lies - 0.5) * 12, 2, CLAY))
+  // Keep a raised mitten joined to the shoulder during a wave or jump.
+  if (!lies) {
+    if (left * into > 3) r(11 + at, 39 - left * into + give, 2, left * into - 2, HAND)
+    if (right * into > 3) r(35 + at, 39 - right * into + give, 2, right * into - 2, HAND)
+  }
   stub(8 + at, to(36 - left * into + give, 44))
   // This one is under him then.
   stub(to(35, 29) + at, to(36 - right * into + give, 44), true)

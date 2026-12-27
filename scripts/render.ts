@@ -1,13 +1,13 @@
 // Render the same rectangular sprites the WebKit and terminal hosts receive.
 import sharp from 'sharp'
-import { readFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { frame } from '../src/art/scenes'
-import { drawnBy, paint, promptMark, r, type Part } from '../src/art/pixels'
+import { body, eyes, drawnBy, paint, promptMark, r, type Part } from '../src/art/pixels'
 import { him, IDLES } from '../src/art/idles'
 import { CREWS } from '../src/art/crews'
 import { dress } from '../src/art/wardrobe'
 import { Engine, idle, labels } from '../src/engine'
-import type { Doing } from '../src/types'
+import type { Doing, Look } from '../src/types'
 
 function blit(image:Buffer,width:number,parts:readonly Part[],scale:number,dx:number,dy:number){
   for(const [x,y,w,h,color] of parts){
@@ -22,13 +22,37 @@ function gif(name:string,frames:Buffer[],width:number,height:number,delay:number
     .gif({delay,loop:0,effort:3,dither:0}).toFile('docs/'+name+'.gif')
 }
 
+// The Space pet has a little passenger. Both are part of one native sprite.
+function passenger(i:number, floor:number){
+  const x=18+[0,0,1,1,0,0][i]
+  const top=floor-10-[0,1,2,1,0,0][i]
+  const paper='#f6faff', rim='#93add1', blue='#506bfd', ink='#081a43'
+  r(x+1,top,10,8,rim)
+  r(x,top+2,12,6,rim)
+  r(x+2,top,8,1,rim)
+  r(x+1,top+1,10,7,paper)
+  r(x-1,top+3,14,3,'#ed5369')
+  r(x,top+2,12,5,paper)
+  r(x+1,top+2,10,5,'#738bba')
+  r(x+1,top+3,10,4,'#90acff')
+  for(const dx of [3,8]){
+    r(x+dx,top+4,1,i===4?1:2,ink)
+    r(x+dx-1,top+8,3,2,blue)
+  }
+  r(x+5,top+7,2,1,'#ffb742')
+  r(x-1,top+6,2,2,blue)
+  const wave=[0,2,4,2,4,0][i]
+  r(x+11,top+6-wave,2,wave+2,blue)
+  r(x+12,top+6-wave,2,2,'#8fafff')
+}
+
 // Codex local pet atlas. All positions are relative to a common center and floor.
-function pose(row:number,i:number){
+function pose(row:number,i:number,look:Look){
   const t=i*Math.PI/4, side=row===1?1:-1
-  dress()
+  dress(look)
   paint.isBlinking=false
   return drawnBy(()=>{
-    if(row===0)him({look:i===4?'shut':'open',ex:[0,0,2,2,0,0][i],squash:[0,-1,-1,0,1,0][i],right:i===2?1:0})
+    if(row===0)him({look:i===4?'shut':'open',ex:[0,0,2,2,0,0][i],squash:[0,-1,-1,0,1,0][i],right:i===2?1:0,left:i===3?1:0})
     if(row===1||row===2){
       const swing=Math.round(3*Math.sin(t)), lift=Math.round(3*Math.cos(t))
       paint.drop=-Math.abs(lift)
@@ -36,34 +60,99 @@ function pose(row:number,i:number){
         feet:[Math.max(0,lift),0,0,Math.max(0,-lift)],slid:[swing,0,0,-swing]})
     }
     if(row===3){
-      const lift=[2,8,5,9][i]
+      const lift=[2,9,5,8][i]
       const lean=i%2?-1:0
-      r(35+lean,38-lift,2,lift+1,'#5a76ff')
       him({look:i?'happy':'open',right:lift,lean})
     }
     if(row===4){
-      paint.drop=[0,-5,-10,-5,0][i]
-      him({look:i===2?'happy':'open',left:i===2?6:2,right:i===2?6:2,squash:[2,0,-1,0,2][i]})
+      paint.drop=[0,-4,-7,-4,0][i]
+      him({look:i===2?'happy':'open',left:i===2?6:2,right:i===2?6:2,squash:[2,0,0,0,2][i]})
     }
     if(row===5)him({look:i<2?'open':'shut',lean:[0,0,-2,2,-2,2,0,0][i],squash:[0,-1,1,2,1,2,3,2][i],left:i<3?3:0,right:i<3?3:0})
     if(row===6)him({ex:[-2,-2,0,2,2,0][i],ey:-1,left:i%3+1,right:i%3+1,look:i===2?'shut':'open'})
     if(row===7){
-      him({ey:1,ex:[-1,0,1,1,0,-1][i],left:2*(i%2),right:2-2*(i%2),squash:i%2})
-      r(12,38,24,10,'#132452');r(13,39,22,8,'#404fff')
-      r(10,46,28,2,'#b5ddff');promptMark(20,40)
-      r(14,40,1,1,i%2?'#69ffd9':'#619aff')
+      // The laptop stays planted while the wrists alternate on the keys.
+      const tap=i%2
+      body(12,25+tap,16,false)
+      eyes(16+[-2,-1,0,1,0,-1][i],30+tap,'open',14)
+      if(look.hat==='space')passenger(i,20+tap)
+      r(12,37,24,9,'#183472')
+      r(13,36,22,11,'#203e84')
+      r(13,37,22,9,'#344d91')
+      r(13,37,22,1,'#697ed0')
+      r(10,46,28,2,'#253b79')
+      r(10,46,28,1,'#c7dafa')
+      r(21,46,6,1,'#7994ce')
+      promptMark(20,39)
+      r(14,39,1,1,i%2?'#69ffd9':'#819aff')
+      for (const [x,y] of [[8,38+3*tap],[36,41-3*tap]]){
+        r(x+1,35,3,y-33,'#5879ff')
+        r(x,y-1,4,4,'#819fff')
+        r(x,y+2,4,1,'#4964f5')
+      }
     }
-    if(row===8)IDLES.find(a=>a.id==='book')!.draw([19,25,32,36,39,43][i],0)
+    if(row===8){
+      body(12,27,16,false)
+      eyes(16+[-2,-1,1,2,1,-2][i],32,'open',14)
+      r(14,38,20,10,'#f07589')
+      for(const x of [15,25]){
+        r(x,38,8,9,'#fff9ef')
+        for(const y of [40,42,44])r(x+1,y, y===44?4:6,1,'#7c91b4')
+      }
+      if(i===3 || i===4)r(i===3?24:19,37,5,9,'#b7cef2')
+      for(const x of [10,33]){
+        r(x,37,5,7,'#5475ff')
+        r(x-1,40,7,4,'#819fff')
+      }
+    }
   })
 }
-const atlas=Buffer.alloc(1536*1872*4)
-for(const [row,count] of [6,8,8,4,5,8,6,6,6].entries()){
-  for(let i=0;i<count;i++){
-    const parts=pose(row,i)
-    blit(atlas,1536,parts,5,i*192+96-24*5,row*208+183-48*5)
+const looks:Record<string,Look>={
+  classic:{}, sprout:{hat:'sprout'}, wizard:{hat:'wizard'},
+  headphones:{hat:'headphones'}, crown:{hat:'crown'}, space:{hat:'space',clothes:'space',accessory:'medal'}
+}
+const counts=[6,8,8,4,5,8,6,6,6]
+const plugin='plugins/busy-codex/skills/busy-codex/assets'
+mkdirSync('docs/pets',{recursive:true})
+for(const [slug,look] of Object.entries(looks)){
+  const atlas=Buffer.alloc(1536*1872*4)
+  const id=slug==='classic'?'busy-codex':'busy-codex-'+slug
+  const displayName=slug==='classic'?'Busy Codex':'Busy Codex '+slug[0].toUpperCase()+slug.slice(1)
+  const dir=plugin+'/'+id
+  mkdirSync(dir,{recursive:true})
+  const frames=counts.map((count,row)=>Array.from({length:count},(_,i)=>pose(row,i,look)))
+  // Use a common baseline and scale on all nine rows, even with tall headwear.
+  const parts=frames.flat(2)
+  const span=Math.max(...parts.map(([x,,w])=>Math.max(24-x,x+w-24)))
+  const scale=Math.min(5,Math.floor(92/span*4)/4,Math.floor(180/(48-Math.min(...parts.map(([,y])=>y)))*4)/4)
+  for(const [row,line] of frames.entries()){
+    for(const [i,picture] of line.entries()){
+      blit(atlas,1536,picture,scale,i*192+96-24*scale,row*208+185-48*scale)
+    }
+  }
+  const bytes=await sharp(atlas,{raw:{width:1536,height:1872,channels:4}}).webp({lossless:true}).toBuffer()
+  const manifest={id,displayName,description:'A blue pixel cloud that codes, checks its work and waves hello.',spritesheetPath:'spritesheet.webp'}
+  for(const path of [dir,...(slug==='classic'?['pet']:[])]){
+    writeFileSync(path+'/spritesheet.webp',bytes)
+    writeFileSync(path+'/pet.json',JSON.stringify(manifest,null,2)+'\n')
+  }
+  writeFileSync('docs/pets/'+slug+'.webp',bytes)
+}
+
+// Make the native preview directly from the final, encoded pet, at 1:1.
+const strip=await sharp('pet/spritesheet.webp').raw().toBuffer()
+const preview:Buffer[]=[]
+for (const row of [0,3,7,7,8,4]){
+  for(let i=0;i<counts[row];i++){
+    const part=Buffer.alloc(192*208*4)
+    for(let y=0;y<208;y++){
+      const offset=((208*row+y)*1536+i*192)*4
+      strip.copy(part,y*192*4,offset,offset+192*4)
+    }
+    preview.push(part)
   }
 }
-await sharp(atlas,{raw:{width:1536,height:1872,channels:4}}).webp({lossless:true}).toFile('pet/spritesheet.webp')
+await gif('pet',preview,192,208,160)
 
 // A miniature composer, rendered locally. No text from an actual session is used.
 const mark=readFileSync('src/mark.svg','utf8')
@@ -120,9 +209,9 @@ for(const name of ['command','edit','idle','crew','agents','compact','read','web
     if(group&&i===13)team.update({...team.live.doing,mail:[{id:1,way:'out',to:3}]})
     if(group&&i===38)team.update({...idle,act:'done',cut:[{id:2,how:'failed'}]})
     if(group)for(let j=0;j<3;j++)team.advance()
-    const parts=group?team.draw():frame(scene as Parameters<typeof frame>[0],i,name==='command'?1:0,undefined,undefined,0,
+    const parts=group?team.draw():frame(scene as Parameters<typeof frame>[0],i,name==='command'?1:name==='reply'?4:0,undefined,undefined,0,
       name==='idle'?{which,t:i}:undefined,false,name==='crew'?{outfit:Object.values(CREWS)[Math.floor(i/12)].him}:{})
-    const center=['crew','done','compact'].includes(name)?36:['sleep','idle'].includes(name)?43:name==='command'?54:58
+    const center=['crew','done','compact'].includes(name)?36:['sleep','idle'].includes(name)?43:name==='command'?54:name==='reply'?54:58
     blit(b,width,parts,group?2.75:3.5,group?width-18-team.width*2.75:width/2-center*3.5,group?46:8)
     frames.push(b)
   }
