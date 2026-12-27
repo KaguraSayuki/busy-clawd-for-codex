@@ -21,6 +21,8 @@ For a one-step launch on a Mac with the tools above, double-click **Busy Codex.c
 
 **Try it without opening a session.** Run `node dist/cli.mjs --demo` for simulated activity, or `node dist/cli.mjs preview` for an interactive wardrobe demo in your browser. Neither mode reads your sessions.
 
+To match the GIFs, choose **Crews** in the Mac wardrobe and pick **Classic**, **Santa’s workshop**, or **Space mission**. In the terminal, use `--crew classic`, `--crew workshop`, or `--crew space`.
+
 ## Watch it work
 
 <table>
@@ -52,7 +54,7 @@ Up to five agents appear beside the cloud. An agent's own helpers can perch on i
 - **Drag** the cloud into place. It estimates the position of the composer from the frontmost Codex window and remembers your adjustment. The overlay is a separate transparent window, so it can float over other apps too.
 - **Click** the cloud or a helper to say hello.
 - **Right-click** or use the terminal icon in the menu bar to open settings, turn window following on or off, reset position, resize from 1× to 4× or quit.
-- **Wardrobe** has 56 hats, 44 outfits and 33 extras. Dress each agent individually or try one of 21 crews. Save up to 24 favorites and schedule outfit changes by time and day group.
+- **Wardrobe** has 56 hats, 44 outfits and 33 extras. Dress each agent individually or try one of 22 crews. Save up to 24 favorites and schedule outfit changes by time and day group.
 - **Motion** controls the helper limit, reduced motion, nine entrances, 26 idle activities and more.
 
 ![A chef-hat cloud on its giant keyboard above the wardrobe and schedule controls](docs/wardrobe.png)
@@ -86,7 +88,7 @@ Logs are a best-effort signal. The watcher reads up to 512 KiB at a time, consid
 
 - Update a clone with `git pull --ff-only`, then `npm ci` and restart the companion.
 - To remove it, quit the companion and delete the clone. See the [pet guide](README.md) for the native install.
-- Run `npm run check`, `npm test` and `npm run build` for type checking, tests and bundling. `npm run assets` regenerates the sprite atlases, ZIP files and animated examples. `node scripts/browser-check.mjs` checks the built preview in a local Chrome installation. Use `node scripts/page-check.mjs` to check the installer and `node scripts/banner.mjs` to render the gallery banner.
+- Run `npm run check`, `npm test` and `npm run build` for type checking, tests and bundling. `npm run assets` regenerates the sprite atlases, ZIP files and animated examples. `node scripts/browser-check.mjs` checks the built preview in a local Chrome installation. Use `node scripts/page-check.mjs` to check the installer and `node scripts/banner.mjs` to render the gallery banner. With FFmpeg installed, `npm run demos` exports the three scripted 36.6-second GIFs and silent MP4s to `dist/demos/`. Copy the GIFs into `docs/demos/` to update the README.
 
 | Area | Source |
 | --- | --- |

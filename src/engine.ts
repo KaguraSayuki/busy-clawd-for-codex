@@ -56,7 +56,16 @@ export class Engine {
     if (doing.spent && !previous.spent) this.spent=pick(SPENT,chosen,this.spent)?.id
     hear(this.live,{...doing,computer,silly:this.silly,spent:doing.spent && {...doing.spent,how:this.spent??doing.spent.how}})
   }
-  get room(){ return Math.min(this.limit,this.live.helpers.length) }
+  get room(){
+    // After a helper leaves, keep the old width until its neighbors finish walking.
+    // Otherwise the outermost helper is clipped and pops up as a new arrival.
+    const helpers=this.live.helpers
+    let places=helpers.length
+    for(const helper of helpers){
+      if(!helper.isHidden)places=Math.max(places,Math.ceil(helper.place)+1)
+    }
+    return Math.min(this.limit,places)
+  }
   get width(){ return WIDTH + this.room * HELPER_WIDTH }
   advance() {
     const {live,still}=this

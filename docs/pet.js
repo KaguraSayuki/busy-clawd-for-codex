@@ -1,6 +1,6 @@
 (() => {
   const $=id=>document.getElementById(id)
-  const styles=['classic','sprout','wizard','headphones','crown','space']
+  const styles=['classic','sprout','wizard','crown','headphones','santa','space']
   const states=['Idle','Running right','Running left','Waving','Jumping','Blocked','Waiting','Working','Reviewing']
   const frames=[6,8,8,4,5,8,6,6,6]
   const delays=[290,105,105,180,145,160,230,160,185]
@@ -41,7 +41,7 @@
     $('zip').textContent='Download '+title(slug)+' (.zip)'
     $('request').textContent='Add '+name+' to my local Codex pet picker from https://rishigith.github.io/busy-codex/pets/'+id+'.zip. Copy only pet.json and spritesheet.webp into a new '+id+' folder under my Codex pets directory. Keep existing pets and settings unchanged.'
     $('pet-name').textContent=name
-    $('prompt').textContent='“Use the Busy Codex plugin to add the '+title(slug)+' pet.”'
+    $('prompt').textContent='Use the Busy Codex plugin to add the '+title(slug)+' pet.'
     $('how').textContent='Opens the pet installer in the desktop app.'
     frame=0;cycle=0
     refresh()
@@ -71,7 +71,7 @@
   $('install').onclick=()=>{
     $('how').textContent='Confirm in the desktop app, then type /pet. If nothing opened, use the options below.'
   }
-  for(const [button,source] of [['copy-request','request'],['copy','commands']]){
+  for(const [button,source] of [['copy-request','request'],['copy','commands'],['copy-prompt','prompt']]){
     const label=$(button).textContent
     $(button).onclick=async()=>{
       try{

@@ -4,10 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Busy Codex · A pixel pet for Codex</title>
-  <meta name="description" content="Choose a little blue cloud to keep you company in Codex. Preview six looks and add your favorite directly to the desktop app.">
+  <meta name="description" content="Choose a little blue cloud to keep you company in Codex. Preview seven looks and add your favorite directly to the desktop app.">
   <meta name="theme-color" content="#d4e7ff">
   <meta property="og:title" content="Busy Codex · Choose a pixel pet">
-  <meta property="og:description" content="Six little clouds for Codex, from Sprout to Space. Preview the animations and install your favorite.">
+  <meta property="og:description" content="Seven little clouds for Codex, from Sprout to Space. Preview the animations and install your favorite.">
   <meta property="og:image" content="https://rishigith.github.io/busy-codex/social.png">
   <link rel="icon" href="cloud.png">
   <link rel="stylesheet" href="pet.css">
@@ -40,9 +40,9 @@
         <svg width="18" height="18" viewBox="0 0 20 20" stroke="currentColor" stroke-linecap="round" stroke-width="2" fill="none"><path d="M5 15 15 5M5 5h10v10"/></svg>
       </a>
       <p id="how" role="status">Opens the pet installer in the desktop app.</p>
-      <noscript>Enable JavaScript to preview all six looks, or install Classic using the button above.</noscript>
+      <noscript>Enable JavaScript to preview all seven looks, or install Classic using the button above.</noscript>
       <details id="other">
-        <summary>Other ways to install</summary>
+        <summary>Copy a prompt or download the ZIP</summary>
         <div class="options">
           <h2>Ask Codex to add it</h2>
           <p>Copy this request into a local Codex chat. Codex may ask permission to download the pet and save its files.</p>
@@ -50,13 +50,17 @@
           <h2>Use the pet files</h2>
           <p><a id="zip" href="pets/busy-codex.zip" download>Download Classic (.zip)</a> and unzip it. Put the folder containing <code>pet.json</code> and <code>spritesheet.webp</code> in <code>~/.codex/pets/</code> or your custom <code>$CODEX_HOME/pets/</code>. On Windows, the default is <code>%USERPROFILE%\.codex\pets\</code>.</p>
           <p>Refresh <b>Settings → Pets</b> and select <b id="pet-name">Busy Codex</b>. Type <code>/pet</code> to show it. In a supported Codex terminal, type <code>/pets</code>.</p>
-          <h2>Install the optional Codex plugin</h2>
-          <p>To pick from all six looks in chat, add this community marketplace and plugin from a terminal with Git and the Codex CLI.</p>
-          <div class="copy"><pre id="commands">codex plugin marketplace add RishiGitH/busy-codex
-codex plugin add busy-codex@busy-pets</pre><button type="button" id="copy">Copy</button></div>
-          <p>Start a new local Codex chat and ask <b id="prompt">“Use the Busy Codex plugin to add the Classic pet.”</b> Then pick it in Settings.</p>
         </div>
       </details>
+    </section>
+    <section class="options plugin" aria-labelledby="plugin">
+      <h2 id="plugin">Install looks from chat</h2>
+      <p>The optional <a href="https://github.com/RishiGitH/busy-codex#install-the-codex-plugin">Busy Codex plugin</a> lets you ask for any look by name. To install it, run both commands in a terminal with Git and the Codex CLI.</p>
+      <div class="copy"><pre id="commands">codex plugin marketplace add RishiGitH/busy-codex
+codex plugin add busy-codex@busy-pets</pre><button type="button" id="copy">Copy commands</button></div>
+      <p>Paste this prompt into a new local Codex chat.</p>
+      <div class="copy"><p id="prompt">Use the Busy Codex plugin to add the Classic pet.</p><button type="button" id="copy-prompt">Copy prompt</button></div>
+      <p>Refresh <b>Settings → Pets</b>, select the new pet and type <code>/pet</code>.</p>
     </section>
   </main>
   <footer>Community pet by <a href="https://github.com/RishiGitH">RishiGitH</a> · Inspired by <a href="https://github.com/samyin999/busy-clawd">Busy Clawd</a> · <a href="https://learn.chatgpt.com/docs/pets">Pet help</a></footer>

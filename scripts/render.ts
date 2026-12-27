@@ -109,7 +109,7 @@ function pose(row:number,i:number,look:Look){
 }
 const looks:Record<string,Look>={
   classic:{}, sprout:{hat:'sprout'}, wizard:{hat:'wizard'},
-  headphones:{hat:'headphones'}, crown:{hat:'crown'}, space:{hat:'space',clothes:'space',accessory:'medal'}
+  headphones:{hat:'headphones'}, crown:{hat:'crown'}, santa:CREWS.workshop.him, space:CREWS.space.him
 }
 const counts=[6,8,8,4,5,8,6,6,6]
 const plugin='plugins/busy-codex/skills/busy-codex/assets'

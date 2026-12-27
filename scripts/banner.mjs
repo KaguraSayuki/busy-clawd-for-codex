@@ -18,9 +18,9 @@ try{
   await page.evaluate(async()=>{
     const pictures=Array.from(document.querySelectorAll('.look canvas'))
     for (const [i,canvas] of pictures.entries()){
-      const center=150+i*180, floor=415-(i===0||i===5?13:i===1||i===4?6:0)
+      const center=117+i*161, floor=415-[14,6,2,0,2,6,14][i]
       const shadow=document.createElement('div')
-      shadow.style.cssText='position:absolute;border-radius:50%;background:#253b8a44;width:118px;height:13px;left:'+(center-59)+'px;top:'+(floor-6)+'px'
+      shadow.style.cssText='position:absolute;border-radius:50%;background:#253b8a44;width:104px;height:13px;left:'+(center-52)+'px;top:'+(floor-6)+'px'
       document.body.appendChild(shadow)
       const img=await new Promise((resolve,reject)=>{
         const im=new Image()
@@ -28,12 +28,12 @@ try{
         im.onerror=reject
         im.src='pets/'+canvas.parentElement.textContent.toLowerCase()+'.webp'
       })
-      canvas.style.cssText='position:absolute;image-rendering:pixelated;left:'+(center-96)+'px;top:'+(floor-185)+'px'
+      canvas.style.cssText='position:absolute;width:168px;height:182px;image-rendering:pixelated;left:'+(center-84)+'px;top:'+(floor-162)+'px'
       document.body.appendChild(canvas)
       canvas.drawPose=frame=>{
         const ctx=canvas.getContext('2d')
         const index=(frame-3*i+36)%36
-        let row=[7,0,8,0,0,7][i]
+        let row=[7,0,8,0,0,0,7][i]
         let col=(frame+2*i)%6
         if(row===0){
           if(index<5){row=i===3?3:4;col=Math.min(index,row===3?3:4)}

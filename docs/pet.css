@@ -24,7 +24,7 @@ h1{font-size:54px;line-height:1;letter-spacing:-2px;padding-top:clamp(43px,7.2sv
 #play{margin:12px auto 20px;display:flex;align-items:center;gap:7px;color:var(--dim);font-size:13px;font-weight:550;padding:4px 12px;border-radius:20px}
 .pause{display:inline-block;width:8px;height:10px;border-inline:3px solid currentColor}
 .resume{display:inline-block;border-left:8px solid;border-top:5px solid transparent;border-bottom:5px solid transparent}
-#looks{display:flex;justify-content:center;gap:12px;width:min(100%,600px)}
+#looks{display:flex;justify-content:center;gap:12px;width:min(100%,704px)}
 .look{position:relative;display:flex;align-items:center;flex-direction:column;flex:1;min-width:0;padding:0 0 9px;background:white;border-radius:16px;border:1px solid var(--edge);box-shadow:0 2px 3px #1a305008;color:var(--dim);font-size:12px;font-weight:550;transition:transform .15s,background .15s}
 .look:hover{transform:translateY(-3px);border-color:#9eb2fc}
 .look[aria-pressed=true]{border-color:var(--blue);background:#eef3ff;color:var(--blue);box-shadow:0 0 0 1px var(--blue)}
@@ -58,8 +58,9 @@ footer a:hover{text-decoration:underline}
   #wordmark{width:min(72vw,360px)}
   .sky{height:clamp(324px,46svh,402px)}
   .lead{font-size:15px;margin-top:12px}
-  #looks{gap:8px;width:min(100%,376px);display:grid;grid-template-columns:repeat(3,1fr)}
-  .look{border-radius:12px;font-size:12px;padding-bottom:5px}
+  #looks{gap:8px;width:min(100%,400px);flex-wrap:wrap}
+  .look{flex:none;width:calc(25% - 6px);border-radius:12px;font-size:clamp(10px,3vw,12px);padding-bottom:5px}
+  .look:nth-child(n+5){width:calc(33.33% - 6px)}
   .look canvas{width:51px;margin-top:-3px}
   .primary{margin-top:22px}
   .scene{gap:14px}
@@ -81,4 +82,11 @@ footer a:hover{text-decoration:underline}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 
-.copy #request{margin:0;font-size:14px}
+.copy p{margin:0;font-size:14px}
+.copy button{cursor:pointer}
+.copy button:hover{background:#f9fbff;border-color:#91a1f8}
+.plugin{width:min(704px,calc(100% - 36px));margin:30px auto 12px}
+.plugin h2{font-size:21px;letter-spacing:-.03em}
+.plugin pre{white-space:pre-wrap;overflow-wrap:anywhere}
+.plugin a{font-weight:600}
+@media(max-width:480px){.plugin{padding:16px}.plugin pre{font-size:11px}}

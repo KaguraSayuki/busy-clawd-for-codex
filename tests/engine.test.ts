@@ -75,3 +75,22 @@ test('overnight crew changes start and stop on local time',()=>{
   assert.equal(at(4)?.him.hat,CREWS.space.him.hat)
   assert.equal(at(6),undefined)
 })
+
+test('helpers keep their laptops visible while sliding into a vacated seat',()=>{
+  const engine=new Engine(undefined,{},false)
+  const team={...idle,act:'command' as const,task:'command' as const,computer:2,born:3}
+  engine.update({...team,helpers:[1,2,3]})
+  for(let n=0;n<90;n++)engine.advance()
+  engine.update({...team,helpers:[2,3]})
+  const path:number[]=[]
+  for(let n=0;n<100;n++){
+    engine.advance()
+    const last=engine.live.helpers.find(h=>h.id===3)!
+    assert.ok(!last.isHidden && last.place<=engine.room-1,'left helper was clipped')
+    const edge=Math.min(...engine.draw().map(([x])=>x))-engine.width
+    path.push(edge)
+  }
+  assert.equal(engine.room,2)
+  assert.equal(path.at(-1)!-path[0],38)
+  assert.ok(path.every((x,i)=>!i||Math.abs(x-path[i-1])<5),'a laptop teleported')
+})

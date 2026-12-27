@@ -11,7 +11,7 @@ try{
   page.on('console',e=>{if(e.type()==='error')errors.push(e.text())})
   await page.goto(process.argv[2]||pathToFileURL('docs/index.html').href)
   const capture=async name=>{if(process.argv[3])await page.screenshot({path:process.argv[3]+'/'+name+'.png',fullPage:true})}
-  await page.waitForFunction(()=>document.querySelectorAll('.look canvas').length===6,{},{timeout:3500})
+  await page.waitForFunction(()=>document.querySelectorAll('.look canvas').length===7,{},{timeout:3500})
   await page.evaluate(()=>Promise.all([...document.querySelectorAll(".look")].map(button=>{const img=new Image();img.src="pets/"+button.textContent.toLowerCase()+".webp";return img.decode()})))
   await capture('page')
   await page.locator('#play').click()
@@ -19,6 +19,7 @@ try{
     await button.click()
     const slug=(await button.textContent()).toLowerCase()
     const url=new URL(await page.locator('#install').getAttribute('href'))
+    assert.equal(await page.locator('#prompt').textContent(),'Use the Busy Codex plugin to add the '+await button.textContent()+' pet.')
     assert.equal(url.protocol,'codex:')
     assert.equal(url.host,'pets')
     assert.equal(url.searchParams.get('spriteVersionNumber'),'1')
@@ -43,10 +44,14 @@ try{
   await page.getByRole('button',{name:'Sprout'}).click()
   await page.setViewportSize({width:390,height:844})
   await capture('mobile')
+  assert.ok(await page.locator('#commands').isVisible())
+  assert.ok(await page.locator('#prompt').isVisible())
   await page.locator('summary').click()
   await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{value:{writeText:async value=>window.pendingCopy=value}}))
   await page.locator('#copy-request').click()
   assert.equal(await page.evaluate(()=>window.pendingCopy),await page.locator('#request').textContent())
+  await page.locator('#copy-prompt').click()
+  assert.equal(await page.evaluate(()=>window.pendingCopy),await page.locator('#prompt').textContent())
   await page.locator('#copy').click()
   assert.equal(await page.evaluate(()=>window.pendingCopy),await page.locator('#commands').textContent())
   for(const [width,height] of [[320,568],[375,667],[720,850],[1024,768],[1440,900]]){
@@ -58,5 +63,5 @@ try{
   assert.equal(await page.locator('#state').textContent(),'Idle')
   assert.equal(await page.locator('[aria-pressed=true]').textContent(),'Sprout')
   assert.deepEqual(errors,[])
-  console.log('Six installer links and ZIP links, pet previews, all nine states, responsive layout and reduced motion passed.')
+  console.log('Seven installer links and ZIP links, pet previews, all nine states, responsive layout and reduced motion passed.')
 }finally{await browser.close()}

@@ -1,6 +1,6 @@
 {
   "name": "busy-codex",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "A pixel companion that acts out local Codex sessions on your desktop and in the terminal.",
   "license": "MIT",
   "type": "module",
@@ -19,6 +19,7 @@
     "demo": "node dist/cli.mjs --demo",
     "assets": "node --import tsx scripts/render.ts && node scripts/package-pets.mjs",
     "prepare": "npm run build",
+    "demos": "node --import tsx scripts/demo.mjs",
     "check:page": "node scripts/page-check.mjs"
   },
   "files": [

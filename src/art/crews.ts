@@ -227,6 +227,17 @@ export const CREWS: Record<string, Crew> = {
       { hat: 'cap', accessory: 'cinema' },
     ],
   },
+  classic: {
+    name: 'Classic',
+    him: {},
+    minis: [
+      { hat: 'headphones' },
+      { hat: 'sprout' },
+      { hat: 'wizard' },
+      { hat: 'crown' },
+      { hat: 'space' },
+    ],
+  },
   sleepover: {
     name: 'Sleepover',
     him: { hat: 'nightcap', clothes: 'pyjamas', accessory: 'cheeks' },

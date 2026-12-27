@@ -1,25 +1,50 @@
-[![Busy Codex · Six animated pixel pets, including an astronaut with a tiny passenger](docs/looks.gif)](https://rishigith.github.io/busy-codex/)
+![Busy Codex thinks, ducks behind the composer, starts coding and sends a paper plane to three helpers](docs/demos/Busy-Codex-Classic.gif)
 
 # Busy Codex
 
-A community pixel pet for Codex. It taps away on a laptop, flips through a book to review its work and waves hello. Look closely at the Space helmet while it types.
+A little blue cloud for Codex. It thinks for a moment, ducks behind your message box and pops up at a keyboard. When the agents show up, they each get a laptop.
 
-**[Choose your pet →](https://rishigith.github.io/busy-codex/)** &nbsp; [Classic](https://rishigith.github.io/busy-codex/#classic) · [Sprout](https://rishigith.github.io/busy-codex/#sprout) · [Wizard](https://rishigith.github.io/busy-codex/#wizard) · [Headphones](https://rishigith.github.io/busy-codex/#headphones) · [Crown](https://rishigith.github.io/busy-codex/#crown) · [Space](https://rishigith.github.io/busy-codex/#space)
+**[Add a pet to Codex](https://rishigith.github.io/busy-codex/)** · [Install the plugin](#install-the-codex-plugin) · [Get the live crew](ADVANCED.md) · [Santa and Space GIFs](#meet-the-crews)
 
-## Add it to Codex
+The GIF is a scripted demo of the **Mac overlay** with an illustrated composer. For the full crew, follow the [Mac or terminal guide](ADVANCED.md). For a single pet, choose a look in the gallery and click **Add to Codex**. The desktop app handles the animations. No terminal or separate app needed.
 
-1. [Open the gallery](https://rishigith.github.io/busy-codex/) on the computer where you use Codex.
-2. Pick a look, click **Add to Codex** and confirm in the desktop app.
-3. If needed, choose **Busy Codex** or your chosen look under **Settings → Pets**. Type `/pet` to show it.
+## Install the Codex plugin
 
-No terminal, Node.js, plugin or separate app needed. The [desktop installer](https://learn.chatgpt.com/docs/app/commands) requires pet links to be enabled. If the button doesn't open, use **Other ways to install → Copy prompt** and paste it into a local Codex chat.
+The optional plugin lets you add a pet by name. Run these two commands in a terminal with Git and the Codex CLI.
 
-Codex runs the nine built-in animation states. The pet contains only a manifest and a transparent sprite sheet. It never reads your sessions. See [pet settings and supported clients](https://learn.chatgpt.com/docs/pets).
+```sh
+codex plugin marketplace add RishiGitH/busy-codex
+codex plugin add busy-codex@busy-pets
+```
+
+**Copy this prompt into a new local Codex chat.**
+
+```text
+Use the Busy Codex plugin to add the Classic pet.
+```
+
+Replace `Classic` with any look below. Refresh **Settings → Pets**, select the new pet and type `/pet` to show it. In a supported Codex CLI session, type `/pets`.
+
+## Pick a look
+
+[![Seven animated pets, from the Classic cloud to Santa and an astronaut with a tiny passenger](docs/looks.gif)](https://rishigith.github.io/busy-codex/)
+
+[Classic](https://rishigith.github.io/busy-codex/#classic) · [Sprout](https://rishigith.github.io/busy-codex/#sprout) · [Wizard](https://rishigith.github.io/busy-codex/#wizard) · [Crown](https://rishigith.github.io/busy-codex/#crown) · [Headphones](https://rishigith.github.io/busy-codex/#headphones) · [Santa](https://rishigith.github.io/busy-codex/#santa) · [Space](https://rishigith.github.io/busy-codex/#space)
+
+Each native pet has nine states, including working, reviewing and waving. The plugin installs only the two pet files. It leaves your settings alone and never reads session logs. [Pet settings and supported clients](https://learn.chatgpt.com/docs/pets)
+
+**If Add to Codex doesn't open**, paste this request into a local Codex chat. The [gallery](https://rishigith.github.io/busy-codex/) can also copy a prompt for any other look.
+
+```text
+Add Busy Codex to my local pet picker from https://rishigith.github.io/busy-codex/pets/busy-codex.zip.
+Copy only pet.json and spritesheet.webp into a new busy-codex folder in my Codex pets directory.
+Keep my existing pets and settings unchanged.
+```
 
 <details>
 <summary><strong>Install from a ZIP or use the Codex CLI pet picker</strong></summary>
 
-Download [Classic](docs/pets/busy-codex.zip), [Space](docs/pets/busy-codex-space.zip) or your preferred ZIP under **Other ways to install** in the gallery. Unzip it and move the folder containing `pet.json` and `spritesheet.webp` into the appropriate pets directory.
+Download [Classic](docs/pets/busy-codex.zip), [Space](docs/pets/busy-codex-space.zip) or your preferred ZIP under **Copy a prompt or download the ZIP** in the gallery. Unzip it and move the folder containing `pet.json` and `spritesheet.webp` into the appropriate pets directory.
 
 | System | Pets directory |
 | --- | --- |
@@ -31,25 +56,43 @@ Create the pets directory if necessary. Refresh **Settings → Pets** and choose
 
 </details>
 
-<details>
-<summary><strong>Optional community plugin for installing looks from chat</strong></summary>
+## Meet the crews
 
-Use the current Codex CLI and Git to add this repository as a community marketplace and install the [Busy Codex skill](plugins/busy-codex/skills/busy-codex).
+**Classic** opens this page with a wizard, a sprout and a helper in headphones. The [live companion](ADVANCED.md) follows local Codex session activity and can show up to five agents. In the Mac wardrobe, open **Crews** to switch between 22 teams.
 
-```sh
-codex plugin marketplace add RishiGitH/busy-codex
-codex plugin add busy-codex@busy-pets
-```
+### Santa’s workshop
 
-Start a new local Codex chat and ask **“Use the Busy Codex plugin to add the Space pet.”** Refresh **Settings → Pets** and select **Busy Codex Space**. The plugin adds the requested look and leaves existing pets and your selection alone.
+Two elves and a reindeer help Santa get the tests passing. [Open the Santa GIF](docs/demos/Busy-Codex-Santa.gif) · [Add Santa as a pet](https://rishigith.github.io/busy-codex/#santa)
 
-</details>
+![Santa thinks, pops up at his desk and sends a paper plane to the workshop crew](docs/demos/Busy-Codex-Santa.gif)
 
-## Want the whole crew?
+### Space mission
 
-![Astronaut helpers at their laptops, passing a paper plane](docs/agents.gif)
+A tiny astronaut, an alien and a crewmate in headphones report for duty. [Open the Space GIF](docs/demos/Busy-Codex-Space.gif) · [Add Space as a pet](https://rishigith.github.io/busy-codex/#space)
 
-The [optional Mac overlay and terminal companion](ADVANCED.md) can show up to five helpers, pass paper planes and react to work recorded in local session logs. The Mac overlay can sit above the composer. The native Space pet has a tiny animated passenger of its own. It doesn't track individual agents or attach to the composer.
+![A blue astronaut codes with three helpers, then jumps for joy](docs/demos/Busy-Codex-Space.gif)
+
+### More live animations
+
+<table>
+<tr>
+<td align="center" width="33%"><img src="docs/command.gif" alt="Typing on a giant keyboard"><br><b>Run commands</b></td>
+<td align="center" width="33%"><img src="docs/edit.gif" alt="Removing a red line and adding a green line"><br><b>Edit code</b></td>
+<td align="center" width="33%"><img src="docs/read.gif" alt="Scanning a document"><br><b>Read files</b></td>
+</tr>
+<tr>
+<td align="center"><img src="docs/web.gif" alt="Scrolling a page"><br><b>Browse the web</b></td>
+<td align="center"><img src="docs/compact.gif" alt="Compressing the conversation"><br><b>Compact context</b></td>
+<td align="center"><img src="docs/reply.gif" alt="Filling in a page"><br><b>Write a reply</b></td>
+</tr>
+<tr>
+<td align="center"><img src="docs/idle.gif" alt="A butterfly visits"><br><b>Wait for you</b></td>
+<td align="center"><img src="docs/sleep.gif" alt="Sleeping"><br><b>Take a nap</b></td>
+<td align="center"><img src="docs/done.gif" alt="Jumping with sparks"><br><b>Celebrate</b></td>
+</tr>
+</table>
+
+[Explore the wardrobe, crew settings and terminal controls →](ADVANCED.md)
 
 ## Credits
 

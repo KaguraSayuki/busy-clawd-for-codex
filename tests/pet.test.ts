@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { inflateRawSync } from 'node:zlib'
 import sharp from 'sharp'
 
-for(const slug of ['classic','sprout','wizard','headphones','crown','space']){
+for(const slug of ['classic','sprout','wizard','crown','headphones','santa','space']){
   test(slug+' has 57 animated frames and matches the plugin, website and archive',async()=>{
     const id=slug==='classic'?'busy-codex':'busy-codex-'+slug
     const base='plugins/busy-codex/skills/busy-codex/assets/'+id+'/'
@@ -64,5 +64,20 @@ test('gallery and companion GIFs loop with explicit timings for every frame',asy
     // GIF encoders merge repeated frames. A hold can span several ticks.
     assert.ok(delay?.every(ms=>ms>=100),name)
     assert.equal(delay?.reduce((total,ms)=>total+ms,0),duration,name)
+  }
+})
+
+test('the README opens with the full demo and displays the plugin setup without expanding a section',async()=>{
+  const readme=readFileSync('README.md','utf8')
+  const visible=readme.replace(/<details>[\s\S]*?<\/details>/g,'')
+  assert.match(visible,/^!\[.*?\]\(docs\/demos\/Busy-Codex-Classic\.gif\)/)
+  assert.ok(visible.includes('codex plugin marketplace add RishiGitH/busy-codex\ncodex plugin add busy-codex@busy-pets'))
+  assert.ok(visible.includes('Use the Busy Codex plugin to add the Classic pet.'))
+  for(const variant of ['Classic','Santa','Space']){
+    const path='docs/demos/Busy-Codex-'+variant+'.gif'
+    assert.ok(visible.includes(']('+path+')'))
+    const {width,height,loop,pages,delay}=await sharp(path).metadata()
+    assert.deepEqual([width,height,loop,pages],[1200,460,0,549])
+    assert.equal(delay?.reduce((sum,ms)=>sum+ms,0),36600)
   }
 })

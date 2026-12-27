@@ -3,8 +3,8 @@
 set -eu
 case "${1:-classic}" in
   classic) id=busy-codex ;;
-  sprout|wizard|headphones|crown|space) id="busy-codex-$1" ;;
-  *) echo "Choose classic, sprout, wizard, headphones, crown or space." >&2; exit 2 ;;
+  sprout|wizard|headphones|crown|santa|space) id="busy-codex-$1" ;;
+  *) echo "Choose classic, sprout, wizard, headphones, crown, santa or space." >&2; exit 2 ;;
 esac
 source_dir=$(CDPATH='' cd -P "$(dirname "$0")/../assets/$id" && pwd)
 dest="${CODEX_HOME:-$HOME/.codex}/pets/$id"

@@ -1,8 +1,8 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "busy-codex",
-  "version": "1.1.0",
-  "description": "Add a pixel cloud to your Codex pet picker. Pick from six looks, with no background process.",
+  "version": "1.2.0",
+  "description": "Add a pixel cloud to your Codex pet picker. Pick from seven looks, with no background process.",
   "author": { "name": "RishiGitH" },
   "homepage": "https://rishigith.github.io/busy-codex/",
   "repository": "https://github.com/RishiGitH/busy-codex",
@@ -14,13 +14,13 @@
       "interface": {
         "displayName": "Busy Codex",
         "shortDescription": "Add a pixel cloud to your Codex pet picker",
-        "longDescription": "Install a custom pet locally in Classic, Sprout, Wizard, Headphones, Crown or Space. Codex animates the pet. No app, session access or sign-in is needed.",
+        "longDescription": "Install a custom pet locally in Classic, Sprout, Wizard, Headphones, Crown, Santa or Space. Codex animates the pet. No app, session access or sign-in is needed.",
         "developerName": "RishiGitH",
         "category": "Productivity",
         "brandColor": "#4564F5",
         "composerIcon": "./assets/cloud.png",
         "logo": "./assets/cloud.png",
-        "defaultPrompt": ["Add the Busy Codex pet to my local picker", "Show me the six Busy Codex looks", "Add the Busy Codex wizard pet"]
+        "defaultPrompt": ["Add the Busy Codex pet to my local picker", "Show me the seven Busy Codex looks", "Add the Busy Codex wizard pet"]
       }
     }
   }
