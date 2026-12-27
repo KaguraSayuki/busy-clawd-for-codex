@@ -34,7 +34,7 @@ h1{font-size:54px;line-height:1;letter-spacing:-2px;padding-top:clamp(43px,7.2sv
 .primary:hover{background:#253364;transform:translateY(-1px)}
 .primary:active{transform:translateY(2px);box-shadow:0 2px 0 #0a112e}
 .primary svg{margin-left:7px}
-#how{font-size:14px;margin:17px auto 0;color:var(--dim);max-width:450px}
+#how,#crew-note{font-size:14px;margin:17px auto 0;color:var(--dim);max-width:450px}
 details{max-width:100%;width:590px}
 summary{cursor:pointer;list-style:none;font-size:14px;font-weight:550;margin:9px auto 0;width:fit-content;padding:6px;color:#3553bc}
 summary::-webkit-details-marker{display:none}
@@ -103,3 +103,9 @@ footer a:hover{text-decoration:underline}
 }
 #plugin{scroll-margin-top:30px}
 @media(prefers-reduced-motion:reduce){.crew{display:none}}
+
+#crew-note a{color:var(--blue);white-space:nowrap;font-weight:600}
+#how:not([hidden]){margin-top:8px}
+.plugin .primary{color:white;margin-top:18px}
+.plugin .hint{text-align:center;margin-top:13px}
+.open-crew img{image-rendering:pixelated}

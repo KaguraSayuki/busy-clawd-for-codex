@@ -2,6 +2,7 @@ import { chromium } from 'playwright-core'
 import { pathToFileURL } from 'node:url'
 import assert from 'node:assert/strict'
 import sharp from 'sharp'
+import { readFileSync } from 'node:fs'
 
 const browser=await chromium.launch({channel:'chrome',headless:true})
 try{
@@ -44,11 +45,34 @@ try{
   await page.getByRole('button',{name:'Sprout'}).click()
   await page.setViewportSize({width:390,height:844})
   await capture('mobile')
-  await page.locator('a[href="#plugin"]').click()
+  // Capture the URL a real click would hand to the OS without opening a chat.
+  await page.evaluate(()=>document.addEventListener('click',event=>{
+    const link=event.target.closest('a[href^="codex:"]')
+    if(link){event.preventDefault();window.lastLaunch=link.href}
+  }))
+  const checkLaunch=async selector=>{
+    await page.evaluate(()=>window.lastLaunch=null)
+    await page.locator(selector).click()
+    return new URL(await page.evaluate(()=>window.lastLaunch))
+  }
+  const draft=await checkLaunch('.actions .open-crew')
+  assert.equal(draft.protocol,'codex:')
+  assert.equal(draft.host,'new')
+  assert.deepEqual([...draft.searchParams.keys()],['prompt'])
+  const setup=await page.locator('#setup').textContent()
+  assert.equal(draft.searchParams.get('prompt'),setup)
+  assert.match(setup,/RishiGitH\/busy-codex/)
+  assert.match(setup,/busy-codex@busy-pets/)
+  assert.match(setup,/approvals unchanged/)
+  assert.ok(readFileSync('README.md','utf8').replace(/\s+/g,' ').includes(setup))
+  assert.ok(await page.locator('#how').isVisible())
+  await page.locator('#crew-note a[href="#plugin"]').click()
   await page.waitForFunction(()=>document.querySelector('#plugin').getBoundingClientRect().top<120)
   assert.equal(await page.locator('.look[aria-pressed=true]').textContent(),'Sprout')
   await page.locator('.crew').evaluate(e=>e.decode())
   if(process.argv[3])await page.screenshot({path:process.argv[3]+'/install.png'})
+  assert.equal((await checkLaunch('.plugin .open-crew')).href,draft.href)
+  assert.equal((await checkLaunch('#open-plugin')).href,'codex://plugins/install/busy-codex?marketplace=busy-pets')
   assert.ok(await page.locator('#commands').isVisible())
   assert.ok(await page.locator('#prompt').isVisible())
   await page.locator('summary').click()
@@ -71,5 +95,13 @@ try{
   assert.equal(await page.locator('#state').textContent(),'Idle')
   assert.equal(await page.locator('[aria-pressed=true]').textContent(),'Sprout')
   assert.deepEqual(errors,[])
+  const direct=new URL(page.url())
+  direct.searchParams.set('prompt','untrusted page input')
+  direct.hash='plugin'
+  await page.goto(direct.href)
+  await page.waitForFunction(()=>document.querySelector('#plugin').getBoundingClientRect().top<120)
+  assert.equal(await page.locator('.plugin .open-crew').getAttribute('href'),draft.href)
+  assert.deepEqual(errors,[])
+  console.log('Live crew setup, fixed prompt, marketplace link and fallback passed.')
   console.log('Seven installer links and ZIP links, pet previews, all nine states, responsive layout and reduced motion passed.')
 }finally{await browser.close()}

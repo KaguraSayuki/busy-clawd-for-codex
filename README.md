@@ -4,18 +4,19 @@
 
 A little blue cloud for Codex. It thinks for a moment, ducks behind your message box and pops up at a keyboard. When the agents show up, they each get a laptop.
 
-**[Install the live crew](#install-the-codex-plugin)** · [Add just a pet](https://rishigith.github.io/busy-codex/) · [Santa and Space GIFs](#meet-the-crews) · [Controls and terminal mode](ADVANCED.md)
+**[Set up the live crew in Codex ↗](https://rishigith.github.io/busy-codex/#plugin)** · [Manual install](#install-the-codex-plugin) · [Add just a pet](https://rishigith.github.io/busy-codex/) · [Santa and Space GIFs](#meet-the-crews) · [Controls and terminal mode](ADVANCED.md)
 
 ## Install the Codex plugin
 
-Install once, review two hooks, then use Codex as usual. The plugin starts the animation on your first local prompt. There’s no separate launch command, build step or terminal to keep open.
+[Open crew setup](https://rishigith.github.io/busy-codex/#plugin) and click **Set up in Codex**. A local chat opens with the install request ready to review. Press **Send**, then review the two Busy Codex hooks under **Settings → Hooks**. Once trusted, the crew starts on your next local prompt. No separate launch command or terminal to keep open.
 
-**Paste this into a local Codex chat** if you’d like Codex to handle the install.
+**If the app didn’t open**, paste this request into a local Codex chat.
 
 ```text
 Install the Busy Codex live crew from RishiGitH/busy-codex using the Codex CLI.
-Add the marketplace (upgrade busy-pets if already added), then install busy-codex@busy-pets.
-Leave my pet and hook approvals unchanged. Show me where to review both hooks.
+Add or update the busy-pets marketplace from that repository and install busy-codex@busy-pets.
+Leave my pets and hook approvals unchanged.
+Show me where to review both hooks.
 ```
 
 **Or run these commands once** with Git and a current Codex CLI.
@@ -78,7 +79,7 @@ Keep my existing pets and settings unchanged.
 <details>
 <summary><strong>Install from a ZIP or use the Codex CLI pet picker</strong></summary>
 
-Download [Classic](docs/pets/busy-codex.zip), [Space](docs/pets/busy-codex-space.zip) or your preferred ZIP under **Copy a prompt or download the ZIP** in the gallery. Unzip it and move the folder containing `pet.json` and `spritesheet.webp` into the appropriate pets directory.
+Download [Classic](docs/pets/busy-codex.zip), [Space](docs/pets/busy-codex-space.zip) or your preferred ZIP under **Copy a pet prompt or download the ZIP** in the gallery. Unzip it and move the folder containing `pet.json` and `spritesheet.webp` into the appropriate pets directory.
 
 | System | Pets directory |
 | --- | --- |

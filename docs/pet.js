@@ -42,7 +42,7 @@
     $('request').textContent='Add '+name+' to my local Codex pet picker from https://rishigith.github.io/busy-codex/pets/'+id+'.zip. Copy only pet.json and spritesheet.webp into a new '+id+' folder under my Codex pets directory. Keep existing pets and settings unchanged.'
     $('pet-name').textContent=name
     $('prompt').textContent='Use the Busy Codex plugin to add the '+title(slug)+' pet.'
-    $('how').textContent='The crew follows agents. The pet button adds one cloud.'
+    $('how').hidden=true
     frame=0;cycle=0
     refresh()
   }
@@ -75,7 +75,20 @@
   $('forward').onclick=()=>change(1)
   $('play').onclick=()=>{running=!running;refresh()}
   $('pet').onclick=()=>setRow(3)
+  // The only draft is the visible, fixed install request. Never take text
+  // from query strings or hashes, and only open Codex after a user click.
+  const draft='codex://new?prompt='+encodeURIComponent($('setup').textContent)
+  for(const link of document.querySelectorAll('.open-crew')){
+    link.href=draft
+    link.onclick=()=>{
+      const note='In Codex, review the draft and press Send. If nothing opened, copy the install prompt below.'
+      $('crew-status').textContent=note
+      $('how').hidden=link.closest('.plugin')!==null
+      $('how').textContent=note
+    }
+  }
   $('install').onclick=()=>{
+    $('how').hidden=false
     $('how').textContent='Confirm in the desktop app, then type /pet. If nothing opened, use the options below.'
   }
   for(const [button,source] of [['copy-setup','setup'],['copy-request','request'],['copy','commands'],['copy-prompt','prompt']]){
