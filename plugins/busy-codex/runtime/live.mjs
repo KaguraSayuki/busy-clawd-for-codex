@@ -1,6 +1,7 @@
 // src/plugin.ts
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync as readFileSync2, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync as readFileSync2, renameSync, rmdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { createServer as createServer2 } from "node:net";
 import { homedir as homedir2 } from "node:os";
 import { dirname, join as join3, resolve as resolve2 } from "node:path";
 import { createInterface } from "node:readline";
@@ -44,7 +45,10 @@ function consume(t, record, now, nextMail) {
     t.act = act;
     t.until = duration ? time + duration : 0;
     t.active = !["idle", "pause", "done", "lost", "spent"].includes(act);
-    if (!t.active) t.openCalls.clear();
+    if (!t.active) {
+      t.openCalls.clear();
+      delete t.question;
+    }
     if (t.active) {
       delete t.cut;
       delete t.spent;
@@ -73,7 +77,10 @@ function consume(t, record, now, nextMail) {
     switch (kind) {
       case "message":
         if (p.role === "assistant") work("reply");
-        else if (p.role === "user" && !t.active) show("ponder");
+        else if (p.role === "user") {
+          if (t.question && Array.isArray(p.content) && p.content.some((part) => str(fields(part).text).startsWith("<send_user_message_question_reply>"))) delete t.question;
+          if (!t.active) show("ponder");
+        }
         break;
       case "reasoning":
         show(t.task ? "think" : "ponder");
@@ -89,12 +96,15 @@ function consume(t, record, now, nextMail) {
         const id = str(p.call_id);
         if (id && t.openCalls.size < 128) t.openCalls.add(id);
         const name = str(p.name);
+        if (name === "request_user_input_async") t.question = "async";
+        else if (name === "request_user_input" && id) t.question = id;
         const nested = name === "exec" ? /\btools\.([\w]+)/.exec(str(p.input))?.[1] : void 0;
         work(tool(nested ?? name));
         break;
       }
       case "function_call_output":
       case "custom_tool_call_output":
+        if (t.question && t.question !== "async" && t.question === str(p.call_id)) delete t.question;
         if (t.openCalls.delete(str(p.call_id)) && t.active) t.activity = time;
         if (t.active && t.act !== "compact") t.until = time + 1800;
         break;
@@ -110,6 +120,7 @@ function consume(t, record, now, nextMail) {
       t.computer = (t.computer + 1) % 5;
       t.mail = [];
       t.openCalls.clear();
+      delete t.question;
       for (const [id, agent2] of t.agents) {
         if (agent2.active) t.agents.delete(id);
         else delete agent2.cut;
@@ -119,6 +130,7 @@ function consume(t, record, now, nextMail) {
       show("ponder");
       break;
     case "user_message":
+      delete t.question;
       t.prompted = time;
       show("ponder");
       break;
@@ -197,6 +209,7 @@ function consume(t, record, now, nextMail) {
       const done = kind === "item_completed";
       switch (item.type) {
         case "UserMessage":
+          delete t.question;
           t.prompted = time;
           show("ponder");
           break;
@@ -485,7 +498,8 @@ function watch(options, emit) {
         mail: notes,
         isCompacted: root.compacted,
         shell: root.shell,
-        spent: act === "spent" ? root.spent : void 0
+        spent: act === "spent" ? root.spent : void 0,
+        ...root.question && { question: true }
       });
     }
     const key = JSON.stringify(doing);
@@ -627,11 +641,12 @@ function worker() {
   };
   let state = { act: "idle", task: null, computer: 0, helpers: [], born: 0 };
   let display = "starting", drawn = 0, latest = Date.now(), previous = "";
+  let placement;
   let send = (_doing) => {
   };
   const report = () => {
     if (owner() !== process.pid) exit();
-    const json = JSON.stringify({ pid: process.pid, display, act: state.act, agents: state.helpers.length, drawn });
+    const json = JSON.stringify({ pid: process.pid, display, act: state.act, agents: state.helpers.length, drawn, placement });
     if (previous === json) return;
     previous = json;
     const temp = status + ".tmp";
@@ -663,32 +678,59 @@ function worker() {
     }, quit);
   }
   if (os !== "darwin" || process.env.BUSY_CODEX_DISPLAY === "browser") return browser();
-  const host = spawn(join3(runtime, "BusyCodex"), [join3(runtime, "index.html"), "--plugin"], { stdio: ["pipe", "pipe", "ignore"] });
-  const timeout = setTimeout(() => host.kill(), 15e3);
-  host.stdin.on("error", () => {
-  });
-  host.on("error", () => {
-  });
-  host.on("close", (code) => {
-    clearTimeout(timeout);
-    if (display === "starting") return browser();
-    if (code === 0) quit();
-    else exit();
-  });
-  createInterface({ input: host.stdout }).on("line", (line) => {
-    const ack = JSON.parse(line);
-    if (typeof ack.pin === "boolean") pinned = ack.pin;
-    if (ack.ready) {
-      clearTimeout(timeout);
-      display = "overlay";
+  const channel = mkdtempSync("/private/tmp/busy-codex.");
+  const address = join3(channel, "crew");
+  const cleanup = () => {
+    remove(address);
+    try {
+      rmdirSync(channel);
+    } catch {
     }
-    if (Number.isInteger(ack.helpers)) drawn = ack.helpers;
-    report();
-  });
-  send = (d) => {
-    if (host.stdin.writable) host.stdin.write(JSON.stringify(d) + "\n");
   };
-  send(state);
+  process.on("exit", cleanup);
+  let connected = false;
+  const server = createServer2((socket) => {
+    if (connected) return socket.destroy();
+    connected = true;
+    server.close();
+    cleanup();
+    process.off("exit", cleanup);
+    socket.on("error", exit);
+    socket.on("close", exit);
+    createInterface({ input: socket }).on("line", (line) => {
+      let ack;
+      try {
+        ack = JSON.parse(line);
+      } catch {
+        return;
+      }
+      if (!ack || typeof ack !== "object") return;
+      if (ack.quit === true) quit();
+      if (typeof ack.pin === "boolean") pinned = ack.pin;
+      if (ack.ready) {
+        clearTimeout(timeout);
+        display = "overlay";
+      }
+      if (Number.isInteger(ack.helpers)) drawn = ack.helpers;
+      if (["hidden", "estimated", "measured", "settings"].includes(ack.placement)) placement = ack.placement;
+      report();
+    });
+    send = (d) => {
+      if (socket.writable) socket.write(JSON.stringify(d) + "\n");
+    };
+    send(state);
+  });
+  const timeout = setTimeout(exit, 15e3);
+  server.on("error", exit);
+  server.listen(address, () => {
+    const args = ["-g", "-n", join3(runtime, "Busy Codex.app"), "--args", "--plugin-bridge", address];
+    if (process.env.BUSY_CODEX_TEST === "1") args.push("--test");
+    const launcher = spawn("/usr/bin/open", args, { stdio: "ignore" });
+    launcher.on("error", exit);
+    launcher.on("exit", (code) => {
+      if (code && !connected) exit();
+    });
+  });
 }
 if (mode === "worker") worker();
 else launch();

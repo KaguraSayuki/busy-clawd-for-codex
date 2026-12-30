@@ -29,10 +29,10 @@ test('the marketplace installs a single compatible manifest and two nonblocking 
   for(const term of ['SessionStart','UserPromptSubmit','Settings → Hooks','codex plugin marketplace upgrade busy-pets'])assert.ok(guide.includes(term))
 })
 test('the plugin ships the renderer, watcher and both Mac slices without package installation',()=>{
-  for(const name of ['index.html','style.css','web.js','mark.svg','live.mjs','BusyCodex']){
+  for(const name of ['index.html','style.css','web.js','mark.svg','live.mjs','Busy Codex.app/Contents/Info.plist']){
     assert.ok(statSync(root+'/runtime/'+name).size>0)
   }
-  const host=readFileSync(root+'/runtime/BusyCodex')
+  const host=readFileSync(root+'/runtime/Busy Codex.app/Contents/MacOS/BusyCodex')
   assert.equal(host.readUInt32BE(0),0xcafebabe)
   assert.equal(host.readUInt32BE(4),2)
   assert.deepEqual([host.readUInt32BE(8),host.readUInt32BE(28)].sort(),[0x1000007,0x100000c].sort())

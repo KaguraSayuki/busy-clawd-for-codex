@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:net'
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
@@ -73,10 +74,11 @@ function worker() {
   }
   let state: Doing = {act:'idle',task:null,computer:0,helpers:[],born:0}
   let display = 'starting', drawn = 0, latest = Date.now(), previous = ''
+  let placement: string | undefined
   let send = (_doing: Doing) => {}
   const report = () => {
     if (owner() !== process.pid) exit()
-    const json = JSON.stringify({pid:process.pid,display,act:state.act,agents:state.helpers.length,drawn})
+    const json = JSON.stringify({pid:process.pid,display,act:state.act,agents:state.helpers.length,drawn,placement})
     if (previous === json) return
     previous = json
     const temp = status + '.tmp'
@@ -107,25 +109,47 @@ function worker() {
     }, quit)
   }
   if (os !== 'darwin' || process.env.BUSY_CODEX_DISPLAY === 'browser') return browser()
-  const host = spawn(join(runtime,'BusyCodex'),[join(runtime,'index.html'),'--plugin'],{stdio:['pipe','pipe','ignore']})
-  const timeout = setTimeout(() => host.kill(),15_000)
-  host.stdin.on('error', () => {}) // close handles a lost WebKit process
-  host.on('error', () => {}) // close also fires on spawn failure
-  host.on('close', code => {
-    clearTimeout(timeout)
-    if (display === 'starting') return browser()
-    if (code === 0) quit()
-    else exit()
+  // LaunchServices gives the helper its own Accessibility identity. Exchange
+  // the same JSON over a private, single-use Unix socket. No TCP listener.
+  const channel = mkdtempSync('/private/tmp/busy-codex.')
+  const address = join(channel,'crew')
+  const cleanup = () => {
+    remove(address)
+    try { rmdirSync(channel) } catch { /* already removed */ }
+  }
+  process.on('exit',cleanup)
+  let connected = false
+  const server = createServer(socket => {
+    if (connected) return socket.destroy()
+    connected = true
+    server.close()
+    cleanup()
+    process.off('exit',cleanup)
+    socket.on('error',exit)
+    socket.on('close',exit)
+    createInterface({input:socket}).on('line', line => {
+      let ack
+      try { ack = JSON.parse(line) } catch { return }
+      if (!ack || typeof ack !== 'object') return
+      if (ack.quit === true) quit()
+      if (typeof ack.pin === 'boolean') pinned = ack.pin
+      if (ack.ready) { clearTimeout(timeout); display = 'overlay' }
+      if (Number.isInteger(ack.helpers)) drawn = ack.helpers
+      if (['hidden','estimated','measured','settings'].includes(ack.placement)) placement = ack.placement
+      report()
+    })
+    send = d => { if (socket.writable) socket.write(JSON.stringify(d)+'\n') }
+    send(state)
   })
-  createInterface({input:host.stdout}).on('line', line => {
-    const ack = JSON.parse(line)
-    if (typeof ack.pin === 'boolean') pinned = ack.pin
-    if (ack.ready) { clearTimeout(timeout); display = 'overlay' }
-    if (Number.isInteger(ack.helpers)) drawn = ack.helpers
-    report()
+  const timeout = setTimeout(exit,15_000)
+  server.on('error',exit)
+  server.listen(address, () => {
+    const args = ['-g','-n',join(runtime,'Busy Codex.app'),'--args','--plugin-bridge',address]
+    if (process.env.BUSY_CODEX_TEST === '1') args.push('--test')
+    const launcher = spawn('/usr/bin/open',args,{stdio:'ignore'})
+    launcher.on('error',exit)
+    launcher.on('exit',code=>{ if(code && !connected) exit() })
   })
-  send = d => { if (host.stdin.writable) host.stdin.write(JSON.stringify(d)+'\n') }
-  send(state)
 }
 
 if (mode === 'worker') worker()

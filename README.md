@@ -69,9 +69,9 @@ Right-click the Mac cloud to change **Motion** settings or **Quit Busy Codex**. 
 
 | Where you work | What opens automatically |
 | --- | --- |
-| Mac with the desktop app | A draggable overlay. Uses the app’s bundled Node when available. Includes Apple Silicon and Intel builds. |
+| Mac with the desktop app | A companion at the upper-right edge of the frontmost Codex composer. Optional Accessibility tracks the input bounds. Includes Apple Silicon and Intel builds. |
 | Windows or graphical Linux | A live view in the default browser. Requires Node.js 20+ on PATH and a desktop browser. Linux uses `xdg-open`. |
-| Mac where the native host can’t start | The same local browser view. Mac CLI-only setups need Node.js 20+. |
+| Mac where the native host can’t start | The companion stays hidden. An explicit browser mode is available separately. |
 
 The crew reads recent local Codex session logs and keeps animation state on your machine. Cloud-only chats, headless systems and workspaces that block [plugin hooks](https://learn.chatgpt.com/docs/hooks#plugin-bundled-hooks) can’t start it. [Troubleshooting, privacy and removal](ADVANCED.md#automatic-startup)
 

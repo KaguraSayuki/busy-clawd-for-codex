@@ -1,20 +1,35 @@
-// Thin WebKit host. No Accessibility, Apple Events, window titles or screen capture.
 import AppKit
 import WebKit
+import ApplicationServices
 
-private let html = URL(fileURLWithPath: CommandLine.arguments.dropFirst().first ?? "").standardizedFileURL.resolvingSymlinksInPath()
-private let smoke = CommandLine.arguments.dropFirst(2).contains("--smoke-test")
-private let plugin = CommandLine.arguments.dropFirst(2).contains("--plugin")
+private let args = CommandLine.arguments
+private let plugin = args.count >= 3 && args[1] == "--plugin-bridge"
+private let smoke = !plugin && args.dropFirst(2).contains("--smoke-test")
+private let isolated = smoke || (plugin && args.dropFirst(3).contains("--test"))
+private let html = plugin ? Bundle.main.bundleURL.deletingLastPathComponent().appendingPathComponent("index.html")
+    : URL(fileURLWithPath: args.dropFirst().first ?? "").standardizedFileURL.resolvingSymlinksInPath()
 
-// Calculate in display points. A drag is an adjustment relative to this anchor.
-// Compact windows can lose a sidebar without changing their screen coordinates.
-private func composerAnchor(_ frame: CGRect, top: CGFloat, scale: CGFloat, sidePanel: Bool) -> NSPoint {
-    let left: CGFloat = frame.width > 920 ? 260 : 0
-    let right: CGFloat = sidePanel && frame.width > 1080 ? min(420, frame.width * 0.28) : 0
-    let column = max(0, frame.width - left - right)
-    let trailing = frame.maxX - right - max(18, (column - 760) / 2)
-    return NSPoint(x: max(frame.minX + 4, trailing - 96 * scale),
-                   y: top - frame.maxY + min(142, max(68, frame.height - 48 * scale - 16)))
+// LaunchServices starts the independently permissioned accessory app. Connect
+// only to our worker's temporary owner-only directory. Never open a TCP port.
+private func connectWorker(_ name: String) {
+    guard name.range(of: #"^/private/tmp/busy-codex\.[a-zA-Z0-9]{6}/crew$"#, options: .regularExpression) != nil
+        else { fail("invalid worker channel") }
+    let dir = (name as NSString).deletingLastPathComponent
+    var st = stat()
+    guard lstat(dir, &st) == 0, st.st_uid == getuid(), st.st_mode & S_IFMT == S_IFDIR,
+          st.st_mode & 0o077 == 0 else { fail("expected a private channel") }
+    var addr = sockaddr_un()
+    addr.sun_family = sa_family_t(AF_UNIX)
+    addr.sun_len = UInt8(MemoryLayout<sockaddr_un>.size)
+    let len = socklen_t(addr.sun_len)
+    withUnsafeMutableBytes(of: &addr.sun_path) { bytes in bytes.copyBytes(from: name.utf8) }
+    let fd = socket(AF_UNIX, SOCK_STREAM, 0)
+    let ok = withUnsafePointer(to: &addr) {
+        $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { Darwin.connect(fd, $0, len) }
+    }
+    guard fd >= 0, ok == 0, dup2(fd, STDIN_FILENO) >= 0, dup2(fd, STDOUT_FILENO) >= 0
+        else { fail("worker unavailable") }
+    if fd > STDERR_FILENO { close(fd) }
 }
 
 private func fail(_ message: String) -> Never {
@@ -22,13 +37,9 @@ private func fail(_ message: String) -> Never {
     exit(1)
 }
 
-// Defer clicks until release so dragging the companion never triggers a greeting.
+// The overlay stays attached to its host. Clicks still greet the companion.
 private final class Panel: NSPanel {
     weak var host: Host?
-    private var down: NSEvent?
-    private var origin = NSPoint.zero
-    private var start = NSPoint.zero
-    private var dragging = false
     override var canBecomeKey: Bool { host?.settings == true }
     override func sendEvent(_ event: NSEvent) {
         guard let host else { return super.sendEvent(event) }
@@ -41,52 +52,44 @@ private final class Panel: NSPanel {
             NSMenu.popUpContextMenu(host.makeMenu(), with: event, for: contentView!)
             return
         }
-        if !host.settings {
-            switch event.type {
-            case .leftMouseDown:
-                down = event
-                origin = frame.origin
-                start = NSEvent.mouseLocation
-                return
-            case .leftMouseDragged where down != nil:
-                let dx = NSEvent.mouseLocation.x - start.x
-                let dy = NSEvent.mouseLocation.y - start.y
-                if dragging || hypot(dx, dy) >= 3 {
-                    dragging = true
-                    host.move(to: NSPoint(x: origin.x + dx, y: origin.y + dy))
-                }
-                return
-            case .leftMouseUp:
-                defer { down = nil; dragging = false }
-                if dragging { host.savePosition(); return }
-                if let down { super.sendEvent(down) }
-            default: break
-            }
-        }
         super.sendEvent(event)
     }
-    var held: Bool { down != nil }
 }
 
 private final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavigationDelegate {
     let panel = Panel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
                       backing: .buffered, defer: false)
-    private let prefs = UserDefaults(suiteName: "io.github.busy-codex.desktop")!
+    private let prefs: UserDefaults = {
+        let id = "io.github.busy-codex.desktop"
+        if Bundle.main.bundleIdentifier == id { return .standard }
+        return UserDefaults(suiteName: id) ?? .standard
+    }()
     private var status: NSStatusItem?
     private var view: WKWebView!
     private var scale: CGFloat = 2
     private var width: CGFloat = 96
     private var hit: CGRect?
-    private var follow = true
     private var pinnedThread = false
     private var sidePanel = false
-    private var foregroundOnly = false
-    private var anchor: NSPoint?
-    // Helpers appear to the left of the lead. Store the solo origin so it stays
-    // stationary as the scene grows or shrinks, unless a screen edge gets in the way.
-    private var helpersWidth: CGFloat { (width - 96) * scale }
-    private var position = NSPoint.zero
-    private var offset = NSPoint.zero
+    private var stacked = false
+    private var precise = true
+    private var trusted = false
+    private var question = false
+    private var factor: CGFloat = 2
+    private var tail: CGFloat = 0
+    private var placement = "hidden"
+    private var window: Target?
+    private var measured: Composer?
+    private var lastSuccess: TimeInterval = 0
+    private var probing = false
+    private var epoch = 0
+    private var resumeAfter: TimeInterval = 0
+    private var lastTrustCheck: TimeInterval = -10
+    private struct Target: Equatable {
+        let pid: pid_t
+        let id: CGWindowID
+        let frame: CGRect
+    }
     private(set) var settings = false
     private var loaded = false
     private var latest: [String: Any]?
@@ -96,7 +99,7 @@ private final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandle
         guard html.pathExtension == "html", FileManager.default.isReadableFile(atPath: html.path)
             else { fail("expected a readable HTML file as the first argument") }
         let config = WKWebViewConfiguration()
-        if smoke { config.websiteDataStore = .nonPersistent() }
+        if isolated { config.websiteDataStore = .nonPersistent() }
         let bridge = config.userContentController
         bridge.add(self, name: "busy")
         if let saved = prefs.string(forKey: "busy-codex"),
@@ -119,18 +122,14 @@ private final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandle
         panel.backgroundColor = .clear
         panel.hasShadow = false
         panel.hidesOnDeactivate = false
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
-        let desktop = (NSScreen.main ?? NSScreen.screens[0]).visibleFrame
-        position = NSPoint(x: desktop.maxX - 220, y: desktop.minY + 60)
-        if let saved = prefs.string(forKey: "position") { position = NSPointFromString(saved) }
-        if let saved = prefs.string(forKey: "offset") { offset = NSPointFromString(saved) }
-        follow = !prefs.bool(forKey: "pinned")
+        panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary, .ignoresCycle, .transient]
         sidePanel = prefs.bool(forKey: "sidePanel")
-        foregroundOnly = prefs.bool(forKey: "foregroundOnly")
-        if [1, 2, 3, 4].contains(prefs.integer(forKey: "scale")) {
+        stacked = prefs.bool(forKey: "stacked")
+        precise = plugin && !isolated && !prefs.bool(forKey: "disablePrecise")
+        if (1...4).contains(prefs.integer(forKey: "scale")) {
             scale = CGFloat(prefs.integer(forKey: "scale"))
         }
-        layout()
+        panel.setContentSize(NSSize(width: width * scale, height: 48 * scale))
         var page = URLComponents(url: html, resolvingAgainstBaseURL: false)!
         page.queryItems = [URLQueryItem(name: "native", value: "1")]
         view.loadFileURL(page.url!, allowingReadAccessTo: html.deletingLastPathComponent())
@@ -138,16 +137,23 @@ private final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandle
             DispatchQueue.main.asyncAfter(deadline: .now() + 12) { fail("WebKit smoke test timed out") }
             return
         }
-        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        item.button?.image = NSImage(systemSymbolName: "terminal", accessibilityDescription: "Busy Codex")
-        item.button?.toolTip = "Busy Codex"
-        item.menu = makeMenu()
-        status = item
-        panel.orderFrontRegardless()
-        updateAnchor()
-        let timer = Timer(timeInterval: 0.05, target: self, selector: #selector(refresh), userInfo: nil, repeats: true)
-        timer.tolerance = 0.01
-        RunLoop.main.add(timer, forMode: .common)
+        if !isolated {
+            let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+            item.button?.image = NSImage(systemSymbolName: "terminal", accessibilityDescription: "Busy Codex")
+            item.button?.toolTip = "Busy Codex"
+            item.menu = makeMenu()
+            status = item
+            let center = NSWorkspace.shared.notificationCenter
+            for name in [NSWorkspace.didActivateApplicationNotification, NSWorkspace.didHideApplicationNotification,
+                         NSWorkspace.didTerminateApplicationNotification, NSWorkspace.activeSpaceDidChangeNotification,
+                         NSWorkspace.screensDidSleepNotification, NSWorkspace.sessionDidResignActiveNotification] {
+                center.addObserver(self, selector: #selector(workspaceChanged(_:)), name: name, object: nil)
+            }
+            updateAnchor()
+            let timer = Timer(timeInterval: 0.05, target: self, selector: #selector(refresh), userInfo: nil, repeats: true)
+            timer.tolerance = 0.008
+            RunLoop.main.add(timer, forMode: .common)
+        }
         DispatchQueue.global(qos: .utility).async {
             while let line = readLine() {
                 DispatchQueue.main.async {
@@ -165,14 +171,20 @@ private final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandle
     private func reportWidth(ready: Bool = false) {
         guard plugin && loaded else { return }
         let count = Int((width - 96) / 38)
-        let line = ready ? #"{"ready":true,"helpers":\#(count)}"# : #"{"helpers":\#(count)}"#
+        let line = #"{"ready":\#(ready),"helpers":\#(count),"placement":"\#(placement)"}"#
         FileHandle.standardOutput.write(Data((line + "\n").utf8))
     }
 
     private func receive(_ doing: [String: Any]) {
         latest = doing
+        let pending = doing["question"] as? Bool == true
+        if question != pending {
+            question = pending
+            if !isolated { updateAnchor() }
+        }
         guard loaded else { return }
-        view.callAsyncJavaScript("window.updateDoing(doing)", arguments: ["doing": doing],
+        view.callAsyncJavaScript("window.updateDoing(doing, hidden)",
+                                 arguments: ["doing": doing, "hidden": !panel.isVisible],
                                  in: nil, in: .page, completionHandler: nil)
     }
 
@@ -190,12 +202,9 @@ private final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandle
             }
     }
     private func smokeTest() {
-        let frame = CGRect(x: 50, y: 40, width: 1500, height: 900)
-        let solo = composerAnchor(frame, top: 1200, scale: 2, sidePanel: false)
-        let split = composerAnchor(frame, top: 1200, scale: 2, sidePanel: true)
-        let moved = composerAnchor(frame.offsetBy(dx: -100, dy: 24), top: 1200, scale: 2, sidePanel: false)
-        guard split.x < solo.x, split.y == solo.y,
-              moved.x == solo.x - 100, moved.y == solo.y - 24 else { fail("window following geometry") }
+        verifyGeometry()
+        guard !panel.collectionBehavior.contains(.canJoinAllSpaces), !panel.isVisible,
+              panel.collectionBehavior.contains(.fullScreenAuxiliary) else { fail("Space isolation") }
         // Exercise the bridge without opening a window or changing the user's choices.
         receive(["act": "command", "task": "command", "computer": 0, "helpers": [], "born": 0])
         view.evaluateJavaScript("""
@@ -224,94 +233,179 @@ private final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandle
         webView.reload()
     }
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
-        let url = action.request.url
-        return url?.isFileURL == true && url?.standardizedFileURL.path == html.path ? .allow : .cancel
+        // LaunchServices can use /private/var while WebKit reports /var.
+        // Compare canonical URLs on both sides, retaining the one-file policy.
+        guard let url = action.request.url, url.isFileURL else { return .cancel }
+        let actual = url.resolvingSymlinksInPath().standardizedFileURL.path
+        let expected = html.resolvingSymlinksInPath().standardizedFileURL.path
+        return actual == expected ? .allow : .cancel
     }
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
         guard message.frameInfo.isMainFrame, let data = message.body as? [String: Any] else { return }
         if let bounds = data["hit"] as? [Double], bounds.count == 4 {
-            hit = CGRect(x: bounds[0], y: bounds[1], width: bounds[2], height: bounds[3])
+            let bounds = CGRect(x: bounds[0], y: bounds[1], width: bounds[2], height: bounds[3])
+            hit = bounds
+            // Snap to a stable extent for poses without the computer.
+            let blank = width - bounds.maxX
+            let nextTail: CGFloat = blank >= 40 ? 40 : (blank >= 28 ? 28 : 0)
+            if nextTail != tail { tail = nextTail; if !settings { layout() } }
         }
         if let value = data["width"] as? Double, value != width, (96...286).contains(value) {
             width = value
             if !settings { layout() }
             reportWidth()
         }
-        if !smoke {
+        if !isolated {
             if let value = data["settings"] as? Bool { setSettings(value) }
             if let value = data["prefs"] as? String, value.utf8.count < 1_000_000 {
                 prefs.set(value, forKey: "busy-codex")
             }
-            if data["quit"] as? Bool == true { NSApp.terminate(nil) }
+            if data["quit"] as? Bool == true { quit() }
         }
     }
 
-    // Work in AppKit points. Quartz measures y down from the primary screen's top edge.
-    private func updateAnchor() {
-        var next: NSPoint?
-        let front = NSWorkspace.shared.frontmostApplication
-        let isCodex = front?.bundleIdentifier == "com.openai.codex" || front?.localizedName == "Codex"
-        if !settings && foregroundOnly && !isCodex {
-            if panel.isVisible { panel.orderOut(nil) }
-            return
+    private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
+
+    private func setPlacement(_ value: String) {
+        guard placement != value else { return }
+        placement = value
+        reportWidth()
+        status?.menu = makeMenu()
+    }
+
+    private func hide() {
+        if panel.isVisible { panel.orderOut(nil) }
+        if window != nil { epoch += 1 }
+        window = nil
+        measured = nil
+        if settings {
+            settings = false
+            panel.hasShadow = false
+            view.evaluateJavaScript("window.showSettings(false)")
         }
-        if !panel.isVisible { panel.orderFrontRegardless() }
-        if follow, isCodex, let app = front,
-           let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
-                                                   kCGNullWindowID) as? [[String: Any]] {
-            for window in windows {
-                guard window[kCGWindowOwnerPID as String] as? pid_t == app.processIdentifier,
-                      window[kCGWindowLayer as String] as? Int == 0,
-                      let raw = window[kCGWindowBounds as String] as? NSDictionary,
-                      let frame = CGRect(dictionaryRepresentation: raw),
-                      frame.width > 380, frame.height > 240 else { continue }
-                // The composer is not exposed as a public anchor. Drag to fine-tune its offset.
-                next = composerAnchor(frame, top: NSScreen.screens[0].frame.maxY,
-                                      scale: scale, sidePanel: sidePanel)
-                break
+        setPlacement("hidden")
+    }
+
+    @objc private func workspaceChanged(_ event: Notification) {
+        let space = event.name == NSWorkspace.activeSpaceDidChangeNotification
+        if space || event.name == NSWorkspace.screensDidSleepNotification ||
+            event.name == NSWorkspace.sessionDidResignActiveNotification {
+            hide()
+            // Never carry the previous overlay into a Space transition.
+            resumeAfter = now + 0.25
+        } else {
+            updateAnchor()
+        }
+    }
+
+    private func currentTarget() -> Target? {
+        guard !isolated, now > resumeAfter,
+              let app = NSWorkspace.shared.frontmostApplication, app.bundleIdentifier == "com.openai.codex",
+              !app.isHidden, !app.isTerminated, let screen = NSScreen.screens.first,
+              let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
+                                                       kCGNullWindowID) as? [[String: Any]] else { return nil }
+        for item in windows {
+            guard item[kCGWindowOwnerPID as String] as? pid_t == app.processIdentifier,
+                  item[kCGWindowLayer as String] as? Int == 0,
+                  let id = item[kCGWindowNumber as String] as? CGWindowID,
+                  (item[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 1 > 0.01,
+                  let raw = item[kCGWindowBounds as String] as? NSDictionary,
+                  let frame = CGRect(dictionaryRepresentation: raw), frame.width > 380, frame.height > 240
+                else { continue }
+            let appKit = CGRect(x: frame.minX, y: screen.frame.maxY - frame.maxY,
+                                width: frame.width, height: frame.height)
+            guard NSScreen.screens.contains(where: { $0.frame.intersects(appKit) }) else { continue }
+            return Target(pid: app.processIdentifier, id: id, frame: frame)
+        }
+        return nil
+    }
+
+    private func updateAnchor() {
+        if precise && now - lastTrustCheck >= 1.5 {
+            lastTrustCheck = now
+            let allowed = AXIsProcessTrusted()
+            if allowed != trusted {
+                trusted = allowed
+                epoch += 1
+                measured = nil
+                status?.menu = makeMenu()
             }
         }
-        if let next {
-            anchor = next
-            let destination = NSPoint(x: next.x + offset.x, y: next.y + offset.y)
-            if position != destination { position = destination; layout() }
+        guard let target = currentTarget() else { hide(); return }
+        if window != target {
+            let old = window
+            epoch += 1
+            window = target
+            if let old, old.id == target.id, old.pid == target.pid, old.frame.size == target.frame.size,
+               let previous = measured {
+                let dx = target.frame.minX - old.frame.minX, dy = target.frame.minY - old.frame.minY
+                measured = Composer(box: previous.box.offsetBy(dx: dx, dy: dy),
+                                    card: previous.card?.offsetBy(dx: dx, dy: dy),
+                                    trailingControl: previous.trailingControl?.offsetBy(dx: dx, dy: dy))
+            } else { measured = nil }
+        }
+        if now - lastSuccess > 0.65 { measured = nil }
+        layout()
+        guard !settings, trusted, precise, !probing else { return }
+        let generation = epoch, previous = measured?.box, split = sidePanel
+        probing = true
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let result = ComposerProbe(pid: target.pid).measure(window: target.frame, previous: previous, split: split)
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.probing = false
+                guard self.epoch == generation, self.window == target, !self.settings, self.precise,
+                      NSWorkspace.shared.frontmostApplication?.processIdentifier == target.pid else { return }
+                if let result {
+                    self.lastSuccess = self.now
+                    if self.measured != result { self.measured = result; self.layout() }
+                }
+            }
         }
     }
 
     @objc private func refresh() {
-        guard !settings && !panel.held else { return }
         ticks += 1
-        if ticks % 5 == 0 { updateAnchor() }
-        if let hit {
-            let point = panel.mouseLocationOutsideOfEventStream
-            let local = NSPoint(x: point.x / scale, y: 48 - point.y / scale)
-            let ignore = !hit.insetBy(dx: -4, dy: -4).contains(local)
-            if panel.ignoresMouseEvents != ignore { panel.ignoresMouseEvents = ignore }
-        }
+        if ticks % 2 == 0 { updateAnchor() }
+        guard !settings, panel.isVisible, let hit else { return }
+        let point = panel.mouseLocationOutsideOfEventStream
+        let local = NSPoint(x: point.x / factor, y: 48 - point.y / factor)
+        let ignore = !hit.insetBy(dx: -2, dy: -2).contains(local)
+        if panel.ignoresMouseEvents != ignore { panel.ignoresMouseEvents = ignore }
     }
+
     private func layout() {
-        let screen = NSScreen.screens.first { $0.frame.contains(position) } ?? NSScreen.main ?? NSScreen.screens[0]
-        let bounds = screen.visibleFrame
-        let size = settings ? NSSize(width: min(660, bounds.width), height: min(540, bounds.height))
-                            : NSSize(width: width * scale, height: 48 * scale)
-        var point = settings ? NSPoint(x: bounds.midX - size.width / 2, y: bounds.midY - size.height / 2)
-                             : NSPoint(x: position.x - helpersWidth, y: position.y)
-        point.x = max(bounds.minX, min(point.x, bounds.maxX - size.width))
-        point.y = max(bounds.minY, min(point.y, bounds.maxY - size.height))
-        panel.setFrame(NSRect(origin: point, size: size).integral, display: true)
-    }
-    func move(to point: NSPoint) {
-        position = NSPoint(x: point.x + helpersWidth, y: point.y)
-        layout()
-        position = NSPoint(x: panel.frame.minX + helpersWidth, y: panel.frame.minY)
-    }
-    func savePosition() {
-        if follow, let anchor {
-            offset = NSPoint(x: position.x - anchor.x, y: position.y - anchor.y)
-            prefs.set(NSStringFromPoint(offset), forKey: "offset")
+        guard let target = window, let screen = NSScreen.screens.first, !isolated,
+              NSWorkspace.shared.frontmostApplication?.processIdentifier == target.pid else {
+            if !isolated { hide() }
+            return
         }
-        prefs.set(NSStringFromPoint(position), forKey: "position")
+        let w = target.frame, top = screen.frame.maxY
+        let rect: CGRect
+        let mode: String
+        if settings {
+            let size = CGSize(width: min(660, w.width - 12), height: min(540, w.height - 12))
+            rect = CGRect(x: w.midX - size.width / 2, y: top - w.midY - size.height / 2,
+                          width: size.width, height: size.height).integral
+            mode = "settings"
+        } else {
+            var composer = measured ?? Composer.estimate(in: w, sidePanel: sidePanel, question: question, stacked: stacked)
+            if question && composer.card == nil && w.height > 310 {
+                let box = composer.box
+                composer.card = CGRect(x: box.minX, y: box.minY - 161, width: box.width, height: 153)
+            }
+            guard let aligned = composer.layout(window: w, top: top, units: width,
+                                                zoom: scale, transparentTail: tail) else { hide(); return }
+            rect = aligned.frame
+            factor = aligned.scale
+            mode = measured == nil ? "estimated" : "measured"
+        }
+        // Do not clamp to a different display or the Dock's visibleFrame.
+        guard NSScreen.screens.contains(where: { $0.frame.intersects(rect) }) else { hide(); return }
+        if panel.frame != rect { panel.setFrame(rect, display: true) }
+        if !panel.isVisible || !panel.isOnActiveSpace { panel.orderFrontRegardless() }
+        setPlacement(mode)
     }
 
     func makeMenu() -> NSMenu {
@@ -325,10 +419,14 @@ private final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandle
         add(settings ? "关闭设置" : "设置…", #selector(toggleSettings))
         if plugin { add("锁定当前会话", #selector(toggleThread), checked: pinnedThread) }
         menu.addItem(.separator())
-        add("跟随 Codex 窗口", #selector(toggleFollow), checked: follow)
-        add("为右侧栏留出空间", #selector(toggleSidePanel), checked: sidePanel)
-        add("仅在 Codex 位于前台时显示", #selector(toggleForeground), checked: foregroundOnly)
-        add("重置位置", #selector(resetPosition))
+        let state = placement == "measured" ? "实时贴靠" : placement == "hidden" ? "已隐藏" : "按窗口估算"
+        menu.addItem(withTitle: "对话框右上角 · " + state, action: nil, keyEquivalent: "")
+        if plugin {
+            add("实时跟随输入框", #selector(togglePrecision), checked: precise)
+            if precise && !trusted { add("授权辅助功能…", #selector(requestAccess)) }
+        }
+        add("估算布局 · 右侧分栏", #selector(toggleSidePanel), checked: sidePanel)
+        add("估算布局 · 双排输入框", #selector(toggleStack), checked: stacked)
         menu.addItem(.separator())
         for factor in 1...4 {
             add("大小 \(factor)×", #selector(resize(_:)), checked: scale == CGFloat(factor), tag: factor)
@@ -337,7 +435,10 @@ private final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandle
         add("退出 Busy Codex", #selector(quit))
         return menu
     }
-    @objc private func quit() { NSApp.terminate(nil) }
+    @objc private func quit() {
+        if plugin { FileHandle.standardOutput.write(Data("{\"quit\":true}\n".utf8)) }
+        NSApp.terminate(nil)
+    }
     @objc private func toggleThread() {
         pinnedThread.toggle()
         let message = pinnedThread ? "{\"pin\":true}" : "{\"pin\":false}"
@@ -347,38 +448,35 @@ private final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandle
     @objc private func toggleSidePanel() {
         sidePanel.toggle()
         prefs.set(sidePanel, forKey: "sidePanel")
-        if !follow { follow = true; prefs.set(false, forKey: "pinned") }
         updateAnchor()
         status?.menu = makeMenu()
     }
-    @objc private func toggleForeground() {
-        foregroundOnly.toggle()
-        prefs.set(foregroundOnly, forKey: "foregroundOnly")
+    @objc private func toggleStack() {
+        stacked.toggle()
+        prefs.set(stacked, forKey: "stacked")
         updateAnchor()
         status?.menu = makeMenu()
+    }
+    @objc private func togglePrecision() {
+        precise.toggle()
+        epoch += 1
+        lastTrustCheck = -10
+        measured = nil
+        prefs.set(!precise, forKey: "disablePrecise")
+        updateAnchor()
+        status?.menu = makeMenu()
+    }
+    @objc private func requestAccess() {
+        guard plugin, precise, !isolated else { return }
+        let key = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
+        _ = AXIsProcessTrustedWithOptions([key: true] as CFDictionary)
+        lastTrustCheck = -10
     }
     @objc private func resize(_ item: NSMenuItem) {
         scale = CGFloat(item.tag)
         prefs.set(item.tag, forKey: "scale")
         layout()
         status?.menu = makeMenu()
-    }
-    @objc private func toggleFollow() {
-        follow.toggle()
-        anchor = nil
-        prefs.set(!follow, forKey: "pinned")
-        if follow { updateAnchor() } else { savePosition() }
-        status?.menu = makeMenu()
-    }
-    @objc private func resetPosition() {
-        offset = .zero
-        prefs.removeObject(forKey: "offset")
-        let desktop = (NSScreen.main ?? NSScreen.screens[0]).visibleFrame
-        position = NSPoint(x: desktop.maxX - 96 * scale - 28, y: desktop.minY + 60)
-        anchor = nil
-        updateAnchor()
-        layout()
-        savePosition()
     }
     @objc func toggleSettings() {
         setSettings(!settings)
@@ -395,8 +493,14 @@ private final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandle
     }
 }
 
-let app = NSApplication.shared
-private let host = Host()
-app.setActivationPolicy(.accessory)
-app.delegate = host
-app.run()
+@main
+private enum Main {
+    static func main() {
+        if plugin { connectWorker(args[2]) }
+        let app = NSApplication.shared
+        let host = Host()
+        app.setActivationPolicy(.accessory)
+        app.delegate = host
+        withExtendedLifetime(host) { app.run() }
+    }
+}

@@ -1,6 +1,6 @@
 {
   "name": "busy-codex",
-  "version": "2.0.1-desktop.1",
+  "version": "2.0.1-desktop.2",
   "description": "A pixel companion that acts out local Codex sessions on your desktop and in the terminal.",
   "license": "MIT",
   "type": "module",

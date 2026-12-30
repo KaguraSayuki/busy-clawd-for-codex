@@ -17,7 +17,7 @@ import { DAYS, clockOf, stepped, timetableFrom, wearsAt, whenText, MOST_ENTRIES 
 declare global {
   interface Window {
     webkit?: { messageHandlers:{busy:{postMessage:(o:object)=>void}} }
-    updateDoing:(d:Doing)=>void
+    updateDoing:(d:Doing,hidden?:boolean)=>void
     showSettings:(open:boolean)=>void
     busyPrefs?:string
   }
@@ -96,8 +96,15 @@ function render(){
     if(bounds!==String(hit)){bounds=String(hit);post({hit})}
   }
 }
-window.updateDoing=d=>{
+window.updateDoing=(d,hidden=false)=>{
   engine.update(d)
+  if(native && hidden) {
+    // WebKit can suspend timers in a hidden Space. Settle crew changes here
+    // so returning to Codex never replays an old group of departing helpers.
+    const expected=Math.min(engine.limit,d.helpers.length)
+    for(let i=0;i<150&&engine.room!==expected;i++)engine.advance()
+    render()
+  }
   get('status').textContent=localise(labels[d.act])
   canvas.setAttribute('aria-label',localise(labels[d.act])+(native?'，点按挥手。':'. Click to wave.'))
 }

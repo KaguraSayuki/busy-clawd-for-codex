@@ -36,7 +36,7 @@ try{
   const trigger=async event=>{
     const {command}=hooks[event][0].hooks[0]
     const result=promisify(execFile)('/bin/sh',['-c',command],{cwd:temp,timeout:4500,
-      env:{HOME:temp,PATH:'/usr/bin:/bin',PLUGIN_DATA:data,PLUGIN_ROOT:root,CODEX_HOME:temp}})
+      env:{HOME:temp,PATH:'/usr/bin:/bin',PLUGIN_DATA:data,PLUGIN_ROOT:root,CODEX_HOME:temp,BUSY_CODEX_TEST:'1'}})
     result.child.stdin.end(JSON.stringify({prompt:'PRIVATE TEST PROMPT'}))
     const {stdout,stderr}=await result
     assert.equal(stdout+stderr,'')
@@ -50,6 +50,7 @@ try{
   writeFileSync(lock,'2147483646') // abandoned owner
   await Promise.all(['SessionStart','SessionStart','UserPromptSubmit','UserPromptSubmit'].map(trigger))
   const {pid}=await until(s=>s?.display==='overlay'&&s.act==='ponder')
+  assert.equal(read().placement,'hidden','isolated test helper must not float on any desktop')
   for(let i=1;i<=3;i++)start('private-helper-'+i,'desk')
   start('other')
   await until(s=>s?.agents===3 && s.drawn===3)

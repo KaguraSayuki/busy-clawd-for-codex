@@ -33,6 +33,7 @@ export type Doing = {
   computer: number
   helpers: readonly number[]
   born: number
+  question?: boolean
   cut?: readonly { id: number; how: Cut }[]
   shell?: Shell
   isCompacted?: boolean

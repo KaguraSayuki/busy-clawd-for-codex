@@ -71,11 +71,11 @@ function main(){
   }
   if(cmd!=='desktop')throw Error(help)
   if(process.platform!=='darwin')throw Error('Desktop requires macOS. Try terminal or install-pet.')
-  const source=join(root,'native','BusyCodex.swift')
+  const sources=['BusyCodex.swift','Composer.swift'].map(name=>join(root,'native',name))
   const host=join(dist,'BusyCodex')
-  if(!existsSync(host)||statSync(host).mtimeMs<statSync(source).mtimeMs){
+  if(!existsSync(host)||sources.some(source=>statSync(host).mtimeMs<statSync(source).mtimeMs)){
     console.error('Building the macOS companion…')
-    const result=spawnSync('swiftc',['-O',source,'-o',host],{stdio:'inherit'})
+    const result=spawnSync('swiftc',['-O',...sources,'-o',host],{stdio:'inherit'})
     if(result.status!==0)throw Error('Swift build failed. Install Xcode Command Line Tools with xcode-select --install.')
   }
   const child=spawn(host,[html],{stdio:['pipe','inherit','inherit']})

@@ -34,6 +34,27 @@ function fixture(t: TestContext) {
   return { home, file, frames, line, append, start, run, tick, event }
 }
 
+test('inline question cards stay raised after async receipt and clear on reply, output or abort', t => {
+  const {line,append,start,run,tick,event}=fixture(t)
+  const put=(payload:object)=>append('root',line('response_item',payload))
+  start('root')
+  run()
+  put({type:'function_call',name:'request_user_input_async',arguments:'private question',call_id:'sensitive-id'})
+  put({type:'function_call_output',call_id:'sensitive-id',output:'accepted'})
+  assert.equal(tick().question,true)
+  assert.doesNotMatch(JSON.stringify(tick()),/sensitive-id|private question|accepted/)
+  put({type:'message',role:'user',content:[{type:'input_text',text:'<send_user_message_question_reply>\nREDACTED'}]})
+  assert.equal(tick().question,undefined)
+  put({type:'function_call',name:'request_user_input',call_id:'synchronous'})
+  assert.equal(tick().question,true)
+  put({type:'function_call_output',call_id:'synchronous'})
+  assert.equal(tick().question,undefined)
+  put({type:'function_call',name:'request_user_input_async',call_id:'cancelled'})
+  assert.equal(tick().question,true)
+  event('turn_aborted')
+  assert.equal(tick().question,undefined)
+})
+
 test('incremental tail only emits work categories, and handles incomplete or malformed records', t => {
   const { frames, line, append, start, run, tick, event } = fixture(t)
   start('root')

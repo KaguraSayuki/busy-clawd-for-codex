@@ -9,13 +9,16 @@ mkdir -p "$out"
 
 for arch in arm64 x86_64; do
     xcrun --sdk macosx swiftc -swift-version 5 -O -module-name BusyCodex \
-        -target "$arch-apple-macos12.0" native/BusyCodex.swift -o "$build/$arch"
+        -target "$arch-apple-macos12.0" native/*.swift -o "$build/$arch"
 done
 xcrun lipo -create "$build/arm64" "$build/x86_64" -output "$build/BusyCodex"
 case "$(xcrun lipo -archs "$build/BusyCodex")" in
     "arm64 x86_64"|"x86_64 arm64") ;;
     *) echo "Missing macOS architecture" >&2; exit 1 ;;
 esac
-codesign --force --sign - --timestamp=none --identifier io.github.busy-codex.desktop "$build/BusyCodex"
-codesign --verify --strict --all-architectures "$build/BusyCodex"
-mv "$build/BusyCodex" "$out/BusyCodex"
+app="$out/Busy Codex.app"
+mkdir -p "$app/Contents/MacOS"
+mv "$build/BusyCodex" "$app/Contents/MacOS/BusyCodex"
+cp native/Info.plist "$app/Contents/Info.plist"
+codesign --force --sign - --timestamp=none "$app"
+codesign --verify --strict --all-architectures "$app"

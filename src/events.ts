@@ -42,6 +42,7 @@ type Track = {
   active: boolean; act: Act; task: OwnWork | null; computer: number; until: number
   shell?: Shell; spent?: Spent; cut?: Cut; compacted?: boolean
   openCalls: Set<string>
+  question?: string
   agents: Map<string, Agent>
   mail: { id: number; way: Mail['way']; target?: string }[]
 }
@@ -62,7 +63,7 @@ function consume(t: Track, record: Fields, now: number, nextMail: () => number) 
     t.act = act
     t.until = duration ? time + duration : 0
     t.active = !['idle', 'pause', 'done', 'lost', 'spent'].includes(act)
-    if (!t.active) t.openCalls.clear()
+    if (!t.active) { t.openCalls.clear(); delete t.question }
     if (t.active) {
       delete t.cut
       delete t.spent
@@ -91,7 +92,11 @@ function consume(t: Track, record: Fields, now: number, nextMail: () => number) 
     switch (kind) {
       case 'message':
         if (p.role === 'assistant') work('reply')
-        else if (p.role === 'user' && !t.active) show('ponder')
+        else if (p.role === 'user') {
+          if (t.question && Array.isArray(p.content) && p.content.some(part =>
+            str(fields(part).text).startsWith('<send_user_message_question_reply>'))) delete t.question
+          if (!t.active) show('ponder')
+        }
         break
       case 'reasoning': show(t.task ? 'think' : 'ponder'); break
       case 'agent_message': send('in'); break
@@ -102,12 +107,15 @@ function consume(t: Track, record: Fields, now: number, nextMail: () => number) 
         const id = str(p.call_id)
         if (id && t.openCalls.size < 128) t.openCalls.add(id)
         const name = str(p.name)
+        if (name === 'request_user_input_async') t.question = 'async'
+        else if (name === 'request_user_input' && id) t.question = id
         const nested = name === 'exec' ? /\btools\.([\w]+)/.exec(str(p.input))?.[1] : undefined
         work(tool(nested ?? name))
         break
       }
       case 'function_call_output':
       case 'custom_tool_call_output':
+        if (t.question && t.question !== 'async' && t.question === str(p.call_id)) delete t.question
         if (t.openCalls.delete(str(p.call_id)) && t.active) t.activity = time
         if (t.active && t.act !== 'compact') t.until = time + 1800
         break
@@ -123,6 +131,7 @@ function consume(t: Track, record: Fields, now: number, nextMail: () => number) 
       t.computer = (t.computer + 1) % 5
       t.mail = []
       t.openCalls.clear()
+      delete t.question
       // A prompt supersedes provisional spawns, but an explicit close still
       // overrides an older, unfinished tool record in the child's file.
       for (const [id, agent] of t.agents) {
@@ -133,7 +142,7 @@ function consume(t: Track, record: Fields, now: number, nextMail: () => number) 
       delete t.shell
       show('ponder')
       break
-    case 'user_message': t.prompted = time; show('ponder'); break
+    case 'user_message': delete t.question; t.prompted = time; show('ponder'); break
     case 'agent_message': work('reply'); break
     case 'agent_reasoning': show(t.task ? 'think' : 'ponder'); break
     case 'task_complete':
@@ -185,6 +194,7 @@ function consume(t: Track, record: Fields, now: number, nextMail: () => number) 
       const done = kind === 'item_completed'
       switch (item.type) {
         case 'UserMessage':
+          delete t.question
           t.prompted = time
           show('ponder')
           break
@@ -320,7 +330,7 @@ function update(path: string, previous: Track | undefined, now: number, nextMail
 }
 
 type Root = Pick<Track, 'id' | 'cwd' | 'latest' | 'mtime' | 'turn' | 'prompted' | 'activity' | 'agents' | 'mail' | 'active' | 'act' |
-  'until' | 'task' | 'computer' | 'compacted' | 'shell' | 'spent'>
+  'until' | 'task' | 'question' | 'computer' | 'compacted' | 'shell' | 'spent'>
 
 // Resolve a close or failure before ranking sessions. Otherwise a finished agent
 // can keep its parent selected when another chat still has real work to show.
@@ -453,7 +463,8 @@ export function watch(options: WatchOptions, emit: (doing: Doing) => void): () =
       const notes = root.mail.map(({ id, way, target }) => ({ id, way, ...(target && { to: number(target) }) }))
       Object.assign(doing, { act, task: act === 'idle' ? null : root.task, computer: root.computer, born,
         helpers: helpers.sort((a, b) => a - b), cut, tiny, mail: notes, isCompacted: root.compacted,
-        shell: root.shell, spent: act === 'spent' ? root.spent : undefined })
+        shell: root.shell, spent: act === 'spent' ? root.spent : undefined,
+        ...(root.question && {question:true}) })
     }
     const key = JSON.stringify(doing)
     if (previous !== key) {

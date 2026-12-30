@@ -7493,8 +7493,13 @@
       }
     }
   }
-  window.updateDoing = (d) => {
+  window.updateDoing = (d, hidden2 = false) => {
     engine.update(d);
+    if (native && hidden2) {
+      const expected = Math.min(engine.limit, d.helpers.length);
+      for (let i = 0; i < 150 && engine.room !== expected; i++) engine.advance();
+      render();
+    }
     get("status").textContent = localise(labels[d.act]);
     canvas.setAttribute("aria-label", localise(labels[d.act]) + (native ? "\uFF0C\u70B9\u6309\u6325\u624B\u3002" : ". Click to wave."));
   };
