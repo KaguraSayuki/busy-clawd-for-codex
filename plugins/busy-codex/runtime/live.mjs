@@ -119,6 +119,7 @@ function consume(t, record, now, nextMail) {
       show("ponder");
       break;
     case "user_message":
+      t.prompted = time;
       show("ponder");
       break;
     case "agent_message":
@@ -195,6 +196,41 @@ function consume(t, record, now, nextMail) {
       const item = fields(p.item);
       const done = kind === "item_completed";
       switch (item.type) {
+        case "UserMessage":
+          t.prompted = time;
+          show("ponder");
+          break;
+        case "Reasoning":
+          if (t.active && t.act !== "compact") show(t.task ? "think" : "ponder");
+          break;
+        case "Extension":
+          if (str(item.kind).startsWith("web.")) work("web", done);
+          break;
+        case "CollabAgentToolCall": {
+          const tool2 = str(item.tool);
+          const states = fields(item.agents_states);
+          const receivers = new Set(Object.keys(states));
+          if (Array.isArray(item.receiver_thread_ids)) {
+            for (const value of item.receiver_thread_ids) if (str(value)) receivers.add(str(value));
+          }
+          if (Array.isArray(item.receiver_agents)) {
+            for (const entry of item.receiver_agents) {
+              const id = str(fields(entry).thread_id);
+              if (id) receivers.add(id);
+            }
+          }
+          const ok = done && !["failed", "cancelled", "aborted"].includes(str(item.status));
+          for (const id of receivers) {
+            const value = states[id];
+            const status2 = str(value) || str(fields(value).status) || Object.keys(fields(value))[0];
+            if (ok && tool2 === "close_agent") agent(id, "closed");
+            else if (status2) agent(id, status2);
+            else if (ok && (tool2 === "spawn_agent" || tool2 === "resume_agent")) agent(id, "started");
+            if (ok && (tool2 === "send_input" || tool2 === "send_message")) send("out", id);
+          }
+          if (t.active) work("team", done);
+          break;
+        }
         case "SubAgentActivity": {
           const id = str(item.agent_thread_id);
           const status2 = str(item.kind);
@@ -248,15 +284,22 @@ function discover(dir, since, depth = 0, out = []) {
   }
   return out;
 }
-function update(path, previous, now, nextMail) {
+function pending(t) {
+  return t.active && (t.openCalls.size > 0 || t.shell === "running");
+}
+function fresh(t, now, limit) {
+  return t.active && now - t.activity <= (pending(t) ? limit : HELPER_FRESH);
+}
+function update(path, previous, now, nextMail, limit) {
   const info = lstatSync(path, { throwIfNoEntry: false });
-  if (!info?.isFile() || now - info.mtimeMs > STALE) return;
+  if (!info?.isFile()) return;
+  if (now - info.mtimeMs > STALE && !(previous && previous.inode === info.ino && pending(previous) && fresh(previous, now, limit))) return;
   if (previous && previous.size === info.size && previous.inode === info.ino && previous.mtime === info.mtimeMs) return previous;
   const fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | constants.O_NONBLOCK);
   try {
     const { size, mtimeMs: mtime, ino: inode } = fstatSync(fd);
-    const chunk = (offset2, limit = TAIL) => {
-      const buf2 = Buffer.allocUnsafe(Math.min(limit, size - offset2));
+    const chunk = (offset2, limit2 = TAIL) => {
+      const buf2 = Buffer.allocUnsafe(Math.min(limit2, size - offset2));
       return buf2.subarray(0, readSync(fd, buf2, 0, buf2.length, offset2));
     };
     let t = previous;
@@ -310,19 +353,18 @@ function update(path, previous, now, nextMail) {
     closeSync(fd);
   }
 }
-function crew(root, children, now) {
+function crew(root, children, now, limit) {
   const agents = new Map(root.agents);
   for (const [id, agent] of agents) {
     if (agent.active && now - agent.at > SPAWN_GRACE) agents.delete(id);
   }
   let lastWork = 0;
   for (const child of children) {
-    const pending = child.openCalls.size > 0 || child.shell === "running";
     const priorTurn = root.act === "done" ? child.activity <= root.activity : child.activity < root.turn;
-    if (!child.activity || priorTurn && !pending) continue;
+    if (!child.activity || priorTurn && !pending(child)) continue;
     const event = agents.get(child.id);
     if (event && !event.active && event.at >= child.activity) continue;
-    const active = child.active && now - child.activity <= HELPER_FRESH;
+    const active = fresh(child, now, limit);
     agents.set(child.id, { active, at: child.activity, ...child.cut && { cut: child.cut } });
     if (active) lastWork = Math.max(lastWork, child.activity);
   }
@@ -330,7 +372,7 @@ function crew(root, children, now) {
   const rank = !live ? 0 : lastWork ? 3 : [...agents.values()].some((agent) => agent.active) ? 2 : 1;
   return { root, agents, rank, latest: Math.max(root.latest, lastWork) };
 }
-function select(all, options, now, current) {
+function select(all, options, now, current, limit) {
   const children = /* @__PURE__ */ new Map();
   const roots = [];
   const known = new Set(all.map((t) => t.id));
@@ -343,7 +385,7 @@ function select(all, options, now, current) {
   }
   for (const [id, group] of children) {
     if (known.has(id) || options.session && options.session !== id) continue;
-    const child = group.find((c) => !c.nested && c.active && now - c.activity <= HELPER_FRESH);
+    const child = group.find((c) => !c.nested && fresh(c, now, limit));
     if (!child) continue;
     roots.push({
       id,
@@ -361,13 +403,16 @@ function select(all, options, now, current) {
       computer: 0
     });
   }
-  const selected = roots.filter((t) => !options.cwd || t.cwd && resolve(t.cwd) === resolve(options.cwd)).map((t) => crew(t, children.get(t.id) ?? [], now)).sort((a, b) => b.rank - a.rank || // Keep a live crew together while two parents and their helpers alternate writes.
+  const selected = roots.filter((t) => !options.cwd || t.cwd && resolve(t.cwd) === resolve(options.cwd)).map((t) => crew(t, children.get(t.id) ?? [], now, limit)).sort((a, b) => Number(b.rank > 0) - Number(a.rank > 0) || // A new user request should outrank background updates from another crew.
+  (a.rank > 0 ? (b.root.prompted ?? 0) - (a.root.prompted ?? 0) : 0) || b.rank - a.rank || // Keep a live crew together while two parents and their helpers alternate writes.
   (a.rank === 3 ? Number(b.root.id === current) - Number(a.root.id === current) : 0) || b.latest - a.latest || b.root.mtime - a.root.mtime)[0];
   return { selected, children };
 }
 var idle = () => ({ act: "idle", task: null, computer: 0, helpers: [], born: 0 });
 function watch(options, emit) {
   const dir = join(options.home || process.env.CODEX_HOME || join(homedir(), ".codex"), "sessions");
+  const limit = Math.max(HELPER_FRESH, Math.min(60 * 6e4, options.pendingMs ?? HELPER_FRESH));
+  let pinned = "";
   const tracks = /* @__PURE__ */ new Map();
   const ids = /* @__PURE__ */ new Map();
   let born = 0, mail = 0, lastScan = 0, previous = "", current = "";
@@ -385,19 +430,24 @@ function watch(options, emit) {
     const paths = scan ? discover(dir, now - STALE).sort((a, b) => b[1] - a[1]).slice(0, MAX_ACTIVE).map(([path]) => path) : [...tracks.keys()];
     if (scan) {
       lastScan = now;
-      for (const path of tracks.keys()) if (!paths.includes(path)) tracks.delete(path);
+      for (const [path, track] of tracks) {
+        if (paths.includes(path)) continue;
+        if (paths.length < MAX_ACTIVE && pending(track) && fresh(track, now, limit)) paths.push(path);
+        else tracks.delete(path);
+      }
     }
     for (const path of paths) {
       try {
-        const t = update(path, tracks.get(path), now, nextMail);
+        const t = update(path, tracks.get(path), now, nextMail, limit);
         if (t) tracks.set(path, t);
         else tracks.delete(path);
       } catch {
         tracks.delete(path);
       }
     }
-    const all = [...tracks.values()].filter((t) => now - t.latest <= STALE);
-    const { selected, children } = select(all, options, now, current);
+    const all = [...tracks.values()].filter((t) => now - t.latest <= STALE || pending(t) && fresh(t, now, limit));
+    pinned = options.pinCurrent?.() ? pinned || current : "";
+    const { selected, children } = select(all, pinned ? { ...options, session: pinned } : options, now, current, limit);
     current = selected?.root.id ?? "";
     const doing = idle();
     if (selected) {
@@ -419,7 +469,7 @@ function watch(options, emit) {
         if (!agent.active || rank < 2) continue;
         helpers.push(id);
         for (const child of children.get(key2) ?? []) {
-          if (child.active && child.activity >= root.turn && now - child.activity <= HELPER_FRESH) tiny.push({ id: number(child.id), of: id });
+          if (fresh(child, now, limit) && child.activity >= root.turn) tiny.push({ id: number(child.id), of: id });
         }
       }
       if (helpers.length && (act === "think" || act === "ponder" || act === "idle" || act === "done")) act = "team";
@@ -591,7 +641,8 @@ function worker() {
   setInterval(() => {
     if (!existsSync(file) || owner() !== process.pid || Date.now() - latest > 30 * 6e4) exit();
   }, 5e3);
-  watch({ home }, (d) => {
+  let pinned = false;
+  watch({ home, pinCurrent: () => pinned, pendingMs: 30 * 6e4 }, (d) => {
     state = d;
     latest = Date.now();
     report();
@@ -626,6 +677,7 @@ function worker() {
   });
   createInterface({ input: host.stdout }).on("line", (line) => {
     const ack = JSON.parse(line);
+    if (typeof ack.pin === "boolean") pinned = ack.pin;
     if (ack.ready) {
       clearTimeout(timeout);
       display = "overlay";

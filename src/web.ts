@@ -1,5 +1,6 @@
 import type { Doing, Everyone, Look, Step } from './types'
 import { Engine, demoAt, labels } from './engine'
+import { chinese } from './zh'
 import { frame, COMPUTER, CHEER } from './art/scenes'
 import { type Part, HEIGHT } from './art/pixels'
 import { FRAME_MS } from './art/motion'
@@ -24,6 +25,14 @@ declare global {
 const get=(id:string)=>document.getElementById(id)!
 const canvas=get('actor') as HTMLCanvasElement
 const native=!!window.webkit?.messageHandlers?.busy
+const localise=(value:string)=>native ? chinese(value) : value
+if(native){
+  document.documentElement.lang='zh-CN'
+  get('close').textContent='完成'
+  get('status').textContent=chinese(labels.idle)
+  get('actor').setAttribute('aria-label','Codex 动画伙伴')
+  document.querySelector('nav')!.setAttribute('aria-label','设置')
+}
 const live=document.body.hasAttribute('data-live') && location.hostname==='127.0.0.1'
 const post=(value:object)=>window.webkit?.messageHandlers.busy.postMessage(value)
 const key='busy-codex'
@@ -36,6 +45,7 @@ const prefs={
   everyone:everyoneFrom(raw.everyone??CREWS.classic), stars:favouritesFrom(raw.stars),
   limit:Number.isInteger(raw.limit)&&raw.limit>=0&&raw.limit<=5?raw.limit:5,
   choices:chosenFrom(raw.choices), table:timetableFrom(raw.table),
+  peach:raw.peach===true,
   motion:['always','still'].includes(raw.motion)?raw.motion:'system'
 }
 const current=()=>wearsAt(prefs.table,Date.now()).everyone??prefs.everyone
@@ -56,13 +66,18 @@ function save(){
   try {localStorage.setItem(key,json)} catch { /* Native host retains a copy. */ }
   post({prefs:json})
 }
+// Map only the cloud inks. Screens, activity colours and clothing keep their contrast.
+const sunset: Record<string,string> = {
+  '#d4d8ff':'#ffe0ba','#acaeff':'#ffbb8c','#819fff':'#fa9867','#607ff9':'#ef764b',
+  '#4964f5':'#d65940','#343fca':'#932d32','#3d52df':'#a3372e','#4155ff':'#a83a35'
+}
 function draw(c:HTMLCanvasElement, parts:readonly Part[],width:number,height:number,dx=0,dy=0){
   const scale=4
   if(c.width!==width*scale||c.height!==height*scale){c.width=width*scale;c.height=height*scale}
   const ctx=c.getContext('2d')!
   ctx.clearRect(0,0,c.width,c.height)
   for(const [x,y,w,h,color] of parts){
-    ctx.fillStyle=color
+    ctx.fillStyle=prefs.peach ? (sunset[color] ?? color) : color
     ctx.fillRect(Math.round((x+dx)*scale),Math.round((y+dy)*scale),Math.round(w*scale),Math.round(h*scale))
   }
 }
@@ -83,8 +98,8 @@ function render(){
 }
 window.updateDoing=d=>{
   engine.update(d)
-  get('status').textContent=labels[d.act]
-  canvas.setAttribute('aria-label',labels[d.act]+'. Click to wave.')
+  get('status').textContent=localise(labels[d.act])
+  canvas.setAttribute('aria-label',localise(labels[d.act])+(native?'，点按挥手。':'. Click to wave.'))
 }
 window.showSettings=open=>{
   document.body.classList.toggle('floating',!open&&native)
@@ -95,7 +110,7 @@ document.body.classList.toggle('native',native)
 document.body.classList.toggle('floating',native)
 get('close').hidden=!native
 get('close').onclick=()=>window.showSettings(false)
-get('mode').textContent=native?'Preferences':live?'Live':'Preview'
+get('mode').textContent=native?'设置':live?'Live':'Preview'
 get('next').hidden=native||live
 canvas.onclick=e=>{
   const r=canvas.getBoundingClientRect()
@@ -141,7 +156,7 @@ const tabs=['Wardrobe','Crews','Favorites','Schedule','Motion']
 let tab=tabs[0], who=0, slot:keyof Look='hat'
 const parent=get('panel')
 function add<T extends keyof HTMLElementTagNameMap>(to:HTMLElement,tag:T,text='',cls=''){
-  const el=document.createElement(tag);el.textContent=text;el.className=cls;to.append(el);return el
+  const el=document.createElement(tag);el.textContent=localise(text);el.className=cls;to.append(el);return el
 }
 const row=()=>add(parent,'div','','row')
 function button(to:HTMLElement,text:string,click:()=>void,active?:boolean){
@@ -152,7 +167,7 @@ function button(to:HTMLElement,text:string,click:()=>void,active?:boolean){
 }
 function select(to:HTMLElement,name:string,options:string[],value:number,change?:(i:number)=>void){
   const s=add(to,'select')
-  s.setAttribute('aria-label',name)
+  s.setAttribute('aria-label',localise(name))
   options.forEach(label=>add(s,'option',label))
   s.selectedIndex=value
   s.onchange=()=>change?.(s.selectedIndex)
@@ -182,6 +197,12 @@ function panel(keep=false){
   if(tab==='Wardrobe'){
     const top=row()
     select(top,'Dress',['Codex',...Array.from({length:5},(_,i)=>'Agent '+(i+1))],who,i=>{who=i;panel()})
+    if(native) select(top,'Color',['Blue cloud','Peach cloud'],Number(prefs.peach),i=>{
+      prefs.peach=!!i
+      last=''
+      save()
+      panel(true)
+    })
     const look=who===0?all.him:all.minis[who-1]
     for(const s of ['hat','clothes','accessory'] as const)button(top,{hat:'Hats',clothes:'Clothes',accessory:'Extras'}[s],()=>{slot=s;panel()},s===slot)
     const saved=prefs.stars.some(star=>isSameEveryone(star,all))
@@ -221,7 +242,7 @@ function panel(keep=false){
       c.className="thumb"
       add(line,'span',whenText(entry))
       button(line,entry.isOn?'On':'Off',()=>plan({is:'switched',id:entry.id,isOn:!entry.isOn}),entry.isOn)
-      button(line,'↑',()=>plan({is:'first',id:entry.id})).title='Move to top'
+      button(line,'↑',()=>plan({is:'first',id:entry.id})).title=localise('Move to top')
       button(line,'Remove',()=>plan({is:'gone',id:entry.id}))
     }
   } else {

@@ -3,7 +3,12 @@ import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import type { Act, Cut, Doing, Mail, OwnWork, Shell, Spent } from './types'
 
-export type WatchOptions = { home?: string; cwd?: string; session?: string }
+export type WatchOptions = {
+  home?: string; cwd?: string; session?: string
+  // Desktop controls stay in memory. Thread IDs never cross the WebKit bridge.
+  pinCurrent?: () => boolean
+  pendingMs?: number
+}
 const POLL = 350
 const STALE = 10 * 60_000
 const TAIL = 512 * 1024
@@ -33,7 +38,7 @@ function tool(name: string): OwnWork | 'team' {
 type Agent = { active: boolean; at: number; cut?: Cut }
 type Track = {
   id: string; parent: string; cwd: string; offset: number; size: number; inode: number; mtime: number; latest: number
-  activity: number; turn: number; nested: boolean
+  activity: number; turn: number; prompted?: number; nested: boolean
   active: boolean; act: Act; task: OwnWork | null; computer: number; until: number
   shell?: Shell; spent?: Spent; cut?: Cut; compacted?: boolean
   openCalls: Set<string>
@@ -128,7 +133,7 @@ function consume(t: Track, record: Fields, now: number, nextMail: () => number) 
       delete t.shell
       show('ponder')
       break
-    case 'user_message': show('ponder'); break
+    case 'user_message': t.prompted = time; show('ponder'); break
     case 'agent_message': work('reply'); break
     case 'agent_reasoning': show(t.task ? 'think' : 'ponder'); break
     case 'task_complete':
@@ -179,6 +184,44 @@ function consume(t: Track, record: Fields, now: number, nextMail: () => number) 
       const item = fields(p.item)
       const done = kind === 'item_completed'
       switch (item.type) {
+        case 'UserMessage':
+          t.prompted = time
+          show('ponder')
+          break
+        case 'Reasoning':
+          if (t.active && t.act !== 'compact') show(t.task ? 'think' : 'ponder')
+          break
+        case 'Extension':
+          if (str(item.kind).startsWith('web.')) work('web', done)
+          break
+        case 'CollabAgentToolCall': {
+          // Desktop emits the status of the call separately from the receivers.
+          // A completed spawn may still have a pending_init child. A completed
+          // receiver can include its whole reply, so consume only the state key.
+          const tool = str(item.tool)
+          const states = fields(item.agents_states)
+          const receivers = new Set(Object.keys(states))
+          if (Array.isArray(item.receiver_thread_ids)) {
+            for (const value of item.receiver_thread_ids) if (str(value)) receivers.add(str(value))
+          }
+          if (Array.isArray(item.receiver_agents)) {
+            for (const entry of item.receiver_agents) {
+              const id = str(fields(entry).thread_id)
+              if (id) receivers.add(id)
+            }
+          }
+          const ok = done && !['failed', 'cancelled', 'aborted'].includes(str(item.status))
+          for (const id of receivers) {
+            const value = states[id]
+            const status = str(value) || str(fields(value).status) || Object.keys(fields(value))[0]
+            if (ok && tool === 'close_agent') agent(id, 'closed')
+            else if (status) agent(id, status)
+            else if (ok && (tool === 'spawn_agent' || tool === 'resume_agent')) agent(id, 'started')
+            if (ok && (tool === 'send_input' || tool === 'send_message')) send('out', id)
+          }
+          if (t.active) work('team', done)
+          break
+        }
         case 'SubAgentActivity': {
           const id = str(item.agent_thread_id)
           const status = str(item.kind)
@@ -222,9 +265,18 @@ function discover(dir: string, since: number, depth = 0, out: [string, number][]
   return out
 }
 
-function update(path: string, previous: Track | undefined, now: number, nextMail: () => number) {
+function pending(t: Track) {
+  return t.active && (t.openCalls.size > 0 || t.shell === 'running')
+}
+function fresh(t: Track, now: number, limit: number) {
+  return t.active && now - t.activity <= (pending(t) ? limit : HELPER_FRESH)
+}
+
+function update(path: string, previous: Track | undefined, now: number, nextMail: () => number, limit: number) {
   const info = lstatSync(path, { throwIfNoEntry: false })
-  if (!info?.isFile() || now - info.mtimeMs > STALE) return
+  if (!info?.isFile()) return
+  if (now - info.mtimeMs > STALE &&
+      !(previous && previous.inode === info.ino && pending(previous) && fresh(previous, now, limit))) return
   if (previous && previous.size === info.size && previous.inode === info.ino && previous.mtime === info.mtimeMs) return previous
   const fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | constants.O_NONBLOCK)
   try {
@@ -267,12 +319,12 @@ function update(path: string, previous: Track | undefined, now: number, nextMail
   } finally { closeSync(fd) }
 }
 
-type Root = Pick<Track, 'id' | 'cwd' | 'latest' | 'mtime' | 'turn' | 'activity' | 'agents' | 'mail' | 'active' | 'act' |
+type Root = Pick<Track, 'id' | 'cwd' | 'latest' | 'mtime' | 'turn' | 'prompted' | 'activity' | 'agents' | 'mail' | 'active' | 'act' |
   'until' | 'task' | 'computer' | 'compacted' | 'shell' | 'spent'>
 
 // Resolve a close or failure before ranking sessions. Otherwise a finished agent
 // can keep its parent selected when another chat still has real work to show.
-function crew(root: Root, children: Track[], now: number) {
+function crew(root: Root, children: Track[], now: number, limit: number) {
   const agents = new Map(root.agents)
   for (const [id, agent] of agents) {
     if (agent.active && now - agent.at > SPAWN_GRACE) agents.delete(id)
@@ -282,12 +334,11 @@ function crew(root: Root, children: Track[], now: number) {
     // Persistent chats can finish a turn and start another while a child is
     // still inside a tool. A task start, token update or old spawn is weaker
     // evidence and must not keep an abandoned helper alive across that boundary.
-    const pending = child.openCalls.size > 0 || child.shell === 'running'
     const priorTurn = root.act === 'done' ? child.activity <= root.activity : child.activity < root.turn
-    if (!child.activity || (priorTurn && !pending)) continue
+    if (!child.activity || (priorTurn && !pending(child))) continue
     const event = agents.get(child.id)
     if (event && !event.active && event.at >= child.activity) continue
-    const active = child.active && now - child.activity <= HELPER_FRESH
+    const active = fresh(child, now, limit)
     agents.set(child.id, { active, at: child.activity, ...(child.cut && { cut: child.cut }) })
     if (active) lastWork = Math.max(lastWork, child.activity)
   }
@@ -296,7 +347,7 @@ function crew(root: Root, children: Track[], now: number) {
   return { root, agents, rank, latest: Math.max(root.latest, lastWork) }
 }
 
-function select(all: Track[], options: WatchOptions, now: number, current: string) {
+function select(all: Track[], options: WatchOptions, now: number, current: string, limit: number) {
   const children = new Map<string, Track[]>()
   const roots: Root[] = []
   const known = new Set(all.map(t => t.id))
@@ -311,15 +362,18 @@ function select(all: Track[], options: WatchOptions, now: number, current: strin
   // Reconstruct only its desk from a fresh direct child, never its transcript.
   for (const [id, group] of children) {
     if (known.has(id) || (options.session && options.session !== id)) continue
-    const child = group.find(c => !c.nested && c.active && now - c.activity <= HELPER_FRESH)
+    const child = group.find(c => !c.nested && fresh(c, now, limit))
     if (!child) continue
     roots.push({ id, cwd: child.cwd, latest: 0, mtime: 0, turn: 0, activity: 0, agents: new Map(), mail: [],
       active: true, act: 'team', until: 0, task: null, computer: 0 })
   }
   const selected = roots
     .filter(t => !options.cwd || (t.cwd && resolve(t.cwd) === resolve(options.cwd)))
-    .map(t => crew(t, children.get(t.id) ?? [], now))
-    .sort((a, b) => b.rank - a.rank ||
+    .map(t => crew(t, children.get(t.id) ?? [], now, limit))
+    .sort((a, b) => Number(b.rank > 0) - Number(a.rank > 0) ||
+      // A new user request should outrank background updates from another crew.
+      (a.rank > 0 ? (b.root.prompted ?? 0) - (a.root.prompted ?? 0) : 0) ||
+      b.rank - a.rank ||
       // Keep a live crew together while two parents and their helpers alternate writes.
       (a.rank === 3 ? Number(b.root.id === current) - Number(a.root.id === current) : 0) ||
       b.latest - a.latest || b.root.mtime - a.root.mtime)[0]
@@ -331,6 +385,8 @@ const idle = (): Doing => ({ act: 'idle', task: null, computer: 0, helpers: [], 
 /** Read recent session tails and return a function to stop polling. */
 export function watch(options: WatchOptions, emit: (doing: Doing) => void): () => void {
   const dir = join(options.home || process.env.CODEX_HOME || join(homedir(), '.codex'), 'sessions')
+  const limit = Math.max(HELPER_FRESH, Math.min(60 * 60_000, options.pendingMs ?? HELPER_FRESH))
+  let pinned = ''
   const tracks = new Map<string, Track>()
   const ids = new Map<string, number>()
   let born = 0, mail = 0, lastScan = 0, previous = '', current = ''
@@ -350,17 +406,24 @@ export function watch(options: WatchOptions, emit: (doing: Doing) => void): () =
       : [...tracks.keys()]
     if (scan) {
       lastScan = now
-      for (const path of tracks.keys()) if (!paths.includes(path)) tracks.delete(path)
+      // Keep already observed outstanding calls through quiet periods. Do not
+      // extend initial discovery to old logs or keep growing the tracked set.
+      for (const [path, track] of tracks) {
+        if (paths.includes(path)) continue
+        if (paths.length < MAX_ACTIVE && pending(track) && fresh(track, now, limit)) paths.push(path)
+        else tracks.delete(path)
+      }
     }
     for (const path of paths) {
       try {
-        const t = update(path, tracks.get(path), now, nextMail)
+        const t = update(path, tracks.get(path), now, nextMail, limit)
         if (t) tracks.set(path, t)
         else tracks.delete(path)
       } catch { tracks.delete(path) }
     }
-    const all = [...tracks.values()].filter(t => now - t.latest <= STALE)
-    const { selected, children } = select(all, options, now, current)
+    const all = [...tracks.values()].filter(t => now - t.latest <= STALE || (pending(t) && fresh(t, now, limit)))
+    pinned = options.pinCurrent?.() ? (pinned || current) : ''
+    const { selected, children } = select(all, pinned ? {...options, session:pinned} : options, now, current, limit)
     current = selected?.root.id ?? ''
     const doing = idle()
     if (selected) {
@@ -383,7 +446,7 @@ export function watch(options: WatchOptions, emit: (doing: Doing) => void): () =
         if (!agent.active || rank < 2) continue
         helpers.push(id)
         for (const child of children.get(key) ?? []) {
-          if (child.active && child.activity >= root.turn && now - child.activity <= HELPER_FRESH) tiny.push({ id: number(child.id), of: id })
+          if (fresh(child, now, limit) && child.activity >= root.turn) tiny.push({ id: number(child.id), of: id })
         }
       }
       if (helpers.length && (act === 'think' || act === 'ponder' || act === 'idle' || act === 'done')) act = 'team'

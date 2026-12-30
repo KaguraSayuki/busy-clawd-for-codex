@@ -86,7 +86,8 @@ function worker() {
   setInterval(() => {
     if (!existsSync(file) || owner() !== process.pid || Date.now()-latest > 30*60_000) exit()
   },5_000)
-  watch({home}, d => {
+  let pinned = false
+  watch({home, pinCurrent:() => pinned, pendingMs:30 * 60_000}, d => {
     state = d
     latest = Date.now()
     report()
@@ -118,6 +119,7 @@ function worker() {
   })
   createInterface({input:host.stdout}).on('line', line => {
     const ack = JSON.parse(line)
+    if (typeof ack.pin === 'boolean') pinned = ack.pin
     if (ack.ready) { clearTimeout(timeout); display = 'overlay' }
     if (Number.isInteger(ack.helpers)) drawn = ack.helpers
     report()

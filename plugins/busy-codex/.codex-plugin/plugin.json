@@ -1,6 +1,6 @@
 {
   "name": "busy-codex",
-  "version": "2.0.1",
+  "version": "2.0.1-desktop.1",
   "description": "A live pixel crew that follows local Codex activity, plus seven optional pets.",
   "author": {
     "name": "RishiGitH"
@@ -17,8 +17,8 @@
   "onboardingSkill": "./skills/busy-codex/SKILL.md",
   "interface": {
     "displayName": "Busy Codex",
-    "shortDescription": "Watch a pixel crew act out local Codex work",
-    "longDescription": "Review the two hooks to start the live crew automatically in local chats. Busy Codex reads recent local session logs to animate tasks and up to five helpers. Includes a floating Mac overlay, a browser view and seven optional native pets.",
+    "shortDescription": "跟随本地 Codex 工作的像素小队",
+    "longDescription": "本地桌面版会读取近期 Codex 会话记录，在悬浮窗里展示命令、编辑、检索和最多五位助手的工作状态。在设置中审核两条启动钩子后即可自动运行。右键可锁定当前会话、调整窗口位置和打开衣柜。",
     "developerName": "RishiGitH",
     "category": "Productivity",
     "brandColor": "#4564F5",

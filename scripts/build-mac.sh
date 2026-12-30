@@ -12,7 +12,10 @@ for arch in arm64 x86_64; do
         -target "$arch-apple-macos12.0" native/BusyCodex.swift -o "$build/$arch"
 done
 xcrun lipo -create "$build/arm64" "$build/x86_64" -output "$build/BusyCodex"
-xcrun lipo "$build/BusyCodex" -verify_arch arm64 x86_64
+case "$(xcrun lipo -archs "$build/BusyCodex")" in
+    "arm64 x86_64"|"x86_64 arm64") ;;
+    *) echo "Missing macOS architecture" >&2; exit 1 ;;
+esac
 codesign --force --sign - --timestamp=none --identifier io.github.busy-codex.desktop "$build/BusyCodex"
 codesign --verify --strict --all-architectures "$build/BusyCodex"
 mv "$build/BusyCodex" "$out/BusyCodex"

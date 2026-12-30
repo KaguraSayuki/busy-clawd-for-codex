@@ -6,6 +6,17 @@ private let html = URL(fileURLWithPath: CommandLine.arguments.dropFirst().first 
 private let smoke = CommandLine.arguments.dropFirst(2).contains("--smoke-test")
 private let plugin = CommandLine.arguments.dropFirst(2).contains("--plugin")
 
+// Calculate in display points. A drag is an adjustment relative to this anchor.
+// Compact windows can lose a sidebar without changing their screen coordinates.
+private func composerAnchor(_ frame: CGRect, top: CGFloat, scale: CGFloat, sidePanel: Bool) -> NSPoint {
+    let left: CGFloat = frame.width > 920 ? 260 : 0
+    let right: CGFloat = sidePanel && frame.width > 1080 ? min(420, frame.width * 0.28) : 0
+    let column = max(0, frame.width - left - right)
+    let trailing = frame.maxX - right - max(18, (column - 760) / 2)
+    return NSPoint(x: max(frame.minX + 4, trailing - 96 * scale),
+                   y: top - frame.maxY + min(142, max(68, frame.height - 48 * scale - 16)))
+}
+
 private func fail(_ message: String) -> Never {
     FileHandle.standardError.write(Data("Busy Codex: \(message)\n".utf8))
     exit(1)
@@ -67,6 +78,9 @@ private final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandle
     private var width: CGFloat = 96
     private var hit: CGRect?
     private var follow = true
+    private var pinnedThread = false
+    private var sidePanel = false
+    private var foregroundOnly = false
     private var anchor: NSPoint?
     // Helpers appear to the left of the lead. Store the solo origin so it stays
     // stationary as the scene grows or shrinks, unless a screen edge gets in the way.
@@ -111,6 +125,8 @@ private final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandle
         if let saved = prefs.string(forKey: "position") { position = NSPointFromString(saved) }
         if let saved = prefs.string(forKey: "offset") { offset = NSPointFromString(saved) }
         follow = !prefs.bool(forKey: "pinned")
+        sidePanel = prefs.bool(forKey: "sidePanel")
+        foregroundOnly = prefs.bool(forKey: "foregroundOnly")
         if [1, 2, 3, 4].contains(prefs.integer(forKey: "scale")) {
             scale = CGFloat(prefs.integer(forKey: "scale"))
         }
@@ -127,8 +143,8 @@ private final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandle
         item.button?.toolTip = "Busy Codex"
         item.menu = makeMenu()
         status = item
-        updateAnchor()
         panel.orderFrontRegardless()
+        updateAnchor()
         let timer = Timer(timeInterval: 0.05, target: self, selector: #selector(refresh), userInfo: nil, repeats: true)
         timer.tolerance = 0.01
         RunLoop.main.add(timer, forMode: .common)
@@ -174,12 +190,18 @@ private final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandle
             }
     }
     private func smokeTest() {
+        let frame = CGRect(x: 50, y: 40, width: 1500, height: 900)
+        let solo = composerAnchor(frame, top: 1200, scale: 2, sidePanel: false)
+        let split = composerAnchor(frame, top: 1200, scale: 2, sidePanel: true)
+        let moved = composerAnchor(frame.offsetBy(dx: -100, dy: 24), top: 1200, scale: 2, sidePanel: false)
+        guard split.x < solo.x, split.y == solo.y,
+              moved.x == solo.x - 100, moved.y == solo.y - 24 else { fail("window following geometry") }
         // Exercise the bridge without opening a window or changing the user's choices.
         receive(["act": "command", "task": "command", "computer": 0, "helpers": [], "born": 0])
         view.evaluateJavaScript("""
             (() => {
                 if (location.search !== '?native=1' || !document.body.classList.contains('floating')) return false;
-                if (document.getElementById('status').textContent !== 'Running a command') return false;
+                if (document.getElementById('status').textContent !== '正在运行命令') return false;
                 window.showSettings(true);
                 const ok = !document.body.classList.contains('floating') &&
                     document.querySelectorAll('#panel canvas').length > 1;
@@ -228,8 +250,14 @@ private final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandle
     // Work in AppKit points. Quartz measures y down from the primary screen's top edge.
     private func updateAnchor() {
         var next: NSPoint?
-        if follow, let app = NSWorkspace.shared.frontmostApplication,
-           app.bundleIdentifier == "com.openai.codex" || app.localizedName == "Codex",
+        let front = NSWorkspace.shared.frontmostApplication
+        let isCodex = front?.bundleIdentifier == "com.openai.codex" || front?.localizedName == "Codex"
+        if !settings && foregroundOnly && !isCodex {
+            if panel.isVisible { panel.orderOut(nil) }
+            return
+        }
+        if !panel.isVisible { panel.orderFrontRegardless() }
+        if follow, isCodex, let app = front,
            let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
                                                    kCGNullWindowID) as? [[String: Any]] {
             for window in windows {
@@ -239,9 +267,8 @@ private final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandle
                       let frame = CGRect(dictionaryRepresentation: raw),
                       frame.width > 380, frame.height > 240 else { continue }
                 // The composer is not exposed as a public anchor. Drag to fine-tune its offset.
-                let rail = frame.width > 920 ? CGFloat(260) : 0
-                let right = frame.maxX - max(18, (frame.width - rail - 760) / 2)
-                next = NSPoint(x: right - 96 * scale, y: NSScreen.screens[0].frame.maxY - frame.maxY + 142)
+                next = composerAnchor(frame, top: NSScreen.screens[0].frame.maxY,
+                                      scale: scale, sidePanel: sidePanel)
                 break
             }
         }
@@ -295,18 +322,41 @@ private final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandle
             item.tag = tag
             item.state = checked ? .on : .off
         }
-        add(settings ? "Close Settings" : "Settings…", #selector(toggleSettings))
-        add("Follow Codex Window", #selector(toggleFollow), checked: follow)
-        add("Reset Position", #selector(resetPosition))
+        add(settings ? "关闭设置" : "设置…", #selector(toggleSettings))
+        if plugin { add("锁定当前会话", #selector(toggleThread), checked: pinnedThread) }
+        menu.addItem(.separator())
+        add("跟随 Codex 窗口", #selector(toggleFollow), checked: follow)
+        add("为右侧栏留出空间", #selector(toggleSidePanel), checked: sidePanel)
+        add("仅在 Codex 位于前台时显示", #selector(toggleForeground), checked: foregroundOnly)
+        add("重置位置", #selector(resetPosition))
         menu.addItem(.separator())
         for factor in 1...4 {
-            add("Size \(factor)×", #selector(resize(_:)), checked: scale == CGFloat(factor), tag: factor)
+            add("大小 \(factor)×", #selector(resize(_:)), checked: scale == CGFloat(factor), tag: factor)
         }
         menu.addItem(.separator())
-        add("Quit Busy Codex", #selector(quit))
+        add("退出 Busy Codex", #selector(quit))
         return menu
     }
     @objc private func quit() { NSApp.terminate(nil) }
+    @objc private func toggleThread() {
+        pinnedThread.toggle()
+        let message = pinnedThread ? "{\"pin\":true}" : "{\"pin\":false}"
+        FileHandle.standardOutput.write(Data((message + "\n").utf8))
+        status?.menu = makeMenu()
+    }
+    @objc private func toggleSidePanel() {
+        sidePanel.toggle()
+        prefs.set(sidePanel, forKey: "sidePanel")
+        if !follow { follow = true; prefs.set(false, forKey: "pinned") }
+        updateAnchor()
+        status?.menu = makeMenu()
+    }
+    @objc private func toggleForeground() {
+        foregroundOnly.toggle()
+        prefs.set(foregroundOnly, forKey: "foregroundOnly")
+        updateAnchor()
+        status?.menu = makeMenu()
+    }
     @objc private func resize(_ item: NSMenuItem) {
         scale = CGFloat(item.tag)
         prefs.set(item.tag, forKey: "scale")

@@ -6685,6 +6685,296 @@
     }
   };
 
+  // src/zh.ts
+  var zh = {
+    "Wardrobe": "\u8863\u67DC",
+    "Crews": "\u56E2\u961F",
+    "Favorites": "\u6536\u85CF",
+    "Schedule": "\u5B9A\u65F6\u6362\u88C5",
+    "Motion": "\u52A8\u4F5C",
+    "Preferences": "\u8BBE\u7F6E",
+    "Done": "\u5B8C\u6210",
+    "Animated Codex companion": "Codex \u52A8\u753B\u4F19\u4F34",
+    "Standing by": "\u7B49\u4F60\u56DE\u6765",
+    "Thinking": "\u6B63\u5728\u601D\u8003",
+    "Paused": "\u5DF2\u6682\u505C",
+    "Disconnected": "\u8FDE\u63A5\u4E2D\u65AD",
+    "Usage limit": "\u5DF2\u8FBE\u7528\u91CF\u4E0A\u9650",
+    "Compacting": "\u6B63\u5728\u538B\u7F29\u4E0A\u4E0B\u6587",
+    "Finished": "\u4EFB\u52A1\u5B8C\u6210",
+    "Running a command": "\u6B63\u5728\u8FD0\u884C\u547D\u4EE4",
+    "Editing": "\u6B63\u5728\u4FEE\u6539\u6587\u4EF6",
+    "Reading": "\u6B63\u5728\u9605\u8BFB",
+    "Browsing": "\u6B63\u5728\u6D4F\u89C8\u7F51\u9875",
+    "Writing": "\u6B63\u5728\u5199\u56DE\u590D",
+    "Coordinating": "\u6B63\u5728\u534F\u8C03\u5B50\u4EE3\u7406",
+    "Retrying": "\u6B63\u5728\u91CD\u8BD5",
+    "Dress": "\u9009\u62E9\u6210\u5458",
+    "Hats": "\u5E3D\u5B50",
+    "Clothes": "\u8863\u670D",
+    "Extras": "\u914D\u9970",
+    "\u2605 Saved": "\u2605 \u5DF2\u6536\u85CF",
+    "\u2606 Save crew": "\u2606 \u6536\u85CF\u56E2\u961F",
+    "None": "\u65E0",
+    "Original": "\u539F\u59CB\u88C5\u626E",
+    "Save a crew in Wardrobe to keep its six outfits here.": "\u5728\u8863\u67DC\u4E2D\u6536\u85CF\u56E2\u961F\uFF0C\u5C31\u80FD\u628A\u516D\u4F4D\u6210\u5458\u7684\u88C5\u626E\u4E00\u8D77\u4FDD\u5B58\u5230\u8FD9\u91CC\u3002",
+    "Choose a look for Codex and all five agents.": "\u4E3A Codex \u548C\u4E94\u4F4D\u5C0F\u52A9\u624B\u9009\u62E9\u4E00\u5957\u88C5\u626E\u3002",
+    "Remove selected crew": "\u79FB\u9664\u5F53\u524D\u6536\u85CF",
+    "Schedule the current outfits in local time. The first matching schedule wins.": "\u6309\u672C\u5730\u65F6\u95F4\u81EA\u52A8\u6362\u4E0A\u5F53\u524D\u88C5\u626E\u3002\u65F6\u6BB5\u91CD\u53E0\u65F6\u4F18\u5148\u4F7F\u7528\u6392\u5728\u524D\u9762\u7684\u65B9\u6848\u3002",
+    "Days": "\u65E5\u671F",
+    "Every day": "\u6BCF\u5929",
+    "Weekdays": "\u5DE5\u4F5C\u65E5",
+    "Weekends": "\u5468\u672B",
+    "From": "\u5F00\u59CB",
+    "To": "\u7ED3\u675F",
+    "to": "\u81F3",
+    "Add schedule": "\u6DFB\u52A0\u65F6\u6BB5",
+    "On": "\u542F\u7528",
+    "Off": "\u505C\u7528",
+    "Move to top": "\u7F6E\u9876",
+    "Remove": "\u79FB\u9664",
+    "Animation": "\u52A8\u753B",
+    "System motion": "\u8DDF\u968F\u7CFB\u7EDF",
+    "Always animate": "\u59CB\u7EC8\u64AD\u653E",
+    "Hold still": "\u9759\u6B62",
+    "Agent limit": "\u5C0F\u52A9\u624B\u4E0A\u9650",
+    "Hide agents": "\u9690\u85CF\u5C0F\u52A9\u624B",
+    "Reset motion": "\u91CD\u7F6E\u52A8\u4F5C",
+    "Turning up": "\u51FA\u573A\u65B9\u5F0F",
+    "At the computer": "\u4F7F\u7528\u7535\u8111",
+    "Lost in thought": "\u601D\u8003\u65F6\u7684\u5C0F\u52A8\u4F5C",
+    "Waiting for you": "\u7B49\u5F85\u65F6\u7684\u5C0F\u52A8\u4F5C",
+    "Messaging a subagent": "\u8054\u7CFB\u5B50\u4EE3\u7406",
+    "Letters between sessions": "\u4F1A\u8BDD\u4E4B\u95F4\u4F20\u4FE1",
+    "Out of usage": "\u7528\u91CF\u8017\u5C3D",
+    "Color": "\u914D\u8272",
+    "Blue cloud": "\u7ECF\u5178\u84DD\u4E91",
+    "Peach cloud": "\u665A\u971E\u6A59\u4E91",
+    "Agent 1": "\u52A9\u624B 1",
+    "1 agent": "1 \u4F4D\u5C0F\u52A9\u624B",
+    "Agent 2": "\u52A9\u624B 2",
+    "2 agents": "2 \u4F4D\u5C0F\u52A9\u624B",
+    "Agent 3": "\u52A9\u624B 3",
+    "3 agents": "3 \u4F4D\u5C0F\u52A9\u624B",
+    "Agent 4": "\u52A9\u624B 4",
+    "4 agents": "4 \u4F4D\u5C0F\u52A9\u624B",
+    "Agent 5": "\u52A9\u624B 5",
+    "5 agents": "5 \u4F4D\u5C0F\u52A9\u624B",
+    "Santa hat": "\u5723\u8BDE\u5E3D",
+    "Chef\u2019s hat": "\u53A8\u5E08\u5E3D",
+    "Hard hat": "\u5B89\u5168\u5E3D",
+    "Cowboy hat": "\u725B\u4ED4\u5E3D",
+    "Wizard\u2019s hat": "\u5DEB\u5E08\u5E3D",
+    "Space helmet": "\u592A\u7A7A\u5934\u76D4",
+    "Crown": "\u738B\u51A0",
+    "Graduation cap": "\u5B66\u58EB\u5E3D",
+    "Headband": "\u53D1\u5E26",
+    "Antennae": "\u89E6\u89D2",
+    "Big bow": "\u5927\u8774\u8776\u7ED3",
+    "Top hat": "\u9AD8\u9876\u793C\u5E3D",
+    "Bowler hat": "\u5706\u9876\u793C\u5E3D",
+    "Straw hat": "\u8349\u5E3D",
+    "Frog hood": "\u9752\u86D9\u5934\u5957",
+    "Rubber duck": "\u5C0F\u9EC4\u9E2D",
+    "Beret": "\u8D1D\u96F7\u5E3D",
+    "Pumpkin": "\u5357\u74DC",
+    "Reindeer antlers": "\u9A6F\u9E7F\u89D2",
+    "Christmas tree": "\u5723\u8BDE\u6811",
+    "Beanie": "\u6BDB\u7EBF\u5E3D",
+    "Cap": "\u9E2D\u820C\u5E3D",
+    "Flower": "\u5C0F\u82B1",
+    "Sprout": "\u5AE9\u82BD",
+    "Bright idea": "\u7075\u611F\u706F\u6CE1",
+    "Mushroom": "\u8611\u83C7",
+    "Pirate hat": "\u6D77\u76D7\u5E3D",
+    "Viking helmet": "\u7EF4\u4EAC\u5934\u76D4",
+    "Party hat": "\u6D3E\u5BF9\u5E3D",
+    "Propeller cap": "\u87BA\u65CB\u6868\u5E3D",
+    "Headphones": "\u8033\u673A",
+    "Halo": "\u5149\u73AF",
+    "Bunny ears": "\u5154\u8033",
+    "Cat ears": "\u732B\u8033",
+    "Fried egg": "\u714E\u86CB",
+    "Stack of books": "\u4E00\u645E\u4E66",
+    "Traffic cone": "\u8DEF\u9525",
+    "Umbrella hat": "\u96E8\u4F1E\u5E3D",
+    "Sailor\u2019s cap": "\u6C34\u624B\u5E3D",
+    "Headscarf": "\u5934\u5DFE",
+    "Nurse\u2019s cap": "\u62A4\u58EB\u5E3D",
+    "Doctor\u2019s mirror": "\u533B\u751F\u989D\u955C",
+    "Jester\u2019s hat": "\u5C0F\u4E11\u5E3D",
+    "Elf\u2019s hat": "\u7CBE\u7075\u5E3D",
+    "Sheep\u2019s wool": "\u7F8A\u6BDB\u5377",
+    "Cow\u2019s horns": "\u725B\u89D2",
+    "Pig\u2019s ears": "\u732A\u8033",
+    "Hen\u2019s comb": "\u9E21\u51A0",
+    "Eggshell": "\u86CB\u58F3",
+    "Football": "\u8DB3\u7403",
+    "Clapperboard": "\u573A\u8BB0\u677F",
+    "New Year headband": "\u65B0\u5E74\u5934\u5E26",
+    "Alarm clock": "\u95F9\u949F",
+    "Nightcap": "\u7761\u5E3D",
+    "Hair curlers": "\u5377\u53D1\u7B52",
+    "Sleep mask": "\u7761\u7720\u773C\u7F69",
+    "Suit": "\u897F\u88C5",
+    "Chef\u2019s jacket": "\u53A8\u5E08\u670D",
+    "Hi-vis vest": "\u53CD\u5149\u80CC\u5FC3",
+    "Sheriff": "\u8B66\u957F\u5236\u670D",
+    "Wizard\u2019s robe": "\u5DEB\u5E08\u957F\u888D",
+    "Space suit": "\u822A\u5929\u670D",
+    "Royal robe": "\u738B\u5BA4\u957F\u888D",
+    "Graduation gown": "\u5B66\u4F4D\u670D",
+    "Karate suit": "\u7A7A\u624B\u9053\u670D",
+    "Bee": "\u871C\u8702\u88C5",
+    "Present": "\u793C\u7269\u76D2",
+    "Tuxedo": "\u71D5\u5C3E\u670D",
+    "Waistcoat and tie": "\u9A6C\u7532\u9886\u5E26",
+    "Holiday shirt": "\u5EA6\u5047\u886C\u886B",
+    "Raincoat": "\u96E8\u8863",
+    "Bathrobe": "\u6D74\u888D",
+    "Striped jumper": "\u6761\u7EB9\u6BDB\u8863",
+    "Skeleton": "\u9AB7\u9AC5\u88C5",
+    "Christmas jumper": "\u5723\u8BDE\u6BDB\u8863",
+    "Santa suit": "\u5723\u8BDE\u8001\u4EBA\u88C5",
+    "Glitter jacket": "\u4EAE\u7247\u5916\u5957",
+    "Hoodie": "\u8FDE\u5E3D\u886B",
+    "Varsity jacket": "\u68D2\u7403\u5939\u514B",
+    "Heart T-shirt": "\u7231\u5FC3\u77ED\u8896",
+    "Strawberry": "\u8349\u8393\u88C5",
+    "Lab coat": "\u5B9E\u9A8C\u670D",
+    "Scrubs": "\u624B\u672F\u670D",
+    "Dungarees": "\u80CC\u5E26\u88E4",
+    "Striped apron": "\u6761\u7EB9\u56F4\u88D9",
+    "Football shirt": "\u8DB3\u7403\u886B",
+    "Superhero": "\u8D85\u7EA7\u82F1\u96C4\u88C5",
+    "Pyjamas": "\u7761\u8863",
+    "Moon and stars pyjamas": "\u6708\u4EAE\u661F\u661F\u7761\u8863",
+    "Bear onesie": "\u5C0F\u718A\u8FDE\u4F53\u670D",
+    "Dinosaur onesie": "\u6050\u9F99\u8FDE\u4F53\u670D",
+    "Watermelon": "\u897F\u74DC\u88C5",
+    "Cardboard box": "\u7EB8\u7BB1",
+    "Rubber ring": "\u6E38\u6CF3\u5708",
+    "Snowman": "\u96EA\u4EBA\u88C5",
+    "Ghost": "\u5E7D\u7075\u88C5",
+    "Penguin": "\u4F01\u9E45\u88C5",
+    "Duck suit": "\u9E2D\u5B50\u88C5",
+    "Cow": "\u5976\u725B\u88C5",
+    "Fleece": "\u7F8A\u7F94\u7ED2",
+    "Monocle on a chain": "\u94FE\u5F0F\u5355\u7247\u955C",
+    "Plain monocle": "\u5355\u7247\u955C\u6846",
+    "Monocle with glass": "\u5355\u7247\u773C\u955C",
+    "Round glasses": "\u5706\u6846\u773C\u955C",
+    "Sunglasses": "\u58A8\u955C",
+    "3D glasses": "\u7ACB\u4F53\u773C\u955C",
+    "Heart glasses": "\u7231\u5FC3\u773C\u955C",
+    "Eyepatch": "\u72EC\u773C\u773C\u7F69",
+    "Hero mask": "\u82F1\u96C4\u9762\u7F69",
+    "Snorkel": "\u547C\u5438\u7BA1",
+    "Moustache": "\u5C0F\u80E1\u5B50",
+    "White beard": "\u767D\u80E1\u5B50",
+    "Red nose": "\u7EA2\u9F3B\u5B50",
+    "Rosy cheeks": "\u816E\u7EA2",
+    "Whiskers": "\u732B\u987B",
+    "Face mask": "\u53E3\u7F69",
+    "Pencil behind his ear": "\u8033\u540E\u94C5\u7B14",
+    "Scarf": "\u56F4\u5DFE",
+    "Bow tie": "\u9886\u7ED3",
+    "Tie": "\u9886\u5E26",
+    "Neckerchief": "\u65B9\u5DFE",
+    "Gold medal": "\u91D1\u724C",
+    "Work badge": "\u5DE5\u724C",
+    "Collar with a bell": "\u94C3\u94DB\u9879\u5708",
+    "Little bird": "\u5C0F\u9E1F",
+    "Angel wings": "\u5929\u4F7F\u7FC5\u8180",
+    "Bat wings": "\u8759\u8760\u7FC5\u8180",
+    "Stethoscope": "\u542C\u8BCA\u5668",
+    "Pig\u2019s snout": "\u732A\u9F3B\u5B50",
+    "Beak": "\u9E1F\u5599",
+    "Party horn": "\u6D3E\u5BF9\u5587\u53ED",
+    "Teddy": "\u6CF0\u8FEA\u718A",
+    "Sparkler": "\u4ED9\u5973\u68D2",
+    "Gentlemen": "\u7EC5\u58EB\u56E2",
+    "Pirates": "\u6D77\u76D7\u56E2",
+    "Dr Codex": "\u533B\u7597\u5C0F\u961F",
+    "Kitchen": "\u53A8\u623F",
+    "Building site": "\u5EFA\u7B51\u5DE5\u5730",
+    "Royal court": "\u738B\u5BA4",
+    "Wizard school": "\u9B54\u6CD5\u5B66\u6821",
+    "Santa\u2019s workshop": "\u5723\u8BDE\u5DE5\u574A",
+    "Space mission": "\u592A\u7A7A\u63A2\u7D22",
+    "Wild West": "\u897F\u90E8\u725B\u4ED4",
+    "Beehive": "\u8702\u5DE2",
+    "Farm": "\u519C\u573A",
+    "Mother duck": "\u9E2D\u5988\u5988",
+    "Halloween": "\u4E07\u5723\u8282",
+    "New Year": "\u65B0\u5E74",
+    "Snowman and penguins": "\u96EA\u4EBA\u548C\u4F01\u9E45",
+    "Laboratory": "\u5B9E\u9A8C\u5BA4",
+    "Football team": "\u8DB3\u7403\u961F",
+    "Garden": "\u82B1\u56ED",
+    "Film crew": "\u7535\u5F71\u5267\u7EC4",
+    "Classic": "\u7ECF\u5178",
+    "Sleepover": "\u7761\u8863\u6D3E\u5BF9",
+    "Looks around": "\u4E1C\u5F20\u897F\u671B",
+    "Looks at the message box": "\u770B\u5411\u8F93\u5165\u6846",
+    "Yawns": "\u6253\u54C8\u6B20",
+    "Stretches": "\u4F38\u61D2\u8170",
+    "Taps his foot": "\u811A\u5C16\u6253\u62CD\u5B50",
+    "Sways": "\u5DE6\u53F3\u6447\u6446",
+    "Hums a tune": "\u54FC\u5C0F\u66F2",
+    "Waves": "\u6325\u624B",
+    "Has a coffee": "\u559D\u5496\u5561",
+    "Reads a little book": "\u770B\u5C0F\u4E66",
+    "Meets a butterfly": "\u9047\u89C1\u8774\u8776",
+    "Sits down for a bit": "\u5750\u4E00\u4F1A\u513F",
+    "Goes for a little stroll": "\u6563\u6B65",
+    "Sneezes": "\u6253\u55B7\u568F",
+    "Balances on one side": "\u5355\u811A\u7AD9\u7ACB",
+    "Bounces a ball": "\u62CD\u7403",
+    "Watches a sprout grow": "\u770B\u5AE9\u82BD\u957F\u5927",
+    "Listens to music": "\u542C\u97F3\u4E50",
+    "Catches a leaf on his head": "\u5934\u9876\u843D\u53F6",
+    "Hides, then peeks": "\u8EB2\u8D77\u6765\u518D\u63A2\u5934",
+    "Scratches his head": "\u6320\u5934",
+    "Turns round": "\u8F6C\u4E2A\u8EAB",
+    "Blows a bubble": "\u5439\u6CE1\u6CE1",
+    "Sweeps up": "\u626B\u5730",
+    "Moonwalks": "\u592A\u7A7A\u6B65",
+    "Trips over nothing": "\u5E73\u5730\u7ECA\u4E00\u8DE4",
+    "Laptop": "\u7B14\u8BB0\u672C\u7535\u8111",
+    "Giant keyboard": "\u5DE8\u578B\u952E\u76D8",
+    "Big keyboard": "\u5927\u952E\u76D8",
+    "Small keyboard": "\u5C0F\u952E\u76D8",
+    "Behind the laptop": "\u8EB2\u5728\u7535\u8111\u540E\u9762",
+    "Hops twice": "\u8FDE\u8DF3\u4E24\u4E0B",
+    "Climbs up": "\u722C\u4E0A\u6765",
+    "Drops in": "\u4ECE\u5929\u800C\u964D",
+    "Switches on": "\u5F00\u673A",
+    "Comes up in a lift": "\u5750\u7535\u68AF",
+    "Pops up and waves": "\u63A2\u5934\u6325\u624B",
+    "Springs up": "\u5F39\u4E0A\u6765",
+    "Sprouts": "\u53D1\u82BD",
+    "Builds up": "\u62FC\u8D77\u6765",
+    "Is delivered": "\u5FEB\u9012\u9001\u8FBE",
+    "Bonks his forehead on the desk": "\u8111\u95E8\u78D5\u684C\u5B50",
+    "Spins slowly round": "\u6162\u60A0\u60A0\u8F6C\u5708",
+    "Juggles his three dots": "\u629B\u63A5\u4E09\u4E2A\u70B9",
+    "Gets tangled in his thought": "\u88AB\u601D\u7EEA\u7F20\u4F4F",
+    "Blows it up until it pops": "\u5439\u7834\u6C14\u6CE1",
+    "Gets rained on": "\u5934\u9876\u4E0B\u96E8",
+    "A paper plane": "\u7EB8\u98DE\u673A",
+    "A call": "\u6253\u7535\u8BDD",
+    "Pushed through the screen": "\u7A7F\u8FC7\u5C4F\u5E55",
+    "Handed over": "\u4EB2\u624B\u9012\u4FE1",
+    "Asleep on his keyboard": "\u8DB4\u5728\u952E\u76D8\u4E0A\u7761\u89C9",
+    "Nightcap and cocoa": "\u7761\u5E3D\u4E0E\u70ED\u53EF\u53EF",
+    "At the bar": "\u5750\u5728\u5427\u53F0\u65C1"
+  };
+  function chinese(value) {
+    if (Object.hasOwn(zh, value)) return zh[value];
+    return value.replace(/^Crew (\d+)$/, "\u56E2\u961F $1").replace(/^Every day,? /, "\u6BCF\u5929 ").replace(/^Weekdays,? /, "\u5DE5\u4F5C\u65E5 ").replace(/^Weekends,? /, "\u5468\u672B ").replace(/midnight/g, "00:00").replace("all day", "\u5168\u5929").replace(" to ", " \u81F3 ");
+  }
+
   // src/art/crews.ts
   var CREWS = {
     gentlemen: {
@@ -7108,6 +7398,14 @@
   var get = (id) => document.getElementById(id);
   var canvas = get("actor");
   var native = !!window.webkit?.messageHandlers?.busy;
+  var localise = (value) => native ? chinese(value) : value;
+  if (native) {
+    document.documentElement.lang = "zh-CN";
+    get("close").textContent = "\u5B8C\u6210";
+    get("status").textContent = chinese(labels.idle);
+    get("actor").setAttribute("aria-label", "Codex \u52A8\u753B\u4F19\u4F34");
+    document.querySelector("nav").setAttribute("aria-label", "\u8BBE\u7F6E");
+  }
   var live = document.body.hasAttribute("data-live") && location.hostname === "127.0.0.1";
   var post = (value) => window.webkit?.messageHandlers.busy.postMessage(value);
   var key = "busy-codex";
@@ -7125,6 +7423,7 @@
     limit: Number.isInteger(raw.limit) && raw.limit >= 0 && raw.limit <= 5 ? raw.limit : 5,
     choices: chosenFrom(raw.choices),
     table: timetableFrom(raw.table),
+    peach: raw.peach === true,
     motion: ["always", "still"].includes(raw.motion) ? raw.motion : "system"
   };
   var current = () => wearsAt(prefs.table, Date.now()).everyone ?? prefs.everyone;
@@ -7148,6 +7447,16 @@
     }
     post({ prefs: json });
   }
+  var sunset = {
+    "#d4d8ff": "#ffe0ba",
+    "#acaeff": "#ffbb8c",
+    "#819fff": "#fa9867",
+    "#607ff9": "#ef764b",
+    "#4964f5": "#d65940",
+    "#343fca": "#932d32",
+    "#3d52df": "#a3372e",
+    "#4155ff": "#a83a35"
+  };
   function draw(c, parts, width2, height, dx = 0, dy = 0) {
     const scale = 4;
     if (c.width !== width2 * scale || c.height !== height * scale) {
@@ -7157,7 +7466,7 @@
     const ctx = c.getContext("2d");
     ctx.clearRect(0, 0, c.width, c.height);
     for (const [x, y, w, h, color] of parts) {
-      ctx.fillStyle = color;
+      ctx.fillStyle = prefs.peach ? sunset[color] ?? color : color;
       ctx.fillRect(Math.round((x + dx) * scale), Math.round((y + dy) * scale), Math.round(w * scale), Math.round(h * scale));
     }
   }
@@ -7186,8 +7495,8 @@
   }
   window.updateDoing = (d) => {
     engine.update(d);
-    get("status").textContent = labels[d.act];
-    canvas.setAttribute("aria-label", labels[d.act] + ". Click to wave.");
+    get("status").textContent = localise(labels[d.act]);
+    canvas.setAttribute("aria-label", localise(labels[d.act]) + (native ? "\uFF0C\u70B9\u6309\u6325\u624B\u3002" : ". Click to wave."));
   };
   window.showSettings = (open) => {
     document.body.classList.toggle("floating", !open && native);
@@ -7198,7 +7507,7 @@
   document.body.classList.toggle("floating", native);
   get("close").hidden = !native;
   get("close").onclick = () => window.showSettings(false);
-  get("mode").textContent = native ? "Preferences" : live ? "Live" : "Preview";
+  get("mode").textContent = native ? "\u8BBE\u7F6E" : live ? "Live" : "Preview";
   get("next").hidden = native || live;
   canvas.onclick = (e) => {
     const r2 = canvas.getBoundingClientRect();
@@ -7252,7 +7561,7 @@
   var parent = get("panel");
   function add(to, tag, text = "", cls = "") {
     const el = document.createElement(tag);
-    el.textContent = text;
+    el.textContent = localise(text);
     el.className = cls;
     to.append(el);
     return el;
@@ -7266,7 +7575,7 @@
   }
   function select(to, name, options, value, change2) {
     const s = add(to, "select");
-    s.setAttribute("aria-label", name);
+    s.setAttribute("aria-label", localise(name));
     options.forEach((label) => add(s, "option", label));
     s.selectedIndex = value;
     s.onchange = () => change2?.(s.selectedIndex);
@@ -7308,6 +7617,12 @@
       select(top, "Dress", ["Codex", ...Array.from({ length: 5 }, (_, i) => "Agent " + (i + 1))], who, (i) => {
         who = i;
         panel();
+      });
+      if (native) select(top, "Color", ["Blue cloud", "Peach cloud"], Number(prefs.peach), (i) => {
+        prefs.peach = !!i;
+        last = "";
+        save();
+        panel(true);
       });
       const look = who === 0 ? all2.him : all2.minis[who - 1];
       for (const s of ["hat", "clothes", "accessory"]) button(top, { hat: "Hats", clothes: "Clothes", accessory: "Extras" }[s], () => {
@@ -7356,7 +7671,7 @@
         c.className = "thumb";
         add(line, "span", whenText(entry));
         button(line, entry.isOn ? "On" : "Off", () => plan({ is: "switched", id: entry.id, isOn: !entry.isOn }), entry.isOn);
-        button(line, "\u2191", () => plan({ is: "first", id: entry.id })).title = "Move to top";
+        button(line, "\u2191", () => plan({ is: "first", id: entry.id })).title = localise("Move to top");
         button(line, "Remove", () => plan({ is: "gone", id: entry.id }));
       }
     } else {
