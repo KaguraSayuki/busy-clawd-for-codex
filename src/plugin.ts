@@ -135,7 +135,7 @@ function worker() {
       if (typeof ack.pin === 'boolean') pinned = ack.pin
       if (ack.ready) { clearTimeout(timeout); display = 'overlay' }
       if (Number.isInteger(ack.helpers)) drawn = ack.helpers
-      if (['hidden','estimated','measured','settings'].includes(ack.placement)) placement = ack.placement
+      if (['hidden','permission','estimated','measured','holding','settings'].includes(ack.placement)) placement = ack.placement
       report()
     })
     send = d => { if (socket.writable) socket.write(JSON.stringify(d)+'\n') }

@@ -24,39 +24,101 @@ struct Composer: Equatable {
         return Composer(box: box, card: card)
     }
 
-    // An editable child can be very short even when the input holds attachments
-    // or a footer. Prefer its closest full-width container, excluding the thread.
-    static func input(_ nodes: [Control], in window: CGRect) -> CGRect? {
-        guard let editor = nodes.first(where: { $0.isEditor && $0.rect.width >= 56 }) else { return nil }
-        let text = editor.rect
-        guard text.minY >= window.minY + 35, text.maxY <= window.maxY,
-              window.maxY - text.maxY <= 135, text.width < window.width,
-              window.insetBy(dx: -2, dy: -2).contains(text) else { return nil }
-        let candidates = nodes.filter { node in
-            let r = node.rect
-            return node.isContainer && (4...54).contains(window.maxY - r.maxY)
-                && (34...max(150, window.height * 0.65)).contains(r.height)
-                && r.width >= max(180, text.width + 8) && r.width <= text.width + 345
-                && r.width < window.width - 8 && r.minY <= text.minY && r.maxY >= text.maxY
-                && text.minY - r.minY <= 165 && r.maxY - text.maxY <= 100
-                && window.insetBy(dx: -2, dy: -2).contains(r)
-        }
-        if let box = candidates.min(by: { cost($0.rect, window) < cost($1.rect, window) }) {
-            return box.rect
-        }
-        // Chromium sometimes flattens all unnamed groups. These insets are
-        // only used if we can identify an actual editor close to the bottom.
-        guard text.width >= 110, window.maxY - text.maxY >= 12 else { return nil }
-        let stacked = window.maxY - text.maxY > 48 || text.height > 32
-        let minY = text.minY - (stacked ? 15 : max(0, (44 - text.height) / 2))
-        let x = max(window.minX + 8, text.minX - (stacked ? 16 : 40))
-        let maxX = min(window.maxX - 8, text.maxX + (stacked ? 16 : 112))
-        return CGRect(x: x, y: minY, width: maxX - x, height: window.maxY - 16 - minY)
+    // The editor is only one row of the composer. While typing, its hit target
+    // can become a text run, a thumbnail, or a toolbar button. Keep the actual
+    // outer group, including the region above the editor reserved for files.
+    static func validBox(_ r: CGRect, in w: CGRect) -> Bool {
+        (4...48).contains(w.maxY - r.maxY) && r.minY >= w.minY + 35
+            && (34...max(150, w.height * 0.72)).contains(r.height)
+            && r.width >= 180 && r.width < w.width - 8
+            && r.midX < w.minX + w.width * 0.73 && w.insetBy(dx: -2, dy: -2).contains(r)
     }
 
-    private static func cost(_ rect: CGRect, _ window: CGRect) -> CGFloat {
-        // A baseline-matched group is more reliable than a scroll viewport.
-        abs(window.maxY - rect.maxY - 16) * 5 + max(0, 44 - rect.height) * 2 + rect.height / 200
+    static func editor(_ nodes: [Control], in w: CGRect) -> CGRect? {
+        nodes.first {
+            let t = $0.rect
+            return $0.isEditor && t.minY >= w.minY + 35 && t.maxY <= w.maxY
+                && w.maxY - t.maxY <= 155 && t.width < w.width && t.height >= 8
+                && t.midX < w.minX + w.width * 0.73 && w.insetBy(dx: -2, dy: -2).contains(t)
+        }?.rect
+    }
+
+    static func containerIndex(_ nodes: [Control], in w: CGRect, previous: CGRect?) -> Int? {
+        let text = editor(nodes, in: w)
+        var best: (index: Int, score: CGFloat)?
+        for (index, node) in nodes.enumerated() where node.isContainer {
+            let r = node.rect
+            guard validBox(r, in: w) else { continue }
+            let sameColumn = previous.map { abs($0.minX - r.minX) <= 6 && abs($0.maxX - r.maxX) <= 6 } ?? false
+            let aligned = abs(w.maxY - r.maxY - 16) <= 3
+            let containsEditor = text.map {
+                r.insetBy(dx: -2, dy: -2).contains($0) && r.maxY - $0.maxY <= 120
+            } ?? false
+            // Only count controls in this ancestor chain near the add/send ends
+            // of the bottom toolbar. A random button in a side panel is not enough.
+            let hasEndButton = nodes.prefix(index).contains { child in
+                let b = child.rect
+                return child.isButton && (12...60).contains(b.height) && (10...72).contains(b.width)
+                    && (10...38).contains(r.maxY - b.midY)
+                    && (8...42).contains(min(b.midX - r.minX, r.maxX - b.midX))
+            }
+            guard containsEditor || (aligned && (hasEndButton || sameColumn)) else { continue }
+            // The inner row and outer stack can share a baseline. Prefer the
+            // taller of those groups, not a scroll viewport ending above it.
+            var score = abs(w.maxY - r.maxY - 16) * 6 + max(0, 44 - r.height) * 2
+            score += abs(r.width - (previous?.width ?? 736)) * 0.03
+            score -= min(r.height, 900) / 1000
+            if sameColumn { score -= 1 }
+            if best == nil || score < best!.score { best = (index, score) }
+        }
+        return best?.index
+    }
+
+    static func input(_ nodes: [Control], in w: CGRect, previous: CGRect? = nil) -> CGRect? {
+        if let index = containerIndex(nodes, in: w, previous: previous) { return nodes[index].rect }
+        // Some web views flatten all unnamed groups. Keep the measured column
+        // when a short composition run replaces the normal full-width editor.
+        guard let t = editor(nodes, in: w), w.maxY - t.maxY >= 12 else { return nil }
+        let stacked = w.maxY - t.maxY > 48 || t.height > 32
+        let top = t.minY - (stacked ? 15 : max(0, (44 - t.height) / 2))
+        let minY = min(top, w.maxY - (stacked ? 114 : 60))
+        let x: CGFloat, right: CGFloat
+        if let old = previous, t.minX >= old.minX - 2, t.maxX <= old.maxX + 2,
+           abs(t.minX - old.minX) < 68 {
+            x = old.minX
+            right = old.maxX
+        } else {
+            guard t.width >= 110 else { return nil }
+            x = max(w.minX + 8, t.minX - (stacked ? 12 : 40))
+            right = min(w.maxX - 8, t.maxX + (stacked ? 12 : 112))
+        }
+        let box = CGRect(x: x, y: minY, width: right - x, height: w.maxY - 16 - minY)
+        return validBox(box, in: w) ? box : nil
+    }
+
+    // Some Chromium trees expose only the edit row and a separate image. A
+    // thumbnail in the file strip starts at the left inset and ends just above
+    // the editor. Ignore images elsewhere in the transcript or right pane.
+    func includingPreview(_ nodes: [Control], in w: CGRect) -> Composer {
+        guard let preview = nodes.first(where: {
+            let r = $0.rect
+            return ($0.role == "AXImage" || $0.isButton || $0.isContainer)
+                && (62...180).contains(r.height) && abs(r.width - r.height) <= 8
+                && (6...20).contains(r.minX - box.minX)
+                && (-12...12).contains(r.maxY - box.minY)
+        })?.rect else { return self }
+        let top = preview.minY - (preview.minX - box.minX)
+        let outer = CGRect(x: box.minX, y: top, width: box.width, height: box.maxY - top)
+        return Self.validBox(outer, in: w) ? Composer(box: outer) : self
+    }
+
+    // A flattened toolbar still exposes two buttons with known offsets. Only
+    // reuse a row if both ends of that exact column are present and aligned.
+    func matchesToolbar(_ nodes: [Control]) -> Bool {
+        let buttons = nodes.filter { $0.isButton && (12...60).contains($0.rect.height)
+            && (10...72).contains($0.rect.width) && abs($0.rect.midY - (box.maxY - 22)) < 5 }
+        return buttons.contains { abs($0.rect.midX - (box.minX + 22)) < 5 }
+            && buttons.contains { abs($0.rect.midX - (box.maxX - 22)) < 5 }
     }
 
     func withOverlays(_ nodes: [Control], in window: CGRect) -> Composer {
@@ -69,7 +131,7 @@ struct Composer: Equatable {
                r.height >= 54, r.height < window.height * 0.66,
                r.height > (result.card?.height ?? 0) {
                 result.card = r
-            } else if r.width <= box.width * 0.48 && r.width >= 14 && r.height >= 12 &&
+            } else if item.isButton && r.width <= box.width * 0.48 && r.width >= 14 && r.height >= 12 &&
                         r.height <= 48 && r.maxX > box.midX + 40 && r.maxX <= box.maxX + 2 {
                 result.trailingControl = r
             }
@@ -111,6 +173,7 @@ struct Control {
     let role: String
     let rect: CGRect
     var isEditor: Bool { role == "AXTextArea" || role == "AXTextField" || role == "AXComboBox" }
+    var isButton: Bool { role == "AXButton" || role == "AXMenuButton" || role == "AXPopUpButton" }
     var isContainer: Bool { ["AXGroup", "AXForm", "AXScrollArea", "AXSection", "AXLayoutArea"].contains(role) }
 }
 
@@ -134,6 +197,45 @@ func verifyGeometry() {
     precondition(two.withOverlays([footer], in: w) == two)
     let badge = Control(role: "AXButton", rect: CGRect(x: 1352, y: 1210, width: 126, height: 20))
     let raised = one.withOverlays([badge], in: w)
+    // A 300 pt summary pane is not the 50% preview split. The two screenshot
+    // fixtures share an unchanged footer, even with the 130 pt file strip.
+    let plain = CGRect(x: 640.5, y: 1176, width: 736, height: 98)
+    let attached = CGRect(x: 640.5, y: 1046, width: 736, height: 228)
+    let short = Control(role: "AXTextArea", rect: CGRect(x: 652.5, y: 1191, width: 32, height: 22))
+    let glyph = Control(role: "AXStaticText", rect: short.rect)
+    let send = Control(role: "AXButton", rect: CGRect(x: 1340.5, y: 1238, width: 28, height: 28))
+    let plus = Control(role: "AXButton", rect: CGRect(x: 648.5, y: 1238, width: 28, height: 28))
+    let image = Control(role: "AXImage", rect: CGRect(x: 652.5, y: 1058, width: 122, height: 122))
+    let row = Control(role: "AXGroup", rect: plain)
+    let stack = Control(role: "AXGroup", rect: attached)
+    let main = Control(role: "AXGroup", rect: CGRect(x: 260, y: 44, width: 1496, height: 1246))
+    let side = Control(role: "AXGroup", rect: CGRect(x: 1770, y: 1160, width: 262, height: 114))
+    precondition(Composer.input([short, row], in: w) == plain)
+    precondition(Composer.input([short], in: w, previous: plain) == plain)
+    precondition(Composer.input([short, row, stack, main], in: w, previous: plain) == attached)
+    precondition(Composer.input([send, row, stack, main], in: w) == attached)
+    precondition(Composer.input([plus, stack, main], in: w, previous: plain) == attached)
+    precondition(Composer.input([glyph, stack], in: w, previous: plain) == attached)
+    precondition(Composer.input([image, stack], in: w, previous: plain) == attached)
+    precondition(Composer.input([glyph], in: w, previous: plain) == nil)
+    precondition(Composer.input([side], in: w, previous: plain) == nil)
+    precondition(Composer.input([send, row], in: w, previous: attached) == plain)
+    precondition(Composer(box: plain).includingPreview([image], in: w).box == attached)
+    precondition(Composer(box: plain).matchesToolbar([plus, send]))
+    precondition(!Composer(box: plain).matchesToolbar([plus, footer]))
+    precondition(!two.matchesToolbar([plus, send]))
+    precondition(Composer(box: attached).includingPreview([image], in: w).box == attached)
+    precondition(Composer(box: plain).withOverlays([glyph, image, send], in: w).edge == plain)
+    // Text-only, text + attachment, multiple rows of files, then remove all.
+    for delta in [0, 22, 130, 152, 260, 326, 0] {
+        let rect = CGRect(x: plain.minX, y: plain.minY - CGFloat(delta),
+                          width: plain.width, height: plain.height + CGFloat(delta))
+        let outer = Control(role: "AXGroup", rect: rect)
+        precondition(Composer.input([short, outer], in: w, previous: plain) == rect)
+        let scene = Composer(box: rect).layout(window: w, top: 1290, units: 96, zoom: 2)!
+        precondition(scene.frame.minY == 1290 - rect.minY)
+        precondition(abs(scene.frame.maxX - (plain.maxX - 22)) <= 0.5)
+    }
     for form in [one, two, card, raised] {
         for helpers in 0...5 {
             for zoom in 1...4 {
@@ -158,80 +260,176 @@ func verifyGeometry() {
     precondition(narrow.contains(compact.layout(window: narrow, top: 320, units: 286, zoom: 4)!.frame))
 }
 
-// Only role, parent, position and size are queried. Never touch text, values,
-// selection, labels or actions. Target the frontmost Codex PID, never system-wide.
+// Confined to the probe queue for the life of one foreground Codex window.
+// Keep references to the controls themselves, never their contents. The only
+// requested attributes describe focus, hierarchy, role and screen geometry.
 final class ComposerProbe {
     private let app: AXUIElement
-    private let until = ProcessInfo.processInfo.systemUptime + 0.14
+    private let pid: pid_t
+    private var container: AXUIElement?
+    private var editor: AXUIElement?
+    private var lastRow: CGRect?
+    private var until: TimeInterval = 0
     private var inBudget: Bool { ProcessInfo.processInfo.systemUptime < until }
+    private typealias Hit = (element: AXUIElement, control: Control)
+
     init(pid: pid_t) {
+        self.pid = pid
         app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, 0.035)
     }
-    private func read(_ item: AXUIElement, _ key: String) -> CFTypeRef? {
-        var result: CFTypeRef?
-        guard inBudget, AXUIElementCopyAttributeValue(item, key as CFString, &result) == .success else { return nil }
-        return result
+
+    private func asElement(_ value: AnyObject?) -> AXUIElement? {
+        guard let value, CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
+        let element = value as! AXUIElement
+        var owner: pid_t = 0
+        guard AXUIElementGetPid(element, &owner) == .success, owner == pid else { return nil }
+        return element
     }
-    private func rect(_ item: AXUIElement) -> CGRect? {
-        var origin = CGPoint.zero, size = CGSize.zero
-        guard let p = read(item, kAXPositionAttribute), CFGetTypeID(p) == AXValueGetTypeID(),
-              let s = read(item, kAXSizeAttribute), CFGetTypeID(s) == AXValueGetTypeID(),
-              AXValueGetValue(p as! AXValue, .cgPoint, &origin),
-              AXValueGetValue(s as! AXValue, .cgSize, &size),
-              origin.x.isFinite, origin.y.isFinite, size.width.isFinite, size.height.isFinite,
-              size.width > 0, size.height > 0 else { return nil }
-        return CGRect(origin: origin, size: size)
+
+    private func focused() -> AXUIElement? {
+        var value: CFTypeRef?
+        guard inBudget, AXUIElementCopyAttributeValue(app, kAXFocusedUIElementAttribute as CFString, &value) == .success
+        else { return nil }
+        return asElement(value)
     }
-    private func controls(_ x: CGFloat, _ y: CGFloat) -> [Control] {
-        var current: AXUIElement?
-        guard inBudget, AXUIElementCopyElementAtPosition(app, Float(x), Float(y), &current) == .success
-            else { return [] }
-        var chain: [Control] = []
-        for _ in 0..<14 {
+
+    private func hit(_ p: CGPoint) -> AXUIElement? {
+        var item: AXUIElement?
+        guard inBudget, AXUIElementCopyElementAtPosition(app, Float(p.x), Float(p.y), &item) == .success
+        else { return nil }
+        return asElement(item)
+    }
+
+    private static let keys = [kAXRoleAttribute, kAXPositionAttribute, kAXSizeAttribute, kAXParentAttribute]
+    private func attributes(_ item: AXUIElement) -> [AnyObject]? {
+        // Get a consistent position/size pair during relayout. Some controls
+        // support individual attributes but decline a multiple-value request.
+        var raw: CFArray?
+        let status = AXUIElementCopyMultipleAttributeValues(item, Self.keys as CFArray, [], &raw)
+        if status == .success, let fields = raw as? [AnyObject], fields.count == Self.keys.count {
+            return fields
+        }
+        guard status != .cannotComplete, status != .apiDisabled, status != .invalidUIElement else { return nil }
+        var fields: [AnyObject] = []
+        for key in Self.keys {
+            guard inBudget else { return nil }
+            var value: CFTypeRef?
+            _ = AXUIElementCopyAttributeValue(item, key as CFString, &value)
+            fields.append(value ?? NSNull())
+        }
+        return fields
+    }
+
+    private func chain(from start: AXUIElement?, limit: Int = 14) -> [Hit] {
+        var current = start
+        var nodes: [Hit] = []
+        for _ in 0..<limit {
             guard let item = current, inBudget else { break }
             AXUIElementSetMessagingTimeout(item, 0.025)
-            guard let role = read(item, kAXRoleAttribute) as? String,
+            guard let attrs = attributes(item),
+                  let role = attrs[0] as? String,
                   !["AXApplication", "AXWindow", "AXWebArea"].contains(role) else { break }
-            if let r = rect(item) { chain.append(Control(role: role, rect: r)) }
-            guard let parent = read(item, kAXParentAttribute), CFGetTypeID(parent) == AXUIElementGetTypeID()
-                else { break }
-            current = (parent as! AXUIElement)
+            var origin = CGPoint.zero, size = CGSize.zero
+            if CFGetTypeID(attrs[1]) == AXValueGetTypeID(), CFGetTypeID(attrs[2]) == AXValueGetTypeID(),
+               AXValueGetType(attrs[1] as! AXValue) == .cgPoint, AXValueGetType(attrs[2] as! AXValue) == .cgSize,
+               AXValueGetValue(attrs[1] as! AXValue, .cgPoint, &origin),
+               AXValueGetValue(attrs[2] as! AXValue, .cgSize, &size),
+               origin.x.isFinite, origin.y.isFinite, size.width.isFinite, size.height.isFinite,
+               size.width > 0, size.height > 0 {
+                nodes.append((item, Control(role: role, rect: CGRect(origin: origin, size: size))))
+            }
+            current = asElement(attrs[3])
         }
-        return chain
+        return nodes
     }
+
     func measure(window w: CGRect, previous: CGRect?, split: Bool) -> Composer? {
-        // Search the input area in both a full-width thread and a split thread.
-        // A document/search field in the right pane must never win over the
-        // composer. The second row covers the taller Persistent/Plan/Goal layout.
-        let full = Composer.estimate(in: w, sidePanel: false, question: false).box
-        let half = Composer.estimate(in: w, sidePanel: true, question: false).box
-        var probes: [CGPoint] = []
+        until = ProcessInfo.processInfo.systemUptime + 0.14
+        var body: CGRect?
+        var fallback: CGRect?
+        var buttons: [Control] = []
+        func inspect(_ hits: [Hit]) {
+            let nodes = hits.map(\.control)
+            buttons.append(contentsOf: nodes.filter(\.isButton))
+            if let t = Composer.editor(nodes, in: w) {
+                editor = hits.first { $0.control.isEditor && $0.control.rect == t }?.element
+            }
+            if let index = Composer.containerIndex(nodes, in: w, previous: previous) {
+                container = hits[index].element
+                body = nodes[index].rect
+            } else if fallback == nil {
+                fallback = Composer.input(nodes, in: w, previous: previous)
+            }
+        }
+
+        // A hit test at the previous text position can now hit an attachment,
+        // a glyph or blank padding. Query the known group first, even if the
+        // editor is no longer the focused or topmost element.
+        if let old = container {
+            let hits = chain(from: old, limit: 4)
+            if let first = hits.first, CFEqual(first.element, old), first.control.isContainer,
+               Composer.validBox(first.control.rect, in: w) {
+                inspect(hits)
+                if body == nil { body = first.control.rect }
+            } else { container = nil }
+        }
+        if body == nil, let known = editor { inspect(chain(from: known)) }
+        if body == nil, let focus = focused() { inspect(chain(from: focus)) }
+
+        var points: [CGPoint] = []
         func add(_ x: CGFloat, _ y: CGFloat) {
-            if !probes.contains(where: { abs($0.x - x) < 16 && abs($0.y - y) < 8 }) {
-                probes.append(CGPoint(x: x, y: y))
+            let p = CGPoint(x: x, y: y)
+            if w.contains(p), !points.contains(where: { abs($0.x - x) < 12 && abs($0.y - y) < 8 }) {
+                points.append(p)
             }
         }
-        if let old = previous { add(old.midX, old.minY + 23) }
-        for r in split ? [half, full] : [full, half] {
-            add(r.midX - 30, w.maxY - 38)
-            add(r.midX - 30, w.maxY - 90)
-        }
-        add(w.minX + w.width * 0.32, w.maxY - 88)
-        add(w.midX, w.maxY - 136)
-        var best: CGRect?
-        for point in probes where inBudget {
-            let nodes = controls(point.x, point.y)
-            if let box = Composer.input(nodes, in: w), box.midX < w.minX + w.width * 0.73 {
-                best = box
-                break
+        if body == nil {
+            if let box = fallback ?? previous {
+                // The stop button becomes send when a draft is nonempty. Both
+                // it and the add button keep the same centers in the toolbar.
+                add(box.maxX - 22, w.maxY - 38)
+                add(box.minX + 22, w.maxY - 38)
+                add(box.midX, box.minY + 23)
+            }
+            let full = Composer.estimate(in: w, sidePanel: false, question: false).box
+            let half = Composer.estimate(in: w, sidePanel: true, question: false).box
+            for r in split ? [half, full] : [full, half] {
+                add(r.midX - 30, w.maxY - 90)
+                add(r.midX - 30, w.maxY - 38)
+                add(r.maxX - 22, w.maxY - 38)
+            }
+            add(w.minX + w.width * 0.32, w.maxY - 88)
+            add(w.midX, w.maxY - 136)
+            for point in points {
+                guard inBudget, body == nil else { break }
+                inspect(chain(from: hit(point)))
+                if fallback != nil && point.y < w.maxY - 60 { break }
             }
         }
-        guard let box = best else { return nil }
-        // An inline question/approval card or a protruding mode badge is part
-        // of the input stack. Bottom-toolbar chips never shift this baseline.
-        var above = controls(box.maxX - min(80, box.width / 4), box.minY - 12)
-        above += controls(box.minX + min(90, box.width / 4), box.minY - 32)
-        return Composer(box: box).withOverlays(above, in: w)
+        func above(_ p: CGPoint) -> [Control] {
+            guard w.contains(p) else { return [] }
+            return chain(from: hit(p), limit: 9).map(\.control)
+        }
+        // Do not abandon a newly visible preview just because neither the
+        // old editor nor its group could be hit on this particular frame.
+        let live = body ?? fallback
+        guard let box = live ?? lastRow ?? previous, Composer.validBox(box, in: w) else { return nil }
+        if live != nil { lastRow = box }
+        var result = Composer(box: box)
+        // In a flattened tree a preview sits above the text row, even if the
+        // editor's frame did not move. Check this before looking for the card.
+        let left = above(CGPoint(x: box.minX + 65, y: box.minY - 32))
+        result = result.includingPreview(left, in: w)
+        if live == nil && result.box == box {
+            // A footer alone cannot tell us whether the editor got taller.
+            // Only infer removal of a separately measured thumbnail here.
+            guard let previous, previous.minY < box.minY, !left.isEmpty,
+                  result.matchesToolbar(buttons) else { return nil }
+        }
+        var overlays = result.box == box ? left :
+            above(CGPoint(x: result.box.minX + 65, y: result.box.minY - 32))
+        overlays += above(CGPoint(x: result.box.maxX - min(80, box.width / 4), y: result.box.minY - 12))
+        return result.withOverlays(overlays, in: w)
     }
 }

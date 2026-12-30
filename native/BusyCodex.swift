@@ -6,8 +6,20 @@ private let args = CommandLine.arguments
 private let plugin = args.count >= 3 && args[1] == "--plugin-bridge"
 private let smoke = !plugin && args.dropFirst(2).contains("--smoke-test")
 private let isolated = smoke || (plugin && args.dropFirst(3).contains("--test"))
+private let targetID = "com.openai.codex"
 private let html = plugin ? Bundle.main.bundleURL.deletingLastPathComponent().appendingPathComponent("index.html")
     : URL(fileURLWithPath: args.dropFirst().first ?? "").standardizedFileURL.resolvingSymlinksInPath()
+
+// macOS 27.3 split assistive apps from general app control. A global check
+// does not tell us whether this specific target has been allowed.
+private func accessOptions(prompt: Bool) -> [String: Any] {
+    var query: [String: Any] = [:]
+    if #available(macOS 27.3, *) {
+        query[kAXTrustedCheckOptionTargetBundleIdentifier as String] = targetID
+    }
+    if prompt { query[kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String] = true }
+    return query
+}
 
 // LaunchServices starts the independently permissioned accessory app. Connect
 // only to our worker's temporary owner-only directory. Never open a TCP port.
@@ -81,10 +93,12 @@ private final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandle
     private var window: Target?
     private var measured: Composer?
     private var lastSuccess: TimeInterval = 0
+    private var searchStarted: TimeInterval = 0
+    private let probeQueue = DispatchQueue(label: "io.github.busy-codex.composer", qos: .userInitiated)
+    private var probe: ComposerProbe?
     private var probing = false
     private var epoch = 0
     private var resumeAfter: TimeInterval = 0
-    private var lastTrustCheck: TimeInterval = -10
     private struct Target: Equatable {
         let pid: pid_t
         let id: CGWindowID
@@ -203,6 +217,12 @@ private final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandle
     }
     private func smokeTest() {
         verifyGeometry()
+        if #available(macOS 27.3, *) {
+            let key = kAXTrustedCheckOptionTargetBundleIdentifier as String
+            let query = accessOptions(prompt: false)
+            guard query.count == 1, query[key] as? String == "com.openai.codex",
+                  accessOptions(prompt: true)[key] as? String == "com.openai.codex" else { fail("targeted access") }
+        }
         guard !panel.collectionBehavior.contains(.canJoinAllSpaces), !panel.isVisible,
               panel.collectionBehavior.contains(.fullScreenAuxiliary) else { fail("Space isolation") }
         // Exercise the bridge without opening a window or changing the user's choices.
@@ -278,6 +298,7 @@ private final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandle
         if panel.isVisible { panel.orderOut(nil) }
         if window != nil { epoch += 1 }
         window = nil
+        probe = nil
         measured = nil
         if settings {
             settings = false
@@ -301,7 +322,7 @@ private final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandle
 
     private func currentTarget() -> Target? {
         guard !isolated, now > resumeAfter,
-              let app = NSWorkspace.shared.frontmostApplication, app.bundleIdentifier == "com.openai.codex",
+              let app = NSWorkspace.shared.frontmostApplication, app.bundleIdentifier == targetID,
               !app.isHidden, !app.isTerminated, let screen = NSScreen.screens.first,
               let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
                                                        kCGNullWindowID) as? [[String: Any]] else { return nil }
@@ -322,17 +343,18 @@ private final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandle
     }
 
     private func updateAnchor() {
-        if precise && now - lastTrustCheck >= 1.5 {
-            lastTrustCheck = now
-            let allowed = AXIsProcessTrusted()
+        guard let target = currentTarget() else { hide(); return }
+        if precise && !probing {
+            let allowed = AXIsProcessTrustedWithOptions(accessOptions(prompt: false) as CFDictionary)
             if allowed != trusted {
                 trusted = allowed
                 epoch += 1
+                probe = nil
+                searchStarted = now
                 measured = nil
                 status?.menu = makeMenu()
             }
         }
-        guard let target = currentTarget() else { hide(); return }
         if window != target {
             let old = window
             epoch += 1
@@ -343,15 +365,22 @@ private final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandle
                 measured = Composer(box: previous.box.offsetBy(dx: dx, dy: dy),
                                     card: previous.card?.offsetBy(dx: dx, dy: dy),
                                     trailingControl: previous.trailingControl?.offsetBy(dx: dx, dy: dy))
-            } else { measured = nil }
+            } else {
+                measured = nil
+                searchStarted = now
+                if old?.id != target.id || old?.pid != target.pid { probe = nil }
+            }
         }
-        if now - lastSuccess > 0.65 { measured = nil }
+        // A missed AX sample says nothing about the width of a split pane.
+        // Hold the measured corner until this same window yields a new frame.
         layout()
         guard !settings, trusted, precise, !probing else { return }
+        if probe == nil { probe = ComposerProbe(pid: target.pid) }
+        guard let probe else { return }
         let generation = epoch, previous = measured?.box, split = sidePanel
         probing = true
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let result = ComposerProbe(pid: target.pid).measure(window: target.frame, previous: previous, split: split)
+        probeQueue.async { [weak self] in
+            let result = probe.measure(window: target.frame, previous: previous, split: split)
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 self.probing = false
@@ -359,7 +388,10 @@ private final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandle
                       NSWorkspace.shared.frontmostApplication?.processIdentifier == target.pid else { return }
                 if let result {
                     self.lastSuccess = self.now
-                    if self.measured != result { self.measured = result; self.layout() }
+                    if self.measured != result || self.placement != "measured" {
+                        self.measured = result
+                        self.layout()
+                    }
                 }
             }
         }
@@ -390,6 +422,13 @@ private final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandle
                           width: size.width, height: size.height).integral
             mode = "settings"
         } else {
+            // Give the first targeted probe time to complete before showing
+            // an approximate frame in a different pane on a Space change.
+            if precise && trusted && measured == nil && now - searchStarted < 0.30 {
+                if panel.isVisible { panel.orderOut(nil) }
+                setPlacement("hidden")
+                return
+            }
             var composer = measured ?? Composer.estimate(in: w, sidePanel: sidePanel, question: question, stacked: stacked)
             if question && composer.card == nil && w.height > 310 {
                 let box = composer.box
@@ -399,7 +438,11 @@ private final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandle
                                                 zoom: scale, transparentTail: tail) else { hide(); return }
             rect = aligned.frame
             factor = aligned.scale
-            mode = measured == nil ? "estimated" : "measured"
+            if measured != nil {
+                mode = now - lastSuccess > 0.65 ? "holding" : "measured"
+            } else {
+                mode = precise && !trusted ? "permission" : "estimated"
+            }
         }
         // Do not clamp to a different display or the Dock's visibleFrame.
         guard NSScreen.screens.contains(where: { $0.frame.intersects(rect) }) else { hide(); return }
@@ -419,11 +462,27 @@ private final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandle
         add(settings ? "关闭设置" : "设置…", #selector(toggleSettings))
         if plugin { add("锁定当前会话", #selector(toggleThread), checked: pinnedThread) }
         menu.addItem(.separator())
-        let state = placement == "measured" ? "实时贴靠" : placement == "hidden" ? "已隐藏" : "按窗口估算"
+        let state: String
+        switch placement {
+        case "measured": state = "实时贴靠"
+        case "holding": state = "保持上次实测位置"
+        case "hidden": state = "已隐藏"
+        case "permission": state = "等待授权"
+        default: state = precise ? "未找到输入框" : "按窗口估算"
+        }
         menu.addItem(withTitle: "对话框右上角 · " + state, action: nil, keyEquivalent: "")
         if plugin {
             add("实时跟随输入框", #selector(togglePrecision), checked: precise)
-            if precise && !trusted { add("授权辅助功能…", #selector(requestAccess)) }
+            if precise && !trusted {
+                if #available(macOS 27.3, *) {
+                    add("仅请求 ChatGPT 定位权限…", #selector(requestAccess))
+                    menu.addItem(withTitle: "Privacy & Security → System & App Protection Override",
+                                 action: nil, keyEquivalent: "")
+                    add("在访达中显示 Busy Codex", #selector(revealApp))
+                } else {
+                    add("授权辅助功能…", #selector(requestAccess))
+                }
+            }
         }
         add("估算布局 · 右侧分栏", #selector(toggleSidePanel), checked: sidePanel)
         add("估算布局 · 双排输入框", #selector(toggleStack), checked: stacked)
@@ -460,7 +519,8 @@ private final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandle
     @objc private func togglePrecision() {
         precise.toggle()
         epoch += 1
-        lastTrustCheck = -10
+        probe = nil
+        searchStarted = now
         measured = nil
         prefs.set(!precise, forKey: "disablePrecise")
         updateAnchor()
@@ -468,9 +528,10 @@ private final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandle
     }
     @objc private func requestAccess() {
         guard plugin, precise, !isolated else { return }
-        let key = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
-        _ = AXIsProcessTrustedWithOptions([key: true] as CFDictionary)
-        lastTrustCheck = -10
+        _ = AXIsProcessTrustedWithOptions(accessOptions(prompt: true) as CFDictionary)
+    }
+    @objc private func revealApp() {
+        NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
     }
     @objc private func resize(_ item: NSMenuItem) {
         scale = CGFloat(item.tag)

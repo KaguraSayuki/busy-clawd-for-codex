@@ -712,7 +712,7 @@ function worker() {
         display = "overlay";
       }
       if (Number.isInteger(ack.helpers)) drawn = ack.helpers;
-      if (["hidden", "estimated", "measured", "settings"].includes(ack.placement)) placement = ack.placement;
+      if (["hidden", "permission", "estimated", "measured", "holding", "settings"].includes(ack.placement)) placement = ack.placement;
       report();
     });
     send = (d) => {
