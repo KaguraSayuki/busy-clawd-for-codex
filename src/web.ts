@@ -1,18 +1,12 @@
 import type { Doing, Everyone, Look, Step } from './types'
 import { Engine, demoAt, labels } from './engine'
 import { chinese } from './zh'
-import { frame, COMPUTER, CHEER } from './art/scenes'
 import { type Part, HEIGHT } from './art/pixels'
 import { FRAME_MS } from './art/motion'
-import { CREWS } from './art/crews'
-import { ARRIVE } from './art/arrivals'
-import { IDLE } from './art/idles'
-import { SILLY } from './art/thoughts'
-import { SPENT } from './art/spent'
-import { MESSAGE, LETTER } from './art/mail'
-import { WARDROBE, NOBODY, everyoneFrom, favouritesFrom, isSameEveryone } from './art/wardrobe'
-import { type Kind, chosenFrom, isTicked, tick } from './art/repertoire'
-import { DAYS, clockOf, stepped, timetableFrom, wearsAt, whenText, MOST_ENTRIES } from './art/schedule'
+import { type Kind } from './art/repertoire'
+import { DAYS, clockOf, whenText, MOST_ENTRIES } from './art/schedule'
+import * as cloud from './cloud'
+import * as original from './clawd'
 
 declare global {
   interface Window {
@@ -41,15 +35,35 @@ function readPrefs(){
   catch{return {}}
 }
 const raw=readPrefs()
+// The uploaded renderer also understands additional Claude-specific states.
+// Both drivers own their mutable drawing state and share the Codex event subset.
+const clawd = original as unknown as typeof cloud
+const characters=['Clawd','Blue cloud','Peach cloud']
+const initial=native ? (['cloud','peach'].includes(raw.character) ? raw.character : 'clawd') : 'cloud'
+let art=initial==='clawd'?clawd:cloud
 const prefs={
-  everyone:everyoneFrom(raw.everyone??CREWS.classic), stars:favouritesFrom(raw.stars),
+  character:initial as 'clawd'|'cloud'|'peach',
+  everyone:art.everyoneFrom(raw.everyone??art.NOBODY), stars:art.favouritesFrom(raw.stars),
   limit:Number.isInteger(raw.limit)&&raw.limit>=0&&raw.limit<=5?raw.limit:5,
-  choices:chosenFrom(raw.choices), table:timetableFrom(raw.table),
-  peach:raw.peach===true,
+  choices:art.chosenFrom(raw.choices), table:art.timetableFrom(raw.table),
   motion:['always','still'].includes(raw.motion)?raw.motion:'system'
 }
-const current=()=>wearsAt(prefs.table,Date.now()).everyone??prefs.everyone
-const engine=new Engine(current(),prefs.choices,native||live)
+const current=()=>art.wearsAt(prefs.table,Date.now()).everyone??prefs.everyone
+let engine=new Engine(current(),prefs.choices,native||live,art)
+let latest:Doing|undefined
+function changeCharacter(i:number){
+  prefs.character=i===0?'clawd':i===1?'cloud':'peach'
+  const next=i===0?clawd:cloud
+  if(art!==next){
+    art=next
+    engine=new Engine(current(),prefs.choices,false,art)
+    if(latest)engine.update(latest)
+  }
+  last='';bounds=''
+  save()
+  render()
+  panel(true)
+}
 const reduced=matchMedia('(prefers-reduced-motion: reduce)')
 function apply(){
   engine.live.wants=current()
@@ -77,7 +91,7 @@ function draw(c:HTMLCanvasElement, parts:readonly Part[],width:number,height:num
   const ctx=c.getContext('2d')!
   ctx.clearRect(0,0,c.width,c.height)
   for(const [x,y,w,h,color] of parts){
-    ctx.fillStyle=prefs.peach ? (sunset[color] ?? color) : color
+    ctx.fillStyle=prefs.character==='peach' ? (sunset[color] ?? color) : color
     ctx.fillRect(Math.round((x+dx)*scale),Math.round((y+dy)*scale),Math.round(w*scale),Math.round(h*scale))
   }
 }
@@ -97,6 +111,7 @@ function render(){
   }
 }
 window.updateDoing=(d,hidden=false)=>{
+  latest=d
   engine.update(d)
   if(native && hidden) {
     // WebKit can suspend timers in a hidden Space. Settle crew changes here
@@ -180,10 +195,10 @@ function select(to:HTMLElement,name:string,options:string[],value:number,change?
   s.onchange=()=>change?.(s.selectedIndex)
   return s
 }
-function plan(step:Step){prefs.table=timetableFrom(stepped(prefs.table,step));save();panel()}
+function plan(step:Step){prefs.table=art.timetableFrom(art.stepped(prefs.table,step));save();panel()}
 function wear(everyone:Everyone){
-  prefs.everyone=everyoneFrom(everyone)
-  const active=wearsAt(prefs.table,Date.now()).span
+  prefs.everyone=art.everyoneFrom(everyone)
+  const active=art.wearsAt(prefs.table,Date.now()).span
   if(active)plan({is:'dressed',byHand:{id:active.entry.id,day:active.day,everyone:prefs.everyone}})
   else {save();panel(true)}
 }
@@ -191,10 +206,12 @@ function tile(to:HTMLElement,title:string,look:Look,click:()=>void,active:boolea
   const b=button(to,'',click,active)
   b.className='tile'
   const c=add(b,'canvas')
-  draw(c,frame('idle',0,0,undefined,undefined,0,undefined,false,{outfit:look}),54,36,-9,-12)
+  draw(c,art.frame('idle',0,0,undefined,undefined,0,undefined,false,{outfit:look}),54,36,-9,-12)
   add(b,'span',title)
 }
 function panel(keep=false){
+  const {CREWS,NOBODY,WARDROBE,everyoneFrom,favouritesFrom,isSameEveryone,ARRIVE,COMPUTER,CHEER,
+    SILLY,IDLE,MESSAGE,LETTER,SPENT,isTicked,toggle}=art
   const scroll=parent.scrollTop
   const nav=document.querySelector('nav')!
   nav.replaceChildren()
@@ -203,13 +220,8 @@ function panel(keep=false){
   const all=current()
   if(tab==='Wardrobe'){
     const top=row()
-    select(top,'Dress',['Codex',...Array.from({length:5},(_,i)=>'Agent '+(i+1))],who,i=>{who=i;panel()})
-    if(native) select(top,'Color',['Blue cloud','Peach cloud'],Number(prefs.peach),i=>{
-      prefs.peach=!!i
-      last=''
-      save()
-      panel(true)
-    })
+    select(top,'Dress',[art===clawd?'Clawd':'Codex',...Array.from({length:5},(_,i)=>'Agent '+(i+1))],who,i=>{who=i;panel()})
+    if(native) select(top,'Character',characters,prefs.character==='clawd'?0:prefs.character==='cloud'?1:2,changeCharacter)
     const look=who===0?all.him:all.minis[who-1]
     for(const s of ['hat','clothes','accessory'] as const)button(top,{hat:'Hats',clothes:'Clothes',accessory:'Extras'}[s],()=>{slot=s;panel()},s===slot)
     const saved=prefs.stars.some(star=>isSameEveryone(star,all))
@@ -229,7 +241,7 @@ function panel(keep=false){
     }
   } else if(tab==='Crews'||tab==='Favorites'){
     const fav=tab==='Favorites'
-    add(parent,'p',fav?'Save a crew in Wardrobe to keep its six outfits here.':'Choose a look for Codex and all five agents.')
+    add(parent,'p',fav?'Save a crew in Wardrobe to keep its six outfits here.':art===clawd?'为 Clawd 和五位小助手选择一套装扮。':'Choose a look for Codex and all five agents.')
     const grid=add(parent,'div','','grid')
     const teams=fav?prefs.stars.map((s,i)=>({...s,name:'Crew '+(i+1)})):[{...NOBODY,name:'Original'},...Object.values(CREWS)]
     for(const team of teams)tile(grid,team.name,team.him,()=>wear(team),isSameEveryone(team,all))
@@ -245,7 +257,7 @@ function panel(keep=false){
     for(const entry of prefs.table.entries){
       const line=row()
       const c=add(line,'canvas')
-      draw(c,frame('idle',0,0,undefined,undefined,0,undefined,false,{outfit:entry.everyone.him}),54,36,-9,-12)
+      draw(c,art.frame('idle',0,0,undefined,undefined,0,undefined,false,{outfit:entry.everyone.him}),54,36,-9,-12)
       c.className="thumb"
       add(line,'span',whenText(entry))
       button(line,entry.isOn?'On':'Off',()=>plan({is:'switched',id:entry.id,isOn:!entry.isOn}),entry.isOn)
@@ -266,7 +278,7 @@ function panel(keep=false){
         const label=add(list,'label'), check=add(label,'input')
         check.type='checkbox';check.checked=isTicked(kind,turn,prefs.choices)
         add(label,'span',turn.name)
-        check.onchange=()=>{prefs.choices=tick(kind,turn,prefs.choices);check.checked=isTicked(kind,turn,prefs.choices);save()}
+        check.onchange=()=>{prefs.choices=toggle(kind,turn,prefs.choices);check.checked=isTicked(kind,turn,prefs.choices);save()}
       }
     }
   }

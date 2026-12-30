@@ -1,15 +1,7 @@
 import type { Act, Doing, Everyone, OwnWork } from './types'
-import { nextArrival } from './art/arrivals'
-import { greet, press, step, typing } from './art/clicks'
-import { begin, betweenOf, dropOf, FRAMES_PER_TICK, hear, idleOf, move, stillOf, stillTimeOf, tick, timeOf } from './art/motion'
-import { paint, PER_COLUMN, PER_ROW, WIDTH, HELPER_WIDTH } from './art/pixels'
-import { deliver } from './art/post'
-import { type Chosen, pick, pickPlace, tickedOf } from './art/repertoire'
-import { COMPUTER, frame } from './art/scenes'
-import { SPENT } from './art/spent'
-import { SILLY } from './art/thoughts'
-import { NOBODY } from './art/wardrobe'
-
+import * as cloud from './cloud'
+import { WIDTH, HELPER_WIDTH, PER_COLUMN, PER_ROW } from './art/pixels'
+import type { Chosen } from './art/repertoire'
 export const idle: Doing = {act:'idle',task:null,computer:0,helpers:[],born:0}
 export const labels: Record<Act,string> = {
   idle:'Standing by', ponder:'Thinking', think:'Thinking', pause:'Paused', lost:'Disconnected',
@@ -37,16 +29,18 @@ export function demo(send:(doing:Doing)=>void) {
 }
 
 export class Engine {
-  live: ReturnType<typeof begin>
+  live: ReturnType<typeof cloud.begin>
   steps = 0
   limit = 5
   still = false
   private silly?: number
   private spent?: string
-  constructor(everyone:Everyone=NOBODY, choices:Chosen={}, arrive=true) {
+  constructor(everyone:Everyone=cloud.NOBODY, choices:Chosen={}, arrive=true, readonly art=cloud) {
+    const {begin,nextArrival}=art
     this.live=begin(idle,everyone,arrive?nextArrival(undefined,choices):undefined,5,choices,Date.now())
   }
   update(doing:Doing) {
+    const {COMPUTER,SILLY,SPENT,hear,tickedOf,pickPlace,pick}=this.art
     const {chosen,doing:previous}=this.live
     const allowed=tickedOf(COMPUTER,chosen)
     const computer=COMPUTER.turns.indexOf(allowed[doing.computer%allowed.length] ?? allowed[0])
@@ -68,6 +62,7 @@ export class Engine {
   }
   get width(){ return WIDTH + this.room * HELPER_WIDTH }
   advance() {
+    const {FRAMES_PER_TICK,tick,deliver,move,step}=this.art
     const {live,still}=this
     live.most=this.limit
     live.now=Date.now()
@@ -77,6 +72,7 @@ export class Engine {
     step(live,still)
   }
   draw(terminal?:'blocks'|'quarters') {
+    const {paint,greet,frame,stillTimeOf,timeOf,typing,dropOf,idleOf,stillOf,betweenOf}=this.art
     paint.isCoarse=!!terminal
     paint.isCoarsest=terminal==='quarters'
     const {live,still}=this
@@ -87,6 +83,6 @@ export class Engine {
       dropOf(live),still?undefined:idleOf(live),!still&&live.lids.shut>0,still?stillOf(live):betweenOf(live))
   }
   click(x:number,y:number) {
-    press(this.live,this.room,{type:'down',button:'left',x:0,y:0,fine:{x:x/PER_COLUMN,y:y/PER_ROW}},()=>this.draw())
+    this.art.press(this.live,this.room,{type:'down',button:'left',x:0,y:0,fine:{x:x/PER_COLUMN,y:y/PER_ROW}},()=>this.draw())
   }
 }

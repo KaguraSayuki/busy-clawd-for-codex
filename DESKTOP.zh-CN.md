@@ -1,6 +1,6 @@
 # Busy Codex 桌面版
 
-本地分支 `desktop-live` 基于 [RishiGitH/busy-codex](https://github.com/RishiGitH/busy-codex/tree/08566a3b12ee3c02e2a2d64c59982eae51b27b0a)。保留上游的像素云、服饰和团队动画。macOS 版增加了中文界面、晚霞橙云配色、会话锁定和右侧栏避让。
+本地分支 `desktop-live` 基于 [RishiGitH/busy-codex](https://github.com/RishiGitH/busy-codex/tree/08566a3b12ee3c02e2a2d64c59982eae51b27b0a)。macOS 浮窗默认使用 [busy-clawd](vendor/busy-clawd/README.md) 的橙色 Clawd。动作由本地 Codex 的任务状态驱动。网页预览、终端和独立安装的原生 Pets 继续使用原来的小云。
 
 ## 使用
 
@@ -10,7 +10,7 @@
 
 **首次使用实时定位**，在桌宠菜单里选择「授权辅助功能…」，在 macOS「系统设置 → 隐私与安全性 → 辅助功能」中仅为 Busy Codex 开启权限。回到对话后，菜单显示「对话框右上角 · 实时贴靠」即表示找到了输入框。无需录屏权限。插件更新后如果系统要求确认，选择当前版本的 Busy Codex.app。
 
-- **设置 → 衣柜** 可以选择经典蓝云或晚霞橙云，也能分别装扮五位小助手。**动作** 里可以调节助手数量。
+- **设置 → 衣柜 → 角色** 可以在 Clawd、经典蓝云和晚霞橙云之间切换。Clawd 有 59 顶帽子、55 套服装、38 件配饰和 23 套团队装扮。可分别装扮主角与五位小助手。**动作** 里可以调节助手数量。
 - **锁定当前会话** 会锁定此刻宠物正在展示的会话，直到取消或退出。默认优先跟随最近提交了消息且仍在工作的会话。仅切换聊天标签不会产生提交事件。
 - **实时跟随输入框** 按输入框、问答卡和按钮的边界调整位置。窗口、分栏与输入高度变化会触发重新定位。旧版的拖动偏移和自由悬浮设置不再生效。
 - **按窗口估算** 表示尚未获准、关闭了实时跟随，或客户端没有提供可用的控件边界。估算默认使用单行输入框。可用「估算布局 · 右侧分栏」切到近似对半分栏，或用「估算布局 · 双排输入框」适配展开状态。非标准分栏、缩放、多行文本或不同高度的卡片仍可能偏移。
@@ -40,4 +40,4 @@ codex plugin marketplace add "$PWD"
 codex plugin add busy-codex@busy-pets
 ```
 
-更新后按客户端提示重新审核有变更的钩子。卸载时先退出悬浮窗，再运行 `codex plugin remove busy-codex@busy-pets`。需要同时移除本地市场时再运行 `codex plugin marketplace remove busy-pets`。上述命令保留本地开发仓库。
+即使启动命令与目录不变，更新绘制代码后客户端也可能把钩子标为 `modified`。请按提示重新审核。卸载时先退出悬浮窗，再运行 `codex plugin remove busy-codex@busy-pets`。需要同时移除本地市场时再运行 `codex plugin marketplace remove busy-pets`。上述命令保留本地开发仓库。

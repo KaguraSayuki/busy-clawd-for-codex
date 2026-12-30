@@ -2,7 +2,7 @@
 
 # Busy Codex
 
-本机开发分支的安装、会话跟随和窗口控制见 [macOS 桌面版使用说明](DESKTOP.zh-CN.md)。下方为上游项目介绍。
+本机分支的 macOS 浮窗默认显示原版 Clawd，衣柜中仍可切换小云。安装、会话跟随和窗口控制见 [macOS 桌面版使用说明](DESKTOP.zh-CN.md)。下方为上游项目介绍。
 
 A pixel cloud that acts out your local Codex work. When subagents join, each gets a tiny laptop.
 
