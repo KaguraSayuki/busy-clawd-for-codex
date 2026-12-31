@@ -43,6 +43,15 @@ struct Composer: Equatable {
         }?.rect
     }
 
+    // Persistent can wrap the real composer in an equally wide group with a
+    // spare status/queue row. Both groups end at the same bottom edge.
+    private static let statusRow: CGFloat = 32
+    private static func isInnerBox(_ child: CGRect, of outer: CGRect) -> Bool {
+        child.height >= 42 && abs(child.maxY - outer.maxY) <= 2
+            && abs(child.minX - outer.minX) <= 3 && abs(child.maxX - outer.maxX) <= 3
+            && abs(child.minY - outer.minY - statusRow) <= 2
+    }
+
     static func containerIndex(_ nodes: [Control], in w: CGRect, previous: CGRect?) -> Int? {
         let text = editor(nodes, in: w)
         var best: (index: Int, score: CGFloat)?
@@ -63,8 +72,12 @@ struct Composer: Equatable {
                     && (8...42).contains(min(b.midX - r.minX, r.maxX - b.midX))
             }
             guard containsEditor || (aligned && (hasEndButton || sameColumn)) else { continue }
-            // The inner row and outer stack can share a baseline. Prefer the
-            // taller of those groups, not a scroll viewport ending above it.
+            // A thumbnail is part of the input. A spare row above an already
+            // complete, bottom-aligned input is not. Never cache that wrapper.
+            if nodes.prefix(index).contains(where: { child in
+                child.isContainer && isInnerBox(child.rect, of: r)
+                    && (text.map { child.rect.insetBy(dx: -2, dy: -2).contains($0) } ?? true)
+            }) { continue }
             var score = abs(w.maxY - r.maxY - 16) * 6 + max(0, 44 - r.height) * 2
             score += abs(r.width - (previous?.width ?? 736)) * 0.03
             score -= min(r.height, 900) / 1000
@@ -72,6 +85,31 @@ struct Composer: Equatable {
             if best == nil || score < best!.score { best = (index, score) }
         }
         return best?.index
+    }
+
+    // If AX flattened the inner box or a cached group gained a status row,
+    // require corroborating geometry before trimming. In particular a normal
+    // 98 pt composer and a multiline editor do not get a global offset.
+    static func visibleBox(_ r: CGRect, evidence: [Control]) -> CGRect {
+        guard r.height >= 42 + statusRow else { return r }
+        for item in evidence {
+            let c = item.rect
+            if item.isContainer && isInnerBox(c, of: r) { return c }
+            let inset = c.minX - r.minX
+            let preview = item.isThumbnail && (6...20).contains(inset)
+                && abs(c.minY - r.minY - inset - statusRow) <= 3
+            let edit = item.isEditor && (6...22).contains(inset) && c.maxY <= r.maxY
+                && abs(c.minY - r.minY - 15 - statusRow) <= 3
+            // The centered progress pill straddles the top of the wrapper,
+            // ending 8 pt above the actual rounded rectangle.
+            let pill = (item.isButton || item.isContainer) && abs(c.midX - r.midX) < 12
+                && c.width < r.width * 0.65 && (26...40).contains(c.height)
+                && c.minY < r.minY && abs(c.maxY + 8 - r.minY - statusRow) <= 2
+            if preview || edit || pill {
+                return CGRect(x: r.minX, y: r.minY + statusRow, width: r.width, height: r.height - statusRow)
+            }
+        }
+        return r
     }
 
     static func input(_ nodes: [Control], in w: CGRect, previous: CGRect? = nil) -> CGRect? {
@@ -102,8 +140,7 @@ struct Composer: Equatable {
     func includingPreview(_ nodes: [Control], in w: CGRect) -> Composer {
         guard let preview = nodes.first(where: {
             let r = $0.rect
-            return ($0.role == "AXImage" || $0.isButton || $0.isContainer)
-                && (62...180).contains(r.height) && abs(r.width - r.height) <= 8
+            return $0.isThumbnail
                 && (6...20).contains(r.minX - box.minX)
                 && (-12...12).contains(r.maxY - box.minY)
         })?.rect else { return self }
@@ -131,8 +168,16 @@ struct Composer: Equatable {
                r.height >= 54, r.height < window.height * 0.66,
                r.height > (result.card?.height ?? 0) {
                 result.card = r
+            } else if item.isContainer, abs(r.midX - box.midX) < 16,
+                      abs(r.width - box.width) < 36, (22..<54).contains(r.height),
+                      nodes.contains(where: { $0.isButton && $0.rect.midX > box.midX + 40
+                          && r.contains(CGPoint(x: $0.rect.midX, y: $0.rect.midY)) }) {
+                // A visible queued item has actions on the right. An empty
+                // slot of the same dimensions must not lift the companion.
+                if r.minY < (result.trailingControl?.minY ?? box.minY) { result.trailingControl = r }
             } else if item.isButton && r.width <= box.width * 0.48 && r.width >= 14 && r.height >= 12 &&
-                        r.height <= 48 && r.maxX > box.midX + 40 && r.maxX <= box.maxX + 2 {
+                        r.height <= 48 && r.midX > box.midX + 40 && r.maxX <= box.maxX + 2 &&
+                        r.minY < (result.trailingControl?.minY ?? box.minY) {
                 result.trailingControl = r
             }
         }
@@ -174,6 +219,10 @@ struct Control {
     let rect: CGRect
     var isEditor: Bool { role == "AXTextArea" || role == "AXTextField" || role == "AXComboBox" }
     var isButton: Bool { role == "AXButton" || role == "AXMenuButton" || role == "AXPopUpButton" }
+    var isThumbnail: Bool {
+        (role == "AXImage" || isButton || isContainer)
+            && (62...180).contains(rect.height) && abs(rect.width - rect.height) <= 8
+    }
     var isContainer: Bool { ["AXGroup", "AXForm", "AXScrollArea", "AXSection", "AXLayoutArea"].contains(role) }
 }
 
@@ -208,6 +257,11 @@ func verifyGeometry() {
     let image = Control(role: "AXImage", rect: CGRect(x: 652.5, y: 1058, width: 122, height: 122))
     let row = Control(role: "AXGroup", rect: plain)
     let stack = Control(role: "AXGroup", rect: attached)
+    let reserved = Control(role: "AXGroup", rect: CGRect(x: 640.5, y: 1144, width: 736, height: 130))
+    let reservedWithImage = Control(role: "AXGroup", rect: CGRect(x: 640.5, y: 1014, width: 736, height: 260))
+    let pill = Control(role: "AXButton", rect: CGRect(x: 942.5, y: 1134, width: 132, height: 34))
+    let queued = Control(role: "AXGroup", rect: CGRect(x: 640.5, y: 1140, width: 736, height: 32))
+    let remove = Control(role: "AXButton", rect: CGRect(x: 1342.5, y: 1144, width: 24, height: 24))
     let main = Control(role: "AXGroup", rect: CGRect(x: 260, y: 44, width: 1496, height: 1246))
     let side = Control(role: "AXGroup", rect: CGRect(x: 1770, y: 1160, width: 262, height: 114))
     precondition(Composer.input([short, row], in: w) == plain)
@@ -220,6 +274,28 @@ func verifyGeometry() {
     precondition(Composer.input([glyph], in: w, previous: plain) == nil)
     precondition(Composer.input([side], in: w, previous: plain) == nil)
     precondition(Composer.input([send, row], in: w, previous: attached) == plain)
+    // A live status/queue wrapper added 32 pt of blank space to both observed
+    // Persistent layouts. Plain chat and the otherwise identical Ultra layout
+    // already had correct edges. Check cold and cached measurements separately.
+    for (inner, wrapper) in [(row, reserved), (stack, reservedWithImage)] {
+        precondition(Composer.input([short, inner, wrapper], in: w) == inner.rect)
+        precondition(Composer.input([send, inner, wrapper], in: w) == inner.rect)
+        precondition(Composer.input([inner, wrapper], in: w, previous: wrapper.rect) == inner.rect)
+        precondition(Composer.visibleBox(wrapper.rect, evidence: [inner]) == inner.rect)
+        precondition(Composer.visibleBox(inner.rect, evidence: [short, image, pill]) == inner.rect)
+        precondition(Composer.visibleBox(wrapper.rect, evidence: []) == wrapper.rect)
+    }
+    precondition(Composer.visibleBox(one.box, evidence: [inline]) == one.box)
+    precondition(Composer.visibleBox(reserved.rect, evidence: [pill]) == plain)
+    precondition(Composer.visibleBox(reserved.rect, evidence: [short]) == plain)
+    precondition(Composer.visibleBox(reservedWithImage.rect, evidence: [image]) == attached)
+    precondition(Composer.input([send, row, stack, reservedWithImage], in: w) == attached)
+    let noQueue = Composer(box: plain).withOverlays([queued, pill], in: w)
+    let queue = Composer(box: plain).withOverlays([remove, queued, pill], in: w)
+    precondition(noQueue == Composer(box: plain))
+    precondition(queue.trailingControl == queued.rect)
+    precondition(queue.layout(window: w, top: 1290, units: 96, zoom: 2)?.frame.minY == 150)
+    precondition(noQueue.layout(window: w, top: 1290, units: 96, zoom: 2)?.frame.minY == 114)
     precondition(Composer(box: plain).includingPreview([image], in: w).box == attached)
     precondition(Composer(box: plain).matchesToolbar([plus, send]))
     precondition(!Composer(box: plain).matchesToolbar([plus, footer]))
@@ -407,19 +483,30 @@ final class ComposerProbe {
                 if fallback != nil && point.y < w.maxY - 60 { break }
             }
         }
-        func above(_ p: CGPoint) -> [Control] {
-            guard w.contains(p) else { return [] }
-            return chain(from: hit(p), limit: 9).map(\.control)
+        func sample(_ p: CGPoint, limit: Int = 9) -> [Control] {
+            guard inBudget, w.contains(p) else { return [] }
+            return chain(from: hit(p), limit: limit).map(\.control)
         }
         // Do not abandon a newly visible preview just because neither the
         // old editor nor its group could be hit on this particular frame.
+        // Normalize only a freshly measured group. Never trim the same cached
+        // row a second time, or move a box inferred from the editor alone.
+        if let raw = body, raw.height >= 74 {
+            let center = sample(CGPoint(x: raw.midX, y: raw.minY + 6), limit: 5)
+            var visible = Composer.visibleBox(raw, evidence: center)
+            if visible == raw {
+                let inside = sample(CGPoint(x: raw.minX + 65, y: raw.minY + 56), limit: 6)
+                visible = Composer.visibleBox(raw, evidence: inside)
+            }
+            body = visible
+        }
         let live = body ?? fallback
         guard let box = live ?? lastRow ?? previous, Composer.validBox(box, in: w) else { return nil }
         if live != nil { lastRow = box }
         var result = Composer(box: box)
         // In a flattened tree a preview sits above the text row, even if the
         // editor's frame did not move. Check this before looking for the card.
-        let left = above(CGPoint(x: box.minX + 65, y: box.minY - 32))
+        let left = sample(CGPoint(x: box.minX + 65, y: box.minY - 32))
         result = result.includingPreview(left, in: w)
         if live == nil && result.box == box {
             // A footer alone cannot tell us whether the editor got taller.
@@ -428,8 +515,9 @@ final class ComposerProbe {
                   result.matchesToolbar(buttons) else { return nil }
         }
         var overlays = result.box == box ? left :
-            above(CGPoint(x: result.box.minX + 65, y: result.box.minY - 32))
-        overlays += above(CGPoint(x: result.box.maxX - min(80, box.width / 4), y: result.box.minY - 12))
+            sample(CGPoint(x: result.box.minX + 65, y: result.box.minY - 32))
+        overlays += sample(CGPoint(x: result.box.maxX - 22, y: result.box.minY - 18))
+        overlays += sample(CGPoint(x: result.box.maxX - min(80, box.width / 4), y: result.box.minY - 12))
         return result.withOverlays(overlays, in: w)
     }
 }
