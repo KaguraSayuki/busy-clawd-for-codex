@@ -1,12 +1,15 @@
 import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, readdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
-import type { Act, Cut, Doing, Mail, OwnWork, Shell, Spent } from './types'
+import type { Act, Cut, Desk, Doing, Mail, OwnWork, Shell, Spent } from './types'
+import type { Receipts } from './receipts'
 
 export type WatchOptions = {
   home?: string; cwd?: string; session?: string
   // Desktop controls stay in memory. Thread IDs never cross the WebKit bridge.
   pinCurrent?: () => boolean
+  parallel?: () => boolean
+  receipts?: (now: number) => Receipts | undefined
   pendingMs?: number
 }
 const POLL = 350
@@ -43,6 +46,7 @@ type Track = {
   shell?: Shell; spent?: Spent; cut?: Cut; compacted?: boolean
   openCalls: Set<string>
   question?: string
+  turnID?: string
   agents: Map<string, Agent>
   mail: { id: number; way: Mail['way']; target?: string }[]
 }
@@ -127,6 +131,7 @@ function consume(t: Track, record: Fields, now: number, nextMail: () => number) 
     case 'task_started':
     case 'turn_started':
       t.turn = time
+      t.turnID = str(p.turn_id)
       t.task = null
       t.computer = (t.computer + 1) % 5
       t.mail = []
@@ -147,6 +152,7 @@ function consume(t: Track, record: Fields, now: number, nextMail: () => number) 
     case 'agent_reasoning': show(t.task ? 'think' : 'ponder'); break
     case 'task_complete':
     case 'turn_complete':
+      t.turnID = str(p.turn_id) || t.turnID
       if (!t.spent && !t.cut) show('done', 4400)
       break
     case 'turn_aborted':
@@ -330,7 +336,7 @@ function update(path: string, previous: Track | undefined, now: number, nextMail
 }
 
 type Root = Pick<Track, 'id' | 'cwd' | 'latest' | 'mtime' | 'turn' | 'prompted' | 'activity' | 'agents' | 'mail' | 'active' | 'act' |
-  'until' | 'task' | 'question' | 'computer' | 'compacted' | 'shell' | 'spent'>
+  'until' | 'task' | 'question' | 'computer' | 'compacted' | 'shell' | 'spent' | 'turnID'>
 
 // Resolve a close or failure before ranking sessions. Otherwise a finished agent
 // can keep its parent selected when another chat still has real work to show.
@@ -377,7 +383,7 @@ function select(all: Track[], options: WatchOptions, now: number, current: strin
     roots.push({ id, cwd: child.cwd, latest: 0, mtime: 0, turn: 0, activity: 0, agents: new Map(), mail: [],
       active: true, act: 'team', until: 0, task: null, computer: 0 })
   }
-  const selected = roots
+  const ranked = roots
     .filter(t => !options.cwd || (t.cwd && resolve(t.cwd) === resolve(options.cwd)))
     .map(t => crew(t, children.get(t.id) ?? [], now, limit))
     .sort((a, b) => Number(b.rank > 0) - Number(a.rank > 0) ||
@@ -386,8 +392,8 @@ function select(all: Track[], options: WatchOptions, now: number, current: strin
       b.rank - a.rank ||
       // Keep a live crew together while two parents and their helpers alternate writes.
       (a.rank === 3 ? Number(b.root.id === current) - Number(a.root.id === current) : 0) ||
-      b.latest - a.latest || b.root.mtime - a.root.mtime)[0]
-  return { selected, children }
+      b.latest - a.latest || b.root.mtime - a.root.mtime)
+  return { ranked, children }
 }
 
 const idle = (): Doing => ({ act: 'idle', task: null, computer: 0, helpers: [], born: 0 })
@@ -399,6 +405,8 @@ export function watch(options: WatchOptions, emit: (doing: Doing) => void): () =
   let pinned = ''
   const tracks = new Map<string, Track>()
   const ids = new Map<string, number>()
+  const seats = new Map<string, number>()
+  let nextSeat = 0
   let born = 0, mail = 0, lastScan = 0, previous = '', current = ''
   const nextMail = () => ++mail
   const number = (key: string) => {
@@ -433,11 +441,10 @@ export function watch(options: WatchOptions, emit: (doing: Doing) => void): () =
     }
     const all = [...tracks.values()].filter(t => now - t.latest <= STALE || (pending(t) && fresh(t, now, limit)))
     pinned = options.pinCurrent?.() ? (pinned || current) : ''
-    const { selected, children } = select(all, pinned ? {...options, session:pinned} : options, now, current, limit)
+    const { ranked, children } = select(all, options, now, current, limit)
+    const selected = pinned ? ranked.find(c => c.root.id === pinned) : ranked[0]
     current = selected?.root.id ?? ''
-    const doing = idle()
-    if (selected) {
-      const { root, agents, rank } = selected
+    const activity = ({root, agents, rank}: ReturnType<typeof crew>): Doing => {
       let act = root.act
       if (root.until && now >= root.until) act = root.active ? 'think' : 'idle'
       // Don't replay a finished response on first opening the companion.
@@ -461,10 +468,39 @@ export function watch(options: WatchOptions, emit: (doing: Doing) => void): () =
       }
       if (helpers.length && (act === 'think' || act === 'ponder' || act === 'idle' || act === 'done')) act = 'team'
       const notes = root.mail.map(({ id, way, target }) => ({ id, way, ...(target && { to: number(target) }) }))
-      Object.assign(doing, { act, task: act === 'idle' ? null : root.task, computer: root.computer, born,
+      return { act, task: act === 'idle' ? null : root.task, computer: root.computer, born,
         helpers: helpers.sort((a, b) => a - b), cut, tiny, mail: notes, isCompacted: root.compacted,
         shell: root.shell, spent: act === 'spent' ? root.spent : undefined,
-        ...(root.question && {question:true}) })
+        ...(root.question && {question:true}) }
+    }
+    const doing = selected ? activity(selected) : idle()
+    if (options.parallel?.()) {
+      const receipts = options.receipts?.(now)
+      const desks = new Map<string, Desk>()
+      const add = (id: string, state: Doing, unread = false) => {
+        if (!seats.has(id)) seats.set(id, ++nextSeat)
+        desks.set(id, {...state, seat:seats.get(id)!, ...(unread && {unread:true})})
+      }
+      for (const group of ranked) {
+        const {root, rank} = group
+        const receipt = receipts?.get(root.id)
+        const published = !!root.turnID && receipt?.published === root.turnID
+        // A running follow-up owns the same seat as its previous unread turn.
+        // Keep the normal finish pose while publication is catching up.
+        if (rank || (seats.has(root.id) && root.act === 'done' && root.until > now && !published && !receipt?.unread)) {
+          add(root.id, group === selected ? doing : activity(group))
+        }
+      }
+      // Receipts outlive the short JSONL discovery window. A successful read
+      // or archive removes just its desk, even when another chat is pinned.
+      for (const [id, receipt] of receipts ?? []) {
+        if (!receipt.unread || desks.has(id) || (options.session && id !== options.session)) continue
+        if (options.cwd && !ranked.some(c => c.root.id === id)) continue
+        add(id, idle(), true)
+      }
+      for (const id of seats.keys()) if (!desks.has(id)) seats.delete(id)
+      if (!pinned) doing.desks = [...desks.values()].sort((a,b) => a.seat - b.seat)
+      else if (desks.has(pinned)) doing.desks = [desks.get(pinned)!]
     }
     const key = JSON.stringify(doing)
     if (previous !== key) {

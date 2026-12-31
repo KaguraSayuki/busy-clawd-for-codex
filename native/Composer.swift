@@ -7,6 +7,7 @@ struct Composer: Equatable {
     var box: CGRect
     var card: CGRect? = nil
     var trailingControl: CGRect? = nil
+    var centerGap: CGFloat? = nil
     var edge: CGRect { card ?? box }
 
     static func estimate(in window: CGRect, sidePanel: Bool, question: Bool, stacked: Bool = false) -> Composer {
@@ -228,33 +229,42 @@ struct Composer: Equatable {
         return result
     }
 
+    // The middle control can grow with the elapsed time. Don't change the
+    // vertical anchor on this hit path, which also intersects the transcript.
+    func protectedWidth(_ nodes: [Control], wrapped: Bool) -> CGFloat? {
+        var width: CGFloat = 0
+        for item in nodes {
+            let r = item.rect, d = abs(r.midX - box.midX)
+            guard item.isButton || item.isContainer, d <= 12, (22...48).contains(r.height),
+                  (20...max(260, box.width * 0.55)).contains(r.width),
+                  (2...28).contains(box.minY - r.maxY) else { continue }
+            width = max(width, r.width + d * 2 + 16)
+        }
+        if width > 0 { return width.rounded(.up) }
+        // When only the label or the status wrapper was exposed, leave
+        // room for a full-size pill. Unknown is different from free space.
+        if wrapped || nodes.isEmpty || nodes.contains(where: {
+            $0.role == "AXStaticText" && abs($0.rect.midX - box.midX) <= 24 &&
+                abs(box.minY - $0.rect.midY - 25) <= 4 && $0.rect.width < 230
+        }) { return nil }
+        return 0
+    }
+
     struct Layout {
         var frame: CGRect
-        var scale: CGFloat
+        var gap: CGFloat
     }
-    // Reserve the middle for the running-time pill. No part of the scene,
-    // including helpers or transparent hit areas, can leave the host window.
-    func layout(window: CGRect, top: CGFloat, units: CGFloat, zoom: CGFloat,
-                transparentTail: CGFloat = 0) -> Layout? {
+    // The renderer packs whole desks and helpers inside this transparent
+    // strip. Its width no longer depends on the previous animation frame.
+    func layout(window: CGRect, top: CGFloat, zoom: CGFloat) -> Layout? {
         let r = edge.intersection(window)
         let baseline = card == nil ? min(r.minY, trailingControl?.minY ?? r.minY) : r.minY
         let space = baseline - window.minY - 6
-        guard !r.isNull, r.width >= 140, space >= 30, units >= 96 else { return nil }
-        let margin = min(22, r.width * 0.045)
-        let centerGap = min(96, r.width * 0.19)
-        let lane = r.width / 2 - centerGap - margin
-        let tail = max(0, min(40, transparentTail))
-        let baseScale = min(zoom, space / 48, (r.width - margin) / units,
-                            max(lane, min(96, r.width - margin * 2)) / (units - tail))
-        // Keep pixel grid uniform in the browser even when we shrink a crew.
-        let scale = floor(baseScale * 16) / 16
-        guard scale >= 0.25 else { return nil }
-        let w = ceil(units * scale), h = ceil(48 * scale)
-        // Use the artwork's right edge. The idle pose has no monitor and
-        // otherwise leaves a 40-pixel hole where the monitor would have been.
-        let x = min(window.maxX - w, max(r.minX, r.maxX - margin - w + tail * scale)).rounded()
-        let y = (top - baseline).rounded()
-        return Layout(frame: CGRect(x: x, y: y, width: w, height: h), scale: scale)
+        guard !r.isNull, r.width >= 140, space >= 30 else { return nil }
+        let w = floor(r.width), h = floor(min(zoom * 48, space))
+        let gap = card == nil ? min(w - 16, centerGap ?? min(192, w - 64)) : 0
+        return Layout(frame: CGRect(x: r.minX.rounded(), y: (top - baseline).rounded(),
+                                    width: w, height: h), gap: gap)
     }
 }
 
@@ -343,8 +353,14 @@ func verifyGeometry() {
     let queue = base.withOverlays([remove, queued], in: w)
     precondition(noQueue == Composer(box: plain))
     precondition(queue.trailingControl == queued.rect)
-    precondition(queue.layout(window: w, top: 1290, units: 96, zoom: 2)?.frame.minY == 150)
-    precondition(noQueue.layout(window: w, top: 1290, units: 96, zoom: 2)?.frame.minY == 114)
+    precondition(queue.layout(window: w, top: 1290, zoom: 2)?.frame.minY == 150)
+    precondition(noQueue.layout(window: w, top: 1290, zoom: 2)?.frame.minY == 114)
+    precondition(base.protectedWidth([pill, reserved], wrapped: true) == 148)
+    precondition(base.protectedWidth([reserved], wrapped: true) == nil)
+    precondition(base.protectedWidth([main], wrapped: false) == 0)
+    precondition(base.layout(window: w, top: 1290, zoom: 1.5)?.gap == 192)
+    let timer = Control(role: "AXGroup", rect: CGRect(x: 926.5, y: 1134, width: 164, height: 34))
+    precondition(base.protectedWidth([timer], wrapped: false) == 180)
     // Screenshot regressions: scrolling a Bash block or expanded command
     // used to move the feet up 112 or 234 pt. A separate right-side icon
     // beside an empty queue could independently introduce a 32 pt shift.
@@ -376,32 +392,28 @@ func verifyGeometry() {
                           width: plain.width, height: plain.height + CGFloat(delta))
         let outer = Control(role: "AXGroup", rect: rect)
         precondition(Composer.input([short, outer], in: w, previous: plain) == rect)
-        let scene = Composer(box: rect).layout(window: w, top: 1290, units: 96, zoom: 2)!
+        let scene = Composer(box: rect).layout(window: w, top: 1290, zoom: 2)!
         precondition(scene.frame.minY == 1290 - rect.minY)
-        precondition(abs(scene.frame.maxX - (plain.maxX - 22)) <= 0.5)
+        precondition(abs(scene.frame.maxX - plain.maxX) <= 0.5)
     }
     for form in [one, two, card, raised] {
-        for helpers in 0...5 {
-            for zoom in 1...4 {
-                let units = CGFloat(96 + helpers * 38)
-                let pose = form.layout(window: w, top: 1290, units: units, zoom: CGFloat(zoom))!
-                precondition(w.contains(pose.frame))
-                precondition(pose.frame.maxX == form.edge.maxX - 22)
-                precondition(pose.frame.minY == 1290 - (form == raised ? 1210 : form.edge.minY))
-                precondition(pose.frame.minX >= form.edge.midX + 95)
-            }
+        for zoom: CGFloat in [1, 1.5, 2, 3, 4] {
+            let pose = form.layout(window: w, top: 1290, zoom: zoom)!
+            precondition(w.contains(pose.frame))
+            precondition(pose.frame.maxX == form.edge.maxX)
+            precondition(pose.frame.minY == 1290 - (form == raised ? 1210 : form.edge.minY))
+            precondition(pose.frame.height == zoom * 48)
+            precondition(pose.gap == (form.card == nil ? 192 : 0))
         }
     }
-    let normal = one.layout(window: w, top: 1290, units: 96, zoom: 2)!
-    let idle = one.layout(window: w, top: 1290, units: 96, zoom: 2, transparentTail: 40)!
-    precondition(normal.frame.maxX == idle.frame.maxX - 80 && normal.frame.minY == idle.frame.minY)
+    let normal = one.layout(window: w, top: 1290, zoom: 2)!
     let moved = w.offsetBy(dx: -2056, dy: 65)
     let shifted = Composer.estimate(in: moved, sidePanel: false, question: false)
-    precondition(shifted.layout(window: moved, top: 1290, units: 96, zoom: 2)?.frame ==
+    precondition(shifted.layout(window: moved, top: 1290, zoom: 2)?.frame ==
                  normal.frame.offsetBy(dx: -2056, dy: -65))
     let narrow = CGRect(x: 0, y: 0, width: 410, height: 320)
     let compact = Composer.estimate(in: narrow, sidePanel: false, question: true)
-    precondition(narrow.contains(compact.layout(window: narrow, top: 320, units: 286, zoom: 4)!.frame))
+    precondition(narrow.contains(compact.layout(window: narrow, top: 320, zoom: 4)!.frame))
 }
 
 // Confined to the probe queue for the life of one foreground Codex window.
@@ -640,6 +652,11 @@ final class ComposerProbe {
         overlay(anchor == box ? left : sample(CGPoint(x: anchor.minX + 65, y: anchor.minY - 32)))
         overlay(sample(CGPoint(x: anchor.maxX - 22, y: anchor.minY - 18)))
         overlay(sample(CGPoint(x: anchor.maxX - min(80, anchor.width / 4), y: anchor.minY - 12)))
+        if result.card == nil {
+            let center = sample(CGPoint(x: anchor.midX, y: anchor.minY - 25), limit: 6)
+            let wrapped = owners.contains { Composer.isInnerBox(anchor, of: $0.control.rect) }
+            result.centerGap = result.protectedWidth(center.map(\.control), wrapped: wrapped)
+        }
         return result
     }
 }

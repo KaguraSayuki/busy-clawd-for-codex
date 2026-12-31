@@ -71,18 +71,22 @@ export class Engine {
     move(live,this.room,still)
     step(live,still)
   }
-  draw(terminal?:'blocks'|'quarters') {
+  draw(terminal?:'blocks'|'quarters', separate=false) {
     const {paint,greet,frame,stillTimeOf,timeOf,typing,dropOf,idleOf,stillOf,betweenOf}=this.art
     paint.isCoarse=!!terminal
     paint.isCoarsest=terminal==='quarters'
     const {live,still}=this
     greet(live,still)
     const shown=still&&live.shown ? {...live.shown,t:18}:live.shown
+    let helpers=still?live.helpers.map(h=>({...h,age:60,isBlinking:false})):typing(live)
+    // A helper walking between adjacent virtual slots must not appear half
+    // on each side of a physical control. Keep the original walking pose.
+    if (separate) helpers=helpers.map(h=>Number.isInteger(h.place)?h:{...h,place:Math.round(h.place)})
     return frame(live.scene,still?stillTimeOf(live):timeOf(live), live.computer, shown,
-      {helpers:still?live.helpers.map(h=>({...h,age:60,isBlinking:false})):typing(live),room:this.room,most:this.limit,tiny:live.tiny},
+      {helpers,room:this.room,most:this.limit,tiny:live.tiny},
       dropOf(live),still?undefined:idleOf(live),!still&&live.lids.shut>0,still?stillOf(live):betweenOf(live))
   }
-  click(x:number,y:number) {
-    this.art.press(this.live,this.room,{type:'down',button:'left',x:0,y:0,fine:{x:x/PER_COLUMN,y:y/PER_ROW}},()=>this.draw())
+  click(x:number,y:number,separate=false) {
+    this.art.press(this.live,this.room,{type:'down',button:'left',x:0,y:0,fine:{x:x/PER_COLUMN,y:y/PER_ROW}},()=>this.draw(undefined,separate))
   }
 }

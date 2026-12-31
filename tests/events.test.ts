@@ -4,6 +4,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { watch, type WatchOptions } from '../src/events'
+import { receiptReader } from '../src/receipts'
+import { DatabaseSync } from 'node:sqlite'
 import type { Doing } from '../src/types'
 
 function fixture(t: TestContext) {
@@ -33,6 +35,91 @@ function fixture(t: TestContext) {
   const event = (type: string, extra = {}, id = 'root') => append(id, line('event_msg', { type, ...extra }))
   return { home, file, frames, line, append, start, run, tick, event }
 }
+
+test('parallel seats keep their actions, helpers and identity across replies, unread completion and read', t=>{
+  const {start,event,run,tick,frames}=fixture(t)
+  const markers=new Map<string,{published:string;unread:boolean}>()
+  let pin=false,parallel=true
+  start('alpha')
+  start('beta')
+  start('helper',{parent_thread_id:'alpha'})
+  start('hidden',{thread_source:'guardian_review'})
+  event('task_started',{turn_id:'turn-alpha'},'alpha')
+  event('task_started',{turn_id:'turn-beta'},'beta')
+  event('exec_command_begin',{},'alpha')
+  event('web_search_begin',{},'beta')
+  run({parallel:()=>parallel,pinCurrent:()=>pin,receipts:()=>markers})
+  const first=tick().desks!
+  assert.equal(first.length,2)
+  const a=first.find(d=>d.act==='command')!, b=first.find(d=>d.act==='web')!
+  assert.equal(a.helpers.length,1)
+  assert.equal(b.helpers.length,0)
+  event('user_message',{},'beta')
+  assert.deepEqual(tick().desks!.map(d=>d.seat),first.map(d=>d.seat))
+  pin=true
+  assert.deepEqual(tick().desks!.map(d=>d.seat),[b.seat])
+  event('task_complete',{},'helper')
+  event('task_complete',{turn_id:'turn-alpha'},'alpha')
+  markers.set('alpha',{published:'turn-alpha',unread:true})
+  pin=false
+  assert.deepEqual(tick().desks!.filter(d=>d.unread).map(d=>d.seat),[a.seat])
+  event('task_started',{turn_id:'follow-up'},'alpha')
+  assert.equal(tick().desks!.find(d=>d.seat===a.seat)?.unread,undefined)
+  assert.equal(tick().desks!.length,2)
+  event('task_complete',{turn_id:'follow-up'},'alpha')
+  markers.set('alpha',{published:'turn-alpha',unread:false})
+  assert.equal(tick().desks!.length,2,'previous turn is not a read of the new result')
+  markers.set('alpha',{published:'follow-up',unread:true})
+  event('task_complete',{turn_id:'turn-beta'},'beta')
+  markers.set('beta',{published:'turn-beta',unread:true})
+  assert.equal(tick().desks!.filter(d=>d.unread).length,2)
+  parallel=false
+  assert.equal(tick().desks,undefined)
+  parallel=true
+  t.mock.timers.setTime(Date.now()+40*60_000)
+  assert.equal(tick(2100).desks!.length,2)
+  markers.set('alpha',{published:'follow-up',unread:false})
+  assert.deepEqual(tick().desks!.map(d=>d.seat),[b.seat])
+  markers.set('beta',{published:'turn-beta',unread:false})
+  const last=tick()
+  assert.deepEqual(last.desks,[])
+  assert.equal(last.act,'idle')
+  assert.doesNotMatch(JSON.stringify(frames),/alpha|beta|follow-up|hidden|turn-/)
+})
+
+test('local read receipts survive a restart and a missing database, never revive old, archived or child threads',t=>{
+  const {home,start,event,run,tick}=fixture(t)
+  const path=join(home,'state_5.sqlite')
+  const db=new DatabaseSync(path)
+  t.after(()=>db.close())
+  db.exec(`CREATE TABLE thread_read_receipts(thread_id TEXT PRIMARY KEY,first_unread_turn TEXT,last_published_turn TEXT);
+    CREATE TABLE threads(id TEXT PRIMARY KEY,thread_source TEXT,archived INTEGER,updated_at_ms INTEGER);`)
+  const reader=receiptReader(home,home)
+  assert.equal(reader(Date.now())?.size,0)
+  const add=(id:string,kind='user',archived=0,at=Date.now()+2000)=>{
+    db.prepare('INSERT INTO threads VALUES (?,?,?,?)').run(id,kind,archived,at)
+    db.prepare('INSERT INTO thread_read_receipts VALUES (?,?,?)').run(id,'unread','published')
+  }
+  add('root')
+  add('child','subagent')
+  add('archived','user',1)
+  add('history','user',0,Date.now()-100_000)
+  start('root')
+  event('task_complete',{turn_id:'published'})
+  const stop=run({parallel:()=>true,receipts:reader})
+  assert.equal(tick(1400).desks!.filter(x=>x.unread).length,1)
+  stop()
+  t.mock.timers.setTime(Date.now()+3600_000)
+  const resumed=receiptReader(home,home)
+  run({parallel:()=>true,receipts:resumed})
+  assert.equal(tick().desks!.length,1)
+  db.exec('ALTER TABLE thread_read_receipts RENAME TO migrating')
+  assert.equal(tick(1400).desks!.length,1)
+  db.exec('ALTER TABLE migrating RENAME TO thread_read_receipts')
+  assert.equal(db.prepare('SELECT first_unread_turn AS turn FROM thread_read_receipts WHERE thread_id=?').get('root')?.turn,'unread')
+  db.exec("UPDATE thread_read_receipts SET first_unread_turn=NULL WHERE thread_id='root'")
+  assert.equal(tick(2800).desks!.length,0)
+})
 
 test('inline question cards stay raised after async receipt and clear on reply, output or abort', t => {
   const {line,append,start,run,tick,event}=fixture(t)

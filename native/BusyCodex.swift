@@ -7,6 +7,7 @@ private let plugin = args.count >= 3 && args[1] == "--plugin-bridge"
 private let smoke = !plugin && args.dropFirst(2).contains("--smoke-test")
 private let isolated = smoke || (plugin && args.dropFirst(3).contains("--test"))
 private let targetID = "com.openai.codex"
+private let zoomLevels: [CGFloat] = [1, 1.5, 2, 3, 4]
 private let html = plugin ? Bundle.main.bundleURL.deletingLastPathComponent().appendingPathComponent("index.html")
     : URL(fileURLWithPath: args.dropFirst().first ?? "").standardizedFileURL.resolvingSymlinksInPath()
 
@@ -79,16 +80,17 @@ private final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandle
     private var status: NSStatusItem?
     private var view: WKWebView!
     private var scale: CGFloat = 2
-    private var width: CGFloat = 96
-    private var hit: CGRect?
+    private var helpers = 0
+    private var mains = 0
+    private var hits: [CGRect] = []
+    private var viewport: [String: CGFloat] = [:]
+    private var parallel = true
     private var pinnedThread = false
     private var sidePanel = false
     private var stacked = false
     private var precise = true
     private var trusted = false
     private var question = false
-    private var factor: CGFloat = 2
-    private var tail: CGFloat = 0
     private var placement = "hidden"
     private var window: Target?
     private var measured: Composer?
@@ -116,7 +118,7 @@ private final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandle
         if isolated { config.websiteDataStore = .nonPersistent() }
         let bridge = config.userContentController
         bridge.add(self, name: "busy")
-        if let saved = prefs.string(forKey: "busy-codex"),
+        if !isolated, let saved = prefs.string(forKey: "busy-codex"),
            let data = try? JSONEncoder().encode(saved) {
             bridge.addUserScript(WKUserScript(
                 source: "window.busyPrefs = \(String(decoding: data, as: UTF8.self));",
@@ -140,10 +142,10 @@ private final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandle
         sidePanel = prefs.bool(forKey: "sidePanel")
         stacked = prefs.bool(forKey: "stacked")
         precise = plugin && !isolated && !prefs.bool(forKey: "disablePrecise")
-        if (1...4).contains(prefs.integer(forKey: "scale")) {
-            scale = CGFloat(prefs.integer(forKey: "scale"))
-        }
-        panel.setContentSize(NSSize(width: width * scale, height: 48 * scale))
+        let savedScale = CGFloat(prefs.double(forKey: "scale"))
+        if !isolated && zoomLevels.contains(savedScale) { scale = savedScale }
+        panel.ignoresMouseEvents = true
+        panel.setContentSize(NSSize(width: 96 * scale, height: 48 * scale))
         var page = URLComponents(url: html, resolvingAgainstBaseURL: false)!
         page.queryItems = [URLQueryItem(name: "native", value: "1")]
         view.loadFileURL(page.url!, allowingReadAccessTo: html.deletingLastPathComponent())
@@ -180,12 +182,10 @@ private final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandle
         }
     }
 
-    // Report the rendered canvas width, including agents playing their exit animation.
-    // No session information or settings travel back over the plugin's stdout pipe.
-    private func reportWidth(ready: Bool = false) {
+    // Only anonymous counts, placement and the display mode cross back.
+    private func reportCrew(ready: Bool = false) {
         guard plugin && loaded else { return }
-        let count = Int((width - 96) / 38)
-        let line = #"{"ready":\#(ready),"helpers":\#(count),"placement":"\#(placement)"}"#
+        let line = #"{"ready":\#(ready),"helpers":\#(helpers),"mains":\#(mains),"parallel":\#(parallel),"placement":"\#(placement)"}"#
         FileHandle.standardOutput.write(Data((line + "\n").utf8))
     }
 
@@ -208,12 +208,14 @@ private final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandle
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         webView.evaluateJavaScript("""
             typeof window.updateDoing === 'function' && typeof window.showSettings === 'function'
+                && typeof window.resizeCrew === 'function' && typeof window.setParallel === 'function'
                 && document.body.classList.contains('floating') && !!document.querySelector('#actor')
             """) { [weak self] result, error in
                 guard let self else { return }
                 guard result as? Bool == true else { fail(error?.localizedDescription ?? "native UI failed to load") }
                 self.loaded = true
-                self.reportWidth(ready: true)
+                self.reportCrew(ready: true)
+                if !isolated { self.layout() }
                 if let latest = self.latest { self.receive(latest) }
                 if smoke { self.smokeTest() }
             }
@@ -227,9 +229,11 @@ private final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandle
                   accessOptions(prompt: true)[key] as? String == "com.openai.codex" else { fail("targeted access") }
         }
         guard !panel.collectionBehavior.contains(.canJoinAllSpaces), !panel.isVisible,
-              panel.collectionBehavior.contains(.fullScreenAuxiliary) else { fail("Space isolation") }
+              panel.collectionBehavior.contains(.fullScreenAuxiliary),
+              makeMenu().item(withTitle: "大小 1.5×") != nil else { fail("Space isolation or zoom menu") }
         // Exercise the bridge without opening a window or changing the user's choices.
         receive(["act": "command", "task": "command", "computer": 0, "helpers": [], "born": 0])
+        updateViewport(["width":736, "height":72, "gap":180, "zoom":1.5])
         view.evaluateJavaScript("""
             (() => {
                 if (location.search !== '?native=1' || !document.body.classList.contains('floating')) return false;
@@ -237,11 +241,35 @@ private final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandle
                 window.showSettings(true);
                 const ok = !document.body.classList.contains('floating') &&
                     document.querySelectorAll('#panel canvas').length > 1;
+                document.querySelector('nav button:last-child').click();
+                if (!document.getElementById('parallel').checked) return false;
+                document.getElementById('parallel').click();
+                if (document.getElementById('parallel').checked) return false;
+                window.setParallel(true);
+                if (!document.getElementById('parallel').checked) return false;
                 document.getElementById('close').click();
+                const actor = document.getElementById('actor');
+                const current = {act:'command',task:'command',computer:1,helpers:[1,2,3],born:3};
+                const unread = {act:'idle',task:null,computer:0,helpers:[],born:0,seat:2,unread:true};
+                const doing = {...current,desks:[{...current,seat:1},unread]};
+                for (let i=0;i<84;i++) window.updateDoing(doing,true);
+                if (actor.width !== 1472 || actor.height !== 144) return false;
+                const pixels = actor.getContext('2d').getImageData(0,0,actor.width,actor.height).data;
+                let dot = false, left = false, right = false;
+                for (let p=0;p<pixels.length;p+=4) {
+                    if (!pixels[p+3]) continue;
+                    const x = p/4 % actor.width;
+                    if (x>=556 && x<916) return false;
+                    if (pixels[p]===255 && pixels[p+1]===77 && pixels[p+2]===82) dot=true;
+                    if (x<556) left=true;
+                    if (x>=916) right=true;
+                }
+                if (!dot || !left || !right) return false;
                 return ok && document.body.classList.contains('floating');
             })()
-            """) { result, error in
-            guard result as? Bool == true else { fail(error?.localizedDescription ?? "native UI failed") }
+            """) { [weak self] result, error in
+            guard result as? Bool == true, self?.mains == 2, self?.helpers == 3,
+                  self?.parallel == true else { fail(error?.localizedDescription ?? "native UI failed") }
             if !plugin { print("Busy Codex WebKit smoke test passed") }
             exit(0)
         }
@@ -252,6 +280,8 @@ private final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandle
                  withError error: Error) { fail(error.localizedDescription) }
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         loaded = false
+        viewport = [:]
+        hits = []
         setSettings(false)
         webView.reload()
     }
@@ -266,18 +296,22 @@ private final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandle
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
         guard message.frameInfo.isMainFrame, let data = message.body as? [String: Any] else { return }
-        if let bounds = data["hit"] as? [Double], bounds.count == 4 {
-            let bounds = CGRect(x: bounds[0], y: bounds[1], width: bounds[2], height: bounds[3])
-            hit = bounds
-            // Snap to a stable extent for poses without the computer.
-            let blank = width - bounds.maxX
-            let nextTail: CGFloat = blank >= 40 ? 40 : (blank >= 28 ? 28 : 0)
-            if nextTail != tail { tail = nextTail; if !settings { layout() } }
+        if let boxes = data["hits"] as? [[Double]] {
+            hits = boxes.compactMap { b in
+                guard b.count == 4, b.allSatisfy({ $0.isFinite }), b[2] > 0, b[3] > 0 else { return nil }
+                return CGRect(x: b[0], y: b[1], width: b[2], height: b[3])
+            }
+            updatePointer()
         }
-        if let value = data["width"] as? Double, value != width, (96...286).contains(value) {
-            width = value
-            if !settings { layout() }
-            reportWidth()
+        if let h = data["helpers"] as? Int, let m = data["mains"] as? Int, h != helpers || m != mains {
+            helpers = h
+            mains = m
+            reportCrew()
+        }
+        if let value = data["parallel"] as? Bool, value != parallel {
+            parallel = value
+            reportCrew()
+            status?.menu = makeMenu()
         }
         if !isolated {
             if let value = data["settings"] as? Bool { setSettings(value) }
@@ -293,7 +327,7 @@ private final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandle
     private func setPlacement(_ value: String) {
         guard placement != value else { return }
         placement = value
-        reportWidth()
+        reportCrew()
         status?.menu = makeMenu()
     }
 
@@ -367,7 +401,8 @@ private final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandle
                 let dx = target.frame.minX - old.frame.minX, dy = target.frame.minY - old.frame.minY
                 measured = Composer(box: previous.box.offsetBy(dx: dx, dy: dy),
                                     card: previous.card?.offsetBy(dx: dx, dy: dy),
-                                    trailingControl: previous.trailingControl?.offsetBy(dx: dx, dy: dy))
+                                    trailingControl: previous.trailingControl?.offsetBy(dx: dx, dy: dy),
+                                    centerGap: previous.centerGap)
             } else {
                 measured = nil
                 searchStarted = now
@@ -389,7 +424,11 @@ private final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandle
                 self.probing = false
                 guard self.epoch == generation, self.window == target, !self.settings, self.precise,
                       NSWorkspace.shared.frontmostApplication?.processIdentifier == target.pid else { return }
-                if let result {
+                if var result {
+                    if result.centerGap == nil, let previous = self.measured,
+                       previous.box.width == result.box.width, let gap = previous.centerGap, gap >= 140 {
+                        result.centerGap = gap
+                    }
                     self.lastSuccess = self.now
                     if self.measured != result || self.placement != "measured" {
                         self.measured = result
@@ -403,11 +442,26 @@ private final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandle
     @objc private func refresh() {
         ticks += 1
         if ticks % 2 == 0 { updateAnchor() }
-        guard !settings, panel.isVisible, let hit else { return }
+        updatePointer()
+    }
+
+    private func updatePointer() {
+        guard !settings, panel.isVisible else { return }
         let point = panel.mouseLocationOutsideOfEventStream
-        let local = NSPoint(x: point.x / factor, y: 48 - point.y / factor)
-        let ignore = !hit.insetBy(dx: -2, dy: -2).contains(local)
+        let local = NSPoint(x: point.x, y: panel.frame.height - point.y)
+        // Never turn the space between the two groups into a click target.
+        let inGap = abs(local.x - panel.frame.width / 2) < (viewport["gap"] ?? 0) / 2
+        let ignore = inGap || !hits.contains { $0.contains(local) }
         if panel.ignoresMouseEvents != ignore { panel.ignoresMouseEvents = ignore }
+    }
+
+    private func updateViewport(_ size: [String: CGFloat]) {
+        guard loaded, size != viewport else { return }
+        viewport = size
+        hits = []
+        panel.ignoresMouseEvents = true
+        view.callAsyncJavaScript("window.resizeCrew(size)", arguments: ["size": size],
+                                 in: nil, in: .page, completionHandler: nil)
     }
 
     private func layout() {
@@ -437,10 +491,9 @@ private final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandle
                 let box = composer.box
                 composer.card = CGRect(x: box.minX, y: box.minY - 161, width: box.width, height: 153)
             }
-            guard let aligned = composer.layout(window: w, top: top, units: width,
-                                                zoom: scale, transparentTail: tail) else { hide(); return }
+            guard let aligned = composer.layout(window: w, top: top, zoom: scale) else { hide(); return }
             rect = aligned.frame
-            factor = aligned.scale
+            updateViewport(["width": rect.width, "height": rect.height, "gap": aligned.gap, "zoom": scale])
             if measured != nil {
                 mode = now - lastSuccess > 0.65 ? "holding" : "measured"
             } else {
@@ -463,7 +516,10 @@ private final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandle
             item.state = checked ? .on : .off
         }
         add(settings ? "关闭设置" : "设置…", #selector(toggleSettings))
-        if plugin { add("锁定当前会话", #selector(toggleThread), checked: pinnedThread) }
+        if plugin {
+            add("每个并行对话一只主 Clawd", #selector(toggleParallel), checked: parallel)
+            add("锁定当前会话", #selector(toggleThread), checked: pinnedThread)
+        }
         menu.addItem(.separator())
         let state: String
         switch placement {
@@ -473,7 +529,7 @@ private final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandle
         case "permission": state = "等待授权"
         default: state = precise ? "未找到输入框" : "按窗口估算"
         }
-        menu.addItem(withTitle: "对话框右上角 · " + state, action: nil, keyEquivalent: "")
+        menu.addItem(withTitle: "输入框上沿 · " + state, action: nil, keyEquivalent: "")
         if plugin {
             add("实时跟随输入框", #selector(togglePrecision), checked: precise)
             if precise && !trusted {
@@ -490,8 +546,9 @@ private final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandle
         add("估算布局 · 右侧分栏", #selector(toggleSidePanel), checked: sidePanel)
         add("估算布局 · 双排输入框", #selector(toggleStack), checked: stacked)
         menu.addItem(.separator())
-        for factor in 1...4 {
-            add("大小 \(factor)×", #selector(resize(_:)), checked: scale == CGFloat(factor), tag: factor)
+        for (index, factor) in zoomLevels.enumerated() {
+            let name = factor == 1.5 ? "1.5" : String(Int(factor))
+            add("大小 \(name)×", #selector(resize(_:)), checked: scale == factor, tag: index)
         }
         menu.addItem(.separator())
         add("退出 Busy Codex", #selector(quit))
@@ -506,6 +563,9 @@ private final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandle
         let message = pinnedThread ? "{\"pin\":true}" : "{\"pin\":false}"
         FileHandle.standardOutput.write(Data((message + "\n").utf8))
         status?.menu = makeMenu()
+    }
+    @objc private func toggleParallel() {
+        view.evaluateJavaScript("window.setParallel(\(!parallel))")
     }
     @objc private func toggleSidePanel() {
         sidePanel.toggle()
@@ -537,8 +597,8 @@ private final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandle
         NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
     }
     @objc private func resize(_ item: NSMenuItem) {
-        scale = CGFloat(item.tag)
-        prefs.set(item.tag, forKey: "scale")
+        scale = zoomLevels[item.tag]
+        prefs.set(Double(scale), forKey: "scale")
         layout()
         status?.menu = makeMenu()
     }
@@ -549,7 +609,7 @@ private final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandle
     private func setSettings(_ value: Bool) {
         guard value != settings else { return }
         settings = value
-        panel.ignoresMouseEvents = false
+        panel.ignoresMouseEvents = !value
         panel.hasShadow = settings
         layout()
         if settings { panel.makeKeyAndOrderFront(nil) } else { panel.resignKey() }

@@ -1,5 +1,6 @@
 import type { Doing, Everyone, Look, Step } from './types'
 import { Engine, demoAt, labels } from './engine'
+import { compose, locate, type Layout, type Viewport } from './stage'
 import { chinese } from './zh'
 import { type Part, HEIGHT } from './art/pixels'
 import { FRAME_MS } from './art/motion'
@@ -12,6 +13,8 @@ declare global {
   interface Window {
     webkit?: { messageHandlers:{busy:{postMessage:(o:object)=>void}} }
     updateDoing:(d:Doing,hidden?:boolean)=>void
+    resizeCrew:(size:Viewport)=>void
+    setParallel:(value:boolean)=>void
     showSettings:(open:boolean)=>void
     busyPrefs?:string
   }
@@ -45,11 +48,16 @@ const prefs={
   character:initial as 'clawd'|'cloud'|'peach',
   everyone:art.everyoneFrom(raw.everyone??art.NOBODY), stars:art.favouritesFrom(raw.stars),
   limit:Number.isInteger(raw.limit)&&raw.limit>=0&&raw.limit<=5?raw.limit:5,
+  parallel:raw.parallel!==false,
   choices:art.chosenFrom(raw.choices), table:art.timetableFrom(raw.table),
   motion:['always','still'].includes(raw.motion)?raw.motion:'system'
 }
 const current=()=>art.wearsAt(prefs.table,Date.now()).everyone??prefs.everyone
 let engine=new Engine(current(),prefs.choices,native||live,art)
+let seats=new Map<number,Engine>()
+let actors=[{engine,unread:false}]
+let viewport:Viewport={width:736,height:96,gap:192,zoom:2}
+let layout:Layout|undefined
 let latest:Doing|undefined
 function changeCharacter(i:number){
   prefs.character=i===0?'clawd':i===1?'cloud':'peach'
@@ -57,7 +65,9 @@ function changeCharacter(i:number){
   if(art!==next){
     art=next
     engine=new Engine(current(),prefs.choices,false,art)
-    if(latest)engine.update(latest)
+    seats.clear()
+    actors=[{engine,unread:false}]
+    if(latest)sync(latest)
   }
   last='';bounds=''
   save()
@@ -65,12 +75,13 @@ function changeCharacter(i:number){
   panel(true)
 }
 const reduced=matchMedia('(prefers-reduced-motion: reduce)')
-function apply(){
-  engine.live.wants=current()
-  engine.live.chosen=prefs.choices
-  engine.limit=prefs.limit
-  engine.still=prefs.motion==='still'||(prefs.motion==='system'&&reduced.matches)
+function configure(actor:Engine){
+  actor.live.wants=current()
+  actor.live.chosen=prefs.choices
+  actor.limit=prefs.limit
+  actor.still=prefs.motion==='still'||(prefs.motion==='system'&&reduced.matches)
 }
+function apply(){for(const {engine} of actors)configure(engine)}
 reduced.addEventListener('change',apply)
 apply()
 setInterval(apply,15000)
@@ -85,44 +96,84 @@ const sunset: Record<string,string> = {
   '#d4d8ff':'#ffe0ba','#acaeff':'#ffbb8c','#819fff':'#fa9867','#607ff9':'#ef764b',
   '#4964f5':'#d65940','#343fca':'#932d32','#3d52df':'#a3372e','#4155ff':'#a83a35'
 }
-function draw(c:HTMLCanvasElement, parts:readonly Part[],width:number,height:number,dx=0,dy=0){
-  const scale=4
+function draw(c:HTMLCanvasElement, parts:readonly Part[],width:number,height:number,dx=0,dy=0,scale=4){
   if(c.width!==width*scale||c.height!==height*scale){c.width=width*scale;c.height=height*scale}
   const ctx=c.getContext('2d')!
   ctx.clearRect(0,0,c.width,c.height)
   for(const [x,y,w,h,color] of parts){
     ctx.fillStyle=prefs.character==='peach' ? (sunset[color] ?? color) : color
-    ctx.fillRect(Math.round((x+dx)*scale),Math.round((y+dy)*scale),Math.round(w*scale),Math.round(h*scale))
+    const left=Math.round((x+dx)*scale),top=Math.round((y+dy)*scale)
+    ctx.fillRect(left,top,Math.round((x+dx+w)*scale)-left,Math.round((y+dy+h)*scale)-top)
   }
 }
 let last='',bounds='',width=0
 function render(){
+  if(native){
+    const pictures=actors.map(({engine,unread})=>{
+      engine.advance()
+      return {parts:engine.draw(undefined,true),room:engine.room,unread}
+    })
+    const hash=JSON.stringify(pictures)
+    if(last===hash)return
+    last=hash
+    const scene=compose(pictures,viewport)
+    layout=scene.layout
+    draw(canvas,scene.parts,viewport.width,viewport.height,0,0,2)
+    const info={hits:scene.hits,helpers:pictures.reduce((n,p)=>n+p.room,0),mains:actors.length}
+    const signature=JSON.stringify(info)
+    if(bounds!==signature){bounds=signature;post(info)}
+    return
+  }
   engine.advance()
   const parts=engine.draw()
   const hash=JSON.stringify(parts)
   if(last===hash&&width===engine.width)return
   last=hash
   draw(canvas,parts,engine.width,HEIGHT)
-  if(width!==engine.width){width=engine.width;post({width})}
-  if(native&&parts.length){
-    const x=Math.min(...parts.map(([x])=>x)), y=Math.min(...parts.map(([,y])=>y))
-    const hit=[x,y,Math.max(...parts.map(([x,,w])=>x+w))-x,Math.max(...parts.map(([,y,,h])=>y+h))-y]
-    if(bounds!==String(hit)){bounds=String(hit);post({hit})}
-  }
+  width=engine.width
+}
+window.resizeCrew=size=>{
+  viewport=size
+  last=bounds=''
+  render()
+}
+function sync(d:Doing,hidden=false){
+  const {desks,...single}=d
+  const group=native && prefs.parallel && desks?.length ? desks : [{...single,seat:0,unread:false}]
+  const next=new Map<number,Engine>()
+  actors=group.map(state=>{
+    const actor=seats.get(state.seat) ??
+      (next.size===0 && (seats.size===0 || seats.has(0) || state.seat===0)
+        ? engine : new Engine(current(),prefs.choices,false,art))
+    next.set(state.seat,actor)
+    configure(actor)
+    actor.update(state)
+    // WebKit can suspend timers in a hidden Space. Settle crew changes here
+    // so returning to Codex never replays an old group of departing helpers.
+    if(native && hidden){
+      const expected=Math.min(actor.limit,state.helpers.length)
+      for(let i=0;i<150&&actor.room!==expected;i++)actor.advance()
+    }
+    return {engine:actor,unread:state.unread===true}
+  })
+  seats=next
+  engine=actors[0].engine
+  if(native)render()
 }
 window.updateDoing=(d,hidden=false)=>{
   latest=d
-  engine.update(d)
-  if(native && hidden) {
-    // WebKit can suspend timers in a hidden Space. Settle crew changes here
-    // so returning to Codex never replays an old group of departing helpers.
-    const expected=Math.min(engine.limit,d.helpers.length)
-    for(let i=0;i<150&&engine.room!==expected;i++)engine.advance()
-    render()
-  }
+  sync(d,hidden)
   get('status').textContent=localise(labels[d.act])
   canvas.setAttribute('aria-label',localise(labels[d.act])+(native?'，点按挥手。':'. Click to wave.'))
 }
+window.setParallel=value=>{
+  prefs.parallel=value
+  save()
+  post({parallel:value})
+  if(latest)sync(latest)
+  if(!document.body.classList.contains('floating'))panel(true)
+}
+if(native)post({parallel:prefs.parallel})
 window.showSettings=open=>{
   document.body.classList.toggle('floating',!open&&native)
   if(open)panel()
@@ -136,6 +187,13 @@ get('mode').textContent=native?'设置':live?'Live':'Preview'
 get('next').hidden=native||live
 canvas.onclick=e=>{
   const r=canvas.getBoundingClientRect()
+  if(native&&layout){
+    const ratio=Math.min(r.width/viewport.width,r.height/viewport.height)
+    const at=locate(layout,(e.clientX-r.left-r.width/2)/ratio+viewport.width/2,
+      (e.clientY-r.bottom)/ratio+viewport.height)
+    if(at)actors[at.desk].engine.click(at.x,at.y,true)
+    return
+  }
   const scale=Math.min(r.width/engine.width,r.height/HEIGHT)
   engine.click((e.clientX-r.left-r.width/2)/scale+engine.width/2,(e.clientY-r.bottom)/scale+HEIGHT)
 }
@@ -270,6 +328,15 @@ function panel(keep=false){
     select(top,'Animation',['System motion','Always animate','Hold still'],modes.indexOf(prefs.motion),i=>{prefs.motion=modes[i];save()})
     select(top,'Agent limit',['Hide agents','1 agent','2 agents','3 agents','4 agents','5 agents'],prefs.limit,i=>{prefs.limit=i;save()})
     button(top,'Reset motion',()=>{prefs.choices={};prefs.limit=5;prefs.motion='system';save();panel()})
+    if(native){
+      const label=add(parent,'label'), toggleParallel=add(label,'input')
+      toggleParallel.id='parallel'
+      toggleParallel.type='checkbox'
+      toggleParallel.checked=prefs.parallel
+      toggleParallel.onchange=()=>window.setParallel(toggleParallel.checked)
+      add(label,'span','每个并行对话一只主 Clawd')
+      add(parent,'p','未读时保留带红点的主角。全部读完后留一只待机。锁定当前会话时只显示该对话。')
+    }
     for(const kind of [ARRIVE,COMPUTER,CHEER,SILLY,IDLE,MESSAGE,LETTER,SPENT] as Kind[]){
       const fold=add(parent,'details')
       add(fold,'summary',kind.title)

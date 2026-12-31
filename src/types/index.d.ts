@@ -27,7 +27,7 @@ export type Spent = { how: string; isAtDesk: boolean; from: number; until?: numb
  * this think, if it lasts. `spent` is there while the account is out of usage. `copy` says how many times he was loaded
  * afresh, once he was. An older version may have left them out.
  */
-export type Doing = {
+export type Activity = {
   act: Act
   task: OwnWork | null
   computer: number
@@ -45,6 +45,10 @@ export type Doing = {
   spent?: Spent
   copy?: number
 }
+
+/** A seat is a process-local animation identity, never a Codex thread ID. */
+export type Desk = Activity & { seat: number; unread?: boolean }
+export type Doing = Activity & { desks?: readonly Desk[] }
 
 /** What someone has on: a thing in each slot, by the name it has in `wardrobe.ts`, or nothing in it. */
 export type Look = { hat?: string; clothes?: string; accessory?: string }

@@ -7139,29 +7139,149 @@
       move3(live2, this.room, still);
       step3(live2, still);
     }
-    draw(terminal) {
+    draw(terminal, separate = false) {
       const { paint: paint3, greet: greet3, frame: frame3, stillTimeOf: stillTimeOf3, timeOf: timeOf4, typing: typing3, dropOf: dropOf3, idleOf: idleOf3, stillOf: stillOf3, betweenOf: betweenOf3 } = this.art;
       paint3.isCoarse = !!terminal;
       paint3.isCoarsest = terminal === "quarters";
       const { live: live2, still } = this;
       greet3(live2, still);
       const shown = still && live2.shown ? { ...live2.shown, t: 18 } : live2.shown;
+      let helpers = still ? live2.helpers.map((h) => ({ ...h, age: 60, isBlinking: false })) : typing3(live2);
+      if (separate) helpers = helpers.map((h) => Number.isInteger(h.place) ? h : { ...h, place: Math.round(h.place) });
       return frame3(
         live2.scene,
         still ? stillTimeOf3(live2) : timeOf4(live2),
         live2.computer,
         shown,
-        { helpers: still ? live2.helpers.map((h) => ({ ...h, age: 60, isBlinking: false })) : typing3(live2), room: this.room, most: this.limit, tiny: live2.tiny },
+        { helpers, room: this.room, most: this.limit, tiny: live2.tiny },
         dropOf3(live2),
         still ? void 0 : idleOf3(live2),
         !still && live2.lids.shut > 0,
         still ? stillOf3(live2) : betweenOf3(live2)
       );
     }
-    click(x, y) {
-      this.art.press(this.live, this.room, { type: "down", button: "left", x: 0, y: 0, fine: { x: x / PER_COLUMN, y: y / PER_ROW } }, () => this.draw());
+    click(x, y, separate = false) {
+      this.art.press(this.live, this.room, { type: "down", button: "left", x: 0, y: 0, fine: { x: x / PER_COLUMN, y: y / PER_ROW } }, () => this.draw(void 0, separate));
     }
   };
+
+  // src/stage.ts
+  function main(picture6, desk) {
+    const base = picture6.room * HELPER_WIDTH;
+    let first = WIDTH, last2 = 0;
+    for (const [x, , w] of picture6.parts) {
+      if (x + w <= base) continue;
+      first = Math.min(first, x - base);
+      last2 = Math.max(last2, x + w - base);
+    }
+    const left = first >= 8 ? 8 : 0;
+    const right = last2 <= 56 ? 56 : last2 <= 68 ? 68 : WIDTH;
+    return { desk, helper: 0, start: base + left, units: right - left };
+  }
+  var total = (slots) => slots.reduce((n, s) => n + s.units, 0);
+  function split(mains, minis, lane, zoom) {
+    const widths = /* @__PURE__ */ new Map([[mains[0].units, [0]]]);
+    for (let i = 1; i < mains.length; i++) {
+      for (const [width2, indices] of [...widths]) {
+        const sum = width2 + mains[i].units;
+        if (!widths.has(sum)) widths.set(sum, [...indices, i]);
+      }
+    }
+    const full = total(mains) + total(minis);
+    let best = -1, cost = Infinity, right = [], count = 0;
+    for (const [width2, indices] of widths) {
+      for (let n = 0; n <= minis.length; n++) {
+        const used = width2 + n * HELPER_WIDTH;
+        const scale = Math.min(zoom, lane / Math.max(used, full - used));
+        const imbalance = Math.abs(minis.length - 2 * n) * HELPER_WIDTH + Math.abs(mains.length - 2 * indices.length) * WIDTH + Math.abs(full - 2 * used) / full;
+        if (scale > best || scale === best && imbalance < cost) {
+          best = scale;
+          cost = imbalance;
+          right = indices;
+          count = n;
+        }
+      }
+    }
+    const chosen = new Set(right);
+    const order = [...minis].sort((a, b) => Number(chosen.has(b.desk)) - Number(chosen.has(a.desk)));
+    return {
+      right: [...mains.filter((s) => chosen.has(s.desk)), ...order.slice(0, count)],
+      left: [...mains.filter((s) => !chosen.has(s.desk)), ...order.slice(count)]
+    };
+  }
+  function arrange(pictures, { width: width2, height, gap: gap3, zoom }) {
+    const mains = pictures.map(main);
+    const minis = pictures.flatMap(({ room }, desk) => Array.from({ length: room }, (_, i) => ({
+      desk,
+      helper: i + 1,
+      start: (room - i - 1) * HELPER_WIDTH,
+      units: HELPER_WIDTH
+    })));
+    const cap2 = Math.min(zoom, height / HEIGHT);
+    const lane = gap3 ? (width2 - gap3) / 2 : width2;
+    const { left, right } = gap3 && mains.length ? split(mains, minis, lane, cap2) : { left: [], right: [...mains, ...minis] };
+    const scale = Math.min(cap2, lane / Math.max(1, total(left), total(right)));
+    const places = [];
+    const inset = Math.min(22, width2 * 0.045);
+    let end = width2 - Math.min(inset, Math.max(0, lane - total(right) * scale));
+    let remaining = right.filter((s) => s.helper).length;
+    for (const s of right) {
+      if (gap3 && s.helper) {
+        end = width2 - lane + remaining * HELPER_WIDTH * scale;
+        remaining--;
+      }
+      end -= s.units * scale;
+      places.push({ ...s, x: end, side: "right" });
+    }
+    let x = Math.max(0, lane - total(left) * scale);
+    if (left[0]?.helper === 0) x = Math.min(inset, x);
+    remaining = left.filter((s) => s.helper).length;
+    for (const s of left) {
+      if (s.helper) {
+        x = lane - remaining * HELPER_WIDTH * scale;
+        remaining--;
+      }
+      places.push({ ...s, x, side: "left" });
+      x += s.units * scale;
+    }
+    return { places, scale, y: height - HEIGHT * scale };
+  }
+  function compose(pictures, viewport2) {
+    const layout2 = arrange(pictures, viewport2);
+    const { scale, y } = layout2;
+    const parts = [];
+    const hits = [];
+    for (const slot2 of layout2.places) {
+      const { start, units, x, desk, helper } = slot2;
+      const picture6 = pictures[desk];
+      let l = Infinity, t = Infinity, r3 = -Infinity, b = -Infinity;
+      const paint3 = ([left, top, w, h, color]) => {
+        const a = Math.max(start, left), z = Math.min(start + units, left + w);
+        if (z <= a) return;
+        const px = x + (a - start) * scale, py = y + top * scale;
+        const pw = (z - a) * scale, ph = h * scale;
+        parts.push([px, py, pw, ph, color]);
+        l = Math.min(l, px);
+        t = Math.min(t, py);
+        r3 = Math.max(r3, px + pw);
+        b = Math.max(b, py + ph);
+      };
+      picture6.parts.forEach(paint3);
+      if (!helper && picture6.unread) {
+        const dot3 = picture6.room * HELPER_WIDTH + 48;
+        paint3([dot3 + 1, 18, 4, 6, "#ff4d52"]);
+        paint3([dot3, 19, 6, 4, "#ff4d52"]);
+        paint3([dot3 + 1, 19, 2, 1, "#ffaaa1"]);
+      }
+      if (r3 > l && b > t) hits.push([l, t, r3 - l, b - t]);
+    }
+    return { parts, hits, layout: layout2 };
+  }
+  function locate(layout2, x, y) {
+    const slot2 = layout2.places.find((s) => x >= s.x && x < s.x + s.units * layout2.scale);
+    if (!slot2 || y < layout2.y || y >= layout2.y + HEIGHT * layout2.scale) return;
+    return { desk: slot2.desk, x: slot2.start + (x - slot2.x) / layout2.scale, y: (y - layout2.y) / layout2.scale };
+  }
 
   // src/zh.ts
   var zh = {
@@ -17256,12 +17376,17 @@
     everyone: art.everyoneFrom(raw.everyone ?? art.NOBODY),
     stars: art.favouritesFrom(raw.stars),
     limit: Number.isInteger(raw.limit) && raw.limit >= 0 && raw.limit <= 5 ? raw.limit : 5,
+    parallel: raw.parallel !== false,
     choices: art.chosenFrom(raw.choices),
     table: art.timetableFrom(raw.table),
     motion: ["always", "still"].includes(raw.motion) ? raw.motion : "system"
   };
   var current = () => art.wearsAt(prefs.table, Date.now()).everyone ?? prefs.everyone;
   var engine = new Engine(current(), prefs.choices, native || live, art);
+  var seats = /* @__PURE__ */ new Map();
+  var actors = [{ engine, unread: false }];
+  var viewport = { width: 736, height: 96, gap: 192, zoom: 2 };
+  var layout;
   var latest;
   function changeCharacter(i) {
     prefs.character = i === 0 ? "clawd" : i === 1 ? "cloud" : "peach";
@@ -17269,7 +17394,9 @@
     if (art !== next2) {
       art = next2;
       engine = new Engine(current(), prefs.choices, false, art);
-      if (latest) engine.update(latest);
+      seats.clear();
+      actors = [{ engine, unread: false }];
+      if (latest) sync(latest);
     }
     last = "";
     bounds = "";
@@ -17278,11 +17405,14 @@
     panel(true);
   }
   var reduced = matchMedia("(prefers-reduced-motion: reduce)");
+  function configure(actor) {
+    actor.live.wants = current();
+    actor.live.chosen = prefs.choices;
+    actor.limit = prefs.limit;
+    actor.still = prefs.motion === "still" || prefs.motion === "system" && reduced.matches;
+  }
   function apply() {
-    engine.live.wants = current();
-    engine.live.chosen = prefs.choices;
-    engine.limit = prefs.limit;
-    engine.still = prefs.motion === "still" || prefs.motion === "system" && reduced.matches;
+    for (const { engine: engine2 } of actors) configure(engine2);
   }
   reduced.addEventListener("change", apply);
   apply();
@@ -17306,8 +17436,7 @@
     "#3d52df": "#a3372e",
     "#4155ff": "#a83a35"
   };
-  function draw(c, parts, width2, height, dx = 0, dy = 0) {
-    const scale = 4;
+  function draw(c, parts, width2, height, dx = 0, dy = 0, scale = 4) {
     if (c.width !== width2 * scale || c.height !== height * scale) {
       c.width = width2 * scale;
       c.height = height * scale;
@@ -17316,43 +17445,79 @@
     ctx.clearRect(0, 0, c.width, c.height);
     for (const [x, y, w, h, color] of parts) {
       ctx.fillStyle = prefs.character === "peach" ? sunset[color] ?? color : color;
-      ctx.fillRect(Math.round((x + dx) * scale), Math.round((y + dy) * scale), Math.round(w * scale), Math.round(h * scale));
+      const left = Math.round((x + dx) * scale), top = Math.round((y + dy) * scale);
+      ctx.fillRect(left, top, Math.round((x + dx + w) * scale) - left, Math.round((y + dy + h) * scale) - top);
     }
   }
   var last = "";
   var bounds = "";
   var width = 0;
   function render() {
+    if (native) {
+      const pictures = actors.map(({ engine: engine2, unread }) => {
+        engine2.advance();
+        return { parts: engine2.draw(void 0, true), room: engine2.room, unread };
+      });
+      const hash2 = JSON.stringify(pictures);
+      if (last === hash2) return;
+      last = hash2;
+      const scene2 = compose(pictures, viewport);
+      layout = scene2.layout;
+      draw(canvas, scene2.parts, viewport.width, viewport.height, 0, 0, 2);
+      const info = { hits: scene2.hits, helpers: pictures.reduce((n, p) => n + p.room, 0), mains: actors.length };
+      const signature = JSON.stringify(info);
+      if (bounds !== signature) {
+        bounds = signature;
+        post(info);
+      }
+      return;
+    }
     engine.advance();
     const parts = engine.draw();
     const hash = JSON.stringify(parts);
     if (last === hash && width === engine.width) return;
     last = hash;
     draw(canvas, parts, engine.width, HEIGHT);
-    if (width !== engine.width) {
-      width = engine.width;
-      post({ width });
-    }
-    if (native && parts.length) {
-      const x = Math.min(...parts.map(([x2]) => x2)), y = Math.min(...parts.map(([, y2]) => y2));
-      const hit = [x, y, Math.max(...parts.map(([x2, , w]) => x2 + w)) - x, Math.max(...parts.map(([, y2, , h]) => y2 + h)) - y];
-      if (bounds !== String(hit)) {
-        bounds = String(hit);
-        post({ hit });
+    width = engine.width;
+  }
+  window.resizeCrew = (size) => {
+    viewport = size;
+    last = bounds = "";
+    render();
+  };
+  function sync(d, hidden3 = false) {
+    const { desks, ...single } = d;
+    const group = native && prefs.parallel && desks?.length ? desks : [{ ...single, seat: 0, unread: false }];
+    const next2 = /* @__PURE__ */ new Map();
+    actors = group.map((state) => {
+      const actor = seats.get(state.seat) ?? (next2.size === 0 && (seats.size === 0 || seats.has(0) || state.seat === 0) ? engine : new Engine(current(), prefs.choices, false, art));
+      next2.set(state.seat, actor);
+      configure(actor);
+      actor.update(state);
+      if (native && hidden3) {
+        const expected = Math.min(actor.limit, state.helpers.length);
+        for (let i = 0; i < 150 && actor.room !== expected; i++) actor.advance();
       }
-    }
+      return { engine: actor, unread: state.unread === true };
+    });
+    seats = next2;
+    engine = actors[0].engine;
+    if (native) render();
   }
   window.updateDoing = (d, hidden3 = false) => {
     latest = d;
-    engine.update(d);
-    if (native && hidden3) {
-      const expected = Math.min(engine.limit, d.helpers.length);
-      for (let i = 0; i < 150 && engine.room !== expected; i++) engine.advance();
-      render();
-    }
+    sync(d, hidden3);
     get("status").textContent = localise(labels[d.act]);
     canvas.setAttribute("aria-label", localise(labels[d.act]) + (native ? "\uFF0C\u70B9\u6309\u6325\u624B\u3002" : ". Click to wave."));
   };
+  window.setParallel = (value) => {
+    prefs.parallel = value;
+    save();
+    post({ parallel: value });
+    if (latest) sync(latest);
+    if (!document.body.classList.contains("floating")) panel(true);
+  };
+  if (native) post({ parallel: prefs.parallel });
   window.showSettings = (open) => {
     document.body.classList.toggle("floating", !open && native);
     if (open) panel();
@@ -17366,6 +17531,16 @@
   get("next").hidden = native || live;
   canvas.onclick = (e) => {
     const r3 = canvas.getBoundingClientRect();
+    if (native && layout) {
+      const ratio = Math.min(r3.width / viewport.width, r3.height / viewport.height);
+      const at3 = locate(
+        layout,
+        (e.clientX - r3.left - r3.width / 2) / ratio + viewport.width / 2,
+        (e.clientY - r3.bottom) / ratio + viewport.height
+      );
+      if (at3) actors[at3.desk].engine.click(at3.x, at3.y, true);
+      return;
+    }
     const scale = Math.min(r3.width / engine.width, r3.height / HEIGHT);
     engine.click((e.clientX - r3.left - r3.width / 2) / scale + engine.width / 2, (e.clientY - r3.bottom) / scale + HEIGHT);
   };
@@ -17560,6 +17735,15 @@
         save();
         panel();
       });
+      if (native) {
+        const label = add(parent, "label"), toggleParallel = add(label, "input");
+        toggleParallel.id = "parallel";
+        toggleParallel.type = "checkbox";
+        toggleParallel.checked = prefs.parallel;
+        toggleParallel.onchange = () => window.setParallel(toggleParallel.checked);
+        add(label, "span", "\u6BCF\u4E2A\u5E76\u884C\u5BF9\u8BDD\u4E00\u53EA\u4E3B Clawd");
+        add(parent, "p", "\u672A\u8BFB\u65F6\u4FDD\u7559\u5E26\u7EA2\u70B9\u7684\u4E3B\u89D2\u3002\u5168\u90E8\u8BFB\u5B8C\u540E\u7559\u4E00\u53EA\u5F85\u673A\u3002\u9501\u5B9A\u5F53\u524D\u4F1A\u8BDD\u65F6\u53EA\u663E\u793A\u8BE5\u5BF9\u8BDD\u3002");
+      }
       for (const kind of [ARRIVE3, COMPUTER3, CHEER3, SILLY3, IDLE3, MESSAGE3, LETTER3, SPENT3]) {
         const fold = add(parent, "details");
         add(fold, "summary", kind.title);

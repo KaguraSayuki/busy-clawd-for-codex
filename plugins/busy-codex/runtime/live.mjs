@@ -1,9 +1,9 @@
 // src/plugin.ts
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync as readFileSync2, renameSync, rmdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync as readFileSync2, renameSync, rmdirSync, statSync, unlinkSync, writeFileSync as writeFileSync2 } from "node:fs";
 import { createServer as createServer2 } from "node:net";
 import { homedir as homedir2 } from "node:os";
-import { dirname, join as join3, resolve as resolve2 } from "node:path";
+import { dirname, join as join4, resolve as resolve2 } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 
@@ -116,6 +116,7 @@ function consume(t, record, now, nextMail) {
     case "task_started":
     case "turn_started":
       t.turn = time;
+      t.turnID = str(p.turn_id);
       t.task = null;
       t.computer = (t.computer + 1) % 5;
       t.mail = [];
@@ -142,6 +143,7 @@ function consume(t, record, now, nextMail) {
       break;
     case "task_complete":
     case "turn_complete":
+      t.turnID = str(p.turn_id) || t.turnID;
       if (!t.spent && !t.cut) show("done", 4400);
       break;
     case "turn_aborted":
@@ -416,10 +418,10 @@ function select(all, options, now, current, limit) {
       computer: 0
     });
   }
-  const selected = roots.filter((t) => !options.cwd || t.cwd && resolve(t.cwd) === resolve(options.cwd)).map((t) => crew(t, children.get(t.id) ?? [], now, limit)).sort((a, b) => Number(b.rank > 0) - Number(a.rank > 0) || // A new user request should outrank background updates from another crew.
+  const ranked = roots.filter((t) => !options.cwd || t.cwd && resolve(t.cwd) === resolve(options.cwd)).map((t) => crew(t, children.get(t.id) ?? [], now, limit)).sort((a, b) => Number(b.rank > 0) - Number(a.rank > 0) || // A new user request should outrank background updates from another crew.
   (a.rank > 0 ? (b.root.prompted ?? 0) - (a.root.prompted ?? 0) : 0) || b.rank - a.rank || // Keep a live crew together while two parents and their helpers alternate writes.
-  (a.rank === 3 ? Number(b.root.id === current) - Number(a.root.id === current) : 0) || b.latest - a.latest || b.root.mtime - a.root.mtime)[0];
-  return { selected, children };
+  (a.rank === 3 ? Number(b.root.id === current) - Number(a.root.id === current) : 0) || b.latest - a.latest || b.root.mtime - a.root.mtime);
+  return { ranked, children };
 }
 var idle = () => ({ act: "idle", task: null, computer: 0, helpers: [], born: 0 });
 function watch(options, emit) {
@@ -428,6 +430,8 @@ function watch(options, emit) {
   let pinned = "";
   const tracks = /* @__PURE__ */ new Map();
   const ids = /* @__PURE__ */ new Map();
+  const seats = /* @__PURE__ */ new Map();
+  let nextSeat = 0;
   let born = 0, mail = 0, lastScan = 0, previous = "", current = "";
   const nextMail = () => ++mail;
   const number = (key) => {
@@ -460,11 +464,10 @@ function watch(options, emit) {
     }
     const all = [...tracks.values()].filter((t) => now - t.latest <= STALE || pending(t) && fresh(t, now, limit));
     pinned = options.pinCurrent?.() ? pinned || current : "";
-    const { selected, children } = select(all, pinned ? { ...options, session: pinned } : options, now, current, limit);
+    const { ranked, children } = select(all, options, now, current, limit);
+    const selected = pinned ? ranked.find((c) => c.root.id === pinned) : ranked[0];
     current = selected?.root.id ?? "";
-    const doing = idle();
-    if (selected) {
-      const { root, agents, rank } = selected;
+    const activity = ({ root, agents, rank }) => {
       let act = root.act;
       if (root.until && now >= root.until) act = root.active ? "think" : "idle";
       if (!previous && act === "done") {
@@ -487,7 +490,7 @@ function watch(options, emit) {
       }
       if (helpers.length && (act === "think" || act === "ponder" || act === "idle" || act === "done")) act = "team";
       const notes = root.mail.map(({ id, way, target }) => ({ id, way, ...target && { to: number(target) } }));
-      Object.assign(doing, {
+      return {
         act,
         task: act === "idle" ? null : root.task,
         computer: root.computer,
@@ -500,7 +503,32 @@ function watch(options, emit) {
         shell: root.shell,
         spent: act === "spent" ? root.spent : void 0,
         ...root.question && { question: true }
-      });
+      };
+    };
+    const doing = selected ? activity(selected) : idle();
+    if (options.parallel?.()) {
+      const receipts = options.receipts?.(now);
+      const desks = /* @__PURE__ */ new Map();
+      const add = (id, state, unread = false) => {
+        if (!seats.has(id)) seats.set(id, ++nextSeat);
+        desks.set(id, { ...state, seat: seats.get(id), ...unread && { unread: true } });
+      };
+      for (const group of ranked) {
+        const { root, rank } = group;
+        const receipt = receipts?.get(root.id);
+        const published = !!root.turnID && receipt?.published === root.turnID;
+        if (rank || seats.has(root.id) && root.act === "done" && root.until > now && !published && !receipt?.unread) {
+          add(root.id, group === selected ? doing : activity(group));
+        }
+      }
+      for (const [id, receipt] of receipts ?? []) {
+        if (!receipt.unread || desks.has(id) || options.session && id !== options.session) continue;
+        if (options.cwd && !ranked.some((c) => c.root.id === id)) continue;
+        add(id, idle(), true);
+      }
+      for (const id of seats.keys()) if (!desks.has(id)) seats.delete(id);
+      if (!pinned) doing.desks = [...desks.values()].sort((a, b) => a.seat - b.seat);
+      else if (desks.has(pinned)) doing.desks = [desks.get(pinned)];
     }
     const key = JSON.stringify(doing);
     if (previous !== key) {
@@ -513,10 +541,54 @@ function watch(options, emit) {
   return () => clearInterval(timer);
 }
 
+// src/receipts.ts
+import { lstatSync as lstatSync2, writeFileSync } from "node:fs";
+import { join as join2 } from "node:path";
+function receiptReader(home2, data2) {
+  const file2 = join2(home2, "state_5.sqlite");
+  const marker = join2(data2, "parallel-since");
+  let since = 0, next = 0;
+  let snapshot;
+  return (now) => {
+    if (now < next) return snapshot;
+    next = now + 700;
+    let db;
+    try {
+      if (!since) {
+        if (!lstatSync2(marker, { throwIfNoEntry: false })) writeFileSync(marker, "", { flag: "wx", mode: 384 });
+        since = lstatSync2(marker).mtimeMs;
+      }
+      const sqlite = process.getBuiltinModule?.("node:sqlite");
+      if (!sqlite || !lstatSync2(file2, { throwIfNoEntry: false })?.isFile()) return snapshot;
+      db = new sqlite.DatabaseSync(file2, { readOnly: true });
+      const rows = db.prepare(`
+        SELECT r.thread_id, COALESCE(r.last_published_turn,r.first_unread_turn) AS published,
+               r.first_unread_turn IS NOT NULL AS unread
+        FROM thread_read_receipts AS r JOIN threads AS t ON t.id = r.thread_id
+        WHERE t.archived = 0 AND t.thread_source = 'user'
+          AND t.updated_at_ms >= ?
+          AND (r.first_unread_turn IS NOT NULL OR t.updated_at_ms >= ?)
+      `).all(since, now - 6e4);
+      const current = /* @__PURE__ */ new Map();
+      for (const row of rows) {
+        if (typeof row.thread_id === "string" && typeof row.published === "string") {
+          current.set(row.thread_id, { published: row.published, unread: row.unread === 1 });
+        }
+      }
+      snapshot = current;
+    } catch {
+      next = now + 2e3;
+    } finally {
+      db?.close();
+    }
+    return snapshot;
+  };
+}
+
 // src/live-view.ts
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
-import { join as join2 } from "node:path";
+import { join as join3 } from "node:path";
 import { randomUUID } from "node:crypto";
 function serveCrew(runtime2, frame, onOpen, onClose) {
   const prefix = "/" + randomUUID() + "/";
@@ -544,7 +616,7 @@ function serveCrew(runtime2, frame, onOpen, onClose) {
       return;
     }
     try {
-      const file2 = readFileSync(join2(runtime2, name), "utf8");
+      const file2 = readFileSync(join3(runtime2, name), "utf8");
       res.writeHead(200, { "Content-Type": files.get(name) + "; charset=utf-8" });
       res.end(name === "index.html" ? file2.replace("connect-src 'none'", "connect-src 'self'").replace("<body>", "<body data-live>") : file2);
     } catch {
@@ -568,11 +640,11 @@ function serveCrew(runtime2, frame, onOpen, onClose) {
 // src/plugin.ts
 var file = fileURLToPath(import.meta.url);
 var runtime = dirname(file);
-var home = resolve2(process.env.CODEX_HOME || join3(homedir2(), ".codex"));
-var data = resolve2(process.env.PLUGIN_DATA || join3(home, "busy-codex"));
-var lock = join3(data, "crew.pid");
-var status = join3(data, "crew.json");
-var paused = join3(data, "paused");
+var home = resolve2(process.env.CODEX_HOME || join4(homedir2(), ".codex"));
+var data = resolve2(process.env.PLUGIN_DATA || join4(home, "busy-codex"));
+var lock = join4(data, "crew.pid");
+var status = join4(data, "crew.json");
+var paused = join4(data, "paused");
 var mode = process.argv.at(-1);
 var os = process.platform;
 function remove(path) {
@@ -621,7 +693,7 @@ function worker() {
   const stale = owner();
   if (existsSync(lock) && !running() && owner() === stale) remove(lock);
   try {
-    writeFileSync(lock, String(process.pid), { flag: "wx", mode: 384 });
+    writeFileSync2(lock, String(process.pid), { flag: "wx", mode: 384 });
   } catch (err) {
     if (err.code === "EEXIST") return;
     throw err;
@@ -636,28 +708,36 @@ function worker() {
   process.on("SIGINT", exit);
   process.on("SIGTERM", exit);
   const quit = () => {
-    if (owner() === process.pid) writeFileSync(paused, "", { mode: 384 });
+    if (owner() === process.pid) writeFileSync2(paused, "", { mode: 384 });
     exit();
   };
   let state = { act: "idle", task: null, computer: 0, helpers: [], born: 0 };
-  let display = "starting", drawn = 0, latest = Date.now(), previous = "";
+  let display = "starting", drawn = 0, mains = 0, latest = Date.now(), previous = "";
   let placement;
   let send = (_doing) => {
   };
   const report = () => {
     if (owner() !== process.pid) exit();
-    const json = JSON.stringify({ pid: process.pid, display, act: state.act, agents: state.helpers.length, drawn, placement });
+    const agents = state.desks?.reduce((n, d) => n + d.helpers.length, 0) ?? state.helpers.length;
+    const unread = state.desks?.filter((d) => d.unread).length ?? 0;
+    const json = JSON.stringify({ pid: process.pid, display, act: state.act, agents, drawn, mains, unread, placement });
     if (previous === json) return;
     previous = json;
     const temp = status + ".tmp";
-    writeFileSync(temp, json, { mode: 384 });
+    writeFileSync2(temp, json, { mode: 384 });
     renameSync(temp, status);
   };
   setInterval(() => {
-    if (!existsSync(file) || owner() !== process.pid || Date.now() - latest > 30 * 6e4) exit();
+    if (!existsSync(file) || owner() !== process.pid || !state.desks?.length && Date.now() - latest > 30 * 6e4) exit();
   }, 5e3);
-  let pinned = false;
-  watch({ home, pinCurrent: () => pinned, pendingMs: 30 * 6e4 }, (d) => {
+  let pinned = false, parallel = false;
+  watch({
+    home,
+    pinCurrent: () => pinned,
+    pendingMs: 30 * 6e4,
+    parallel: () => parallel,
+    receipts: receiptReader(home, data)
+  }, (d) => {
     state = d;
     latest = Date.now();
     report();
@@ -669,7 +749,7 @@ function worker() {
     };
     report();
     serveCrew(runtime, () => state, (url) => {
-      const [cmd, ...args] = os === "win32" ? [join3(process.env.SystemRoot || "C:\\Windows", "System32", "rundll32.exe"), "url.dll,FileProtocolHandler", url] : os === "darwin" ? ["/usr/bin/open", "-g", url] : ["xdg-open", url];
+      const [cmd, ...args] = os === "win32" ? [join4(process.env.SystemRoot || "C:\\Windows", "System32", "rundll32.exe"), "url.dll,FileProtocolHandler", url] : os === "darwin" ? ["/usr/bin/open", "-g", url] : ["xdg-open", url];
       const opener = spawn(cmd, args, { stdio: "ignore", windowsHide: true });
       opener.on("error", exit);
       opener.on("exit", (code) => {
@@ -679,7 +759,7 @@ function worker() {
   }
   if (os !== "darwin" || process.env.BUSY_CODEX_DISPLAY === "browser") return browser();
   const channel = mkdtempSync("/private/tmp/busy-codex.");
-  const address = join3(channel, "crew");
+  const address = join4(channel, "crew");
   const cleanup = () => {
     remove(address);
     try {
@@ -707,11 +787,13 @@ function worker() {
       if (!ack || typeof ack !== "object") return;
       if (ack.quit === true) quit();
       if (typeof ack.pin === "boolean") pinned = ack.pin;
+      if (typeof ack.parallel === "boolean") parallel = ack.parallel;
       if (ack.ready) {
         clearTimeout(timeout);
         display = "overlay";
       }
       if (Number.isInteger(ack.helpers)) drawn = ack.helpers;
+      if (Number.isInteger(ack.mains)) mains = ack.mains;
       if (["hidden", "permission", "estimated", "measured", "holding", "settings"].includes(ack.placement)) placement = ack.placement;
       report();
     });
@@ -723,7 +805,7 @@ function worker() {
   const timeout = setTimeout(exit, 15e3);
   server.on("error", exit);
   server.listen(address, () => {
-    const args = ["-g", "-n", join3(runtime, "Busy Codex.app"), "--args", "--plugin-bridge", address];
+    const args = ["-g", "-n", join4(runtime, "Busy Codex.app"), "--args", "--plugin-bridge", address];
     if (process.env.BUSY_CODEX_TEST === "1") args.push("--test");
     const launcher = spawn("/usr/bin/open", args, { stdio: "ignore" });
     launcher.on("error", exit);
