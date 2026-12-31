@@ -7168,6 +7168,7 @@
   };
 
   // vendor/busy-clawd/hooks/pixels.ts
+  var thoughtPieces = /* @__PURE__ */ new WeakMap();
   var PER_COLUMN2 = 16 / 3;
   var PER_ROW2 = 12;
   var WIDTH2 = 96;
@@ -7422,26 +7423,46 @@
   function haloFrame(steps2, still, sleeping = false) {
     return still ? 9 : Math.floor(steps2 / (sleeping ? 3 : 2)) % FRAMES;
   }
-  function halo(parts, start, top, frame3, paint3, sleeping = false) {
+  function haloLayer(parts, start, top) {
     const body3 = parts.findLast(([x, , w, , color]) => x >= start && w === 24 && color === CLAY2);
-    if (!body3) return false;
+    if (!body3) return;
     const center = body3[0] + 12;
-    let above = body3[1];
-    for (const [x, y, w] of parts) {
-      if (x < center + 12 && x + w > center - 12) above = Math.min(above, y);
+    let above = body3[1], thoughtHeight = 18;
+    for (const part of parts) {
+      const [x, y, w] = part;
+      const thought3 = thoughtPieces.get(part);
+      if (thought3) thoughtHeight = Math.max(thoughtHeight, thought3.head - 2 - y);
+      else if (x < center + 12 && x + w > center - 12) above = Math.min(above, y);
     }
-    const size = Math.min(1, (above - top) / 16);
-    if (size < 0.5) return false;
-    const lift3 = 8.5 + Math.round(1.5 * Math.sin(TAU * frame3 / FRAMES)) / 2;
-    for (const [x, y, w, h, c] of sprite(frame3, sleeping)) {
-      paint3([center + x * size, above + (y - lift3) * size, w * size, h * size, c]);
-    }
-    return true;
+    const size = Math.min(1, (above - top) / 26);
+    if (size < 0.5) return;
+    const ceiling = above - 16 * size;
+    const bubbleSize = Math.min(1, (ceiling - top) / thoughtHeight);
+    return {
+      project(part) {
+        const thought3 = thoughtPieces.get(part);
+        if (!thought3) return part;
+        const [x, y, w, h, c] = part;
+        const { head, moving } = thought3;
+        const lift3 = (row2) => moving ? Math.min(1, Math.max(0, (head - row2) / 10)) : 1;
+        const projectY = (row2) => row2 + (ceiling + (row2 - head + 2) * bubbleSize - row2) * lift3(row2);
+        const ratio = 1 + (bubbleSize - 1) * lift3(y);
+        const py = projectY(y);
+        const height = moving && w === 1 && h > 3 ? projectY(y + h) - py : h * ratio;
+        return [center + (x - center) * ratio, py, w * ratio, height, c];
+      },
+      draw(frame3, sleeping, paint3) {
+        for (const [x, y, w, h, c] of sprite(frame3, sleeping)) {
+          paint3([center + x * size, above + (y - 8.5) * size, w * size, h * size, c]);
+        }
+      }
+    };
   }
 
   // src/stage.ts
   function main(picture6, desk) {
     const base = picture6.room * HELPER_WIDTH;
+    if (picture6.resting) return { desk, helper: 0, start: base + 8, units: picture6.resting === "sleep" ? WIDTH - 8 : 48 };
     let first = WIDTH, last2 = 0;
     for (const [x, , w] of picture6.parts) {
       if (x + w <= base) continue;
@@ -7493,14 +7514,15 @@
     })));
     const cap2 = Math.min(zoom, height / HEIGHT);
     const lane = gap3 ? (width2 - gap3) / 2 : width2;
-    const { left, right } = gap3 && mains.length ? split(mains, minis, lane, cap2) : { left: [], right: [...mains, ...minis] };
+    const splitRow = gap3 > 0 && (gap3 > 80 || (total(mains) + total(minis)) * cap2 > lane);
+    const { left, right } = splitRow && mains.length ? split(mains, minis, lane, cap2) : { left: [], right: [...mains, ...minis] };
     const scale = Math.min(cap2, lane / Math.max(1, total(left), total(right)));
     const places = [];
     const inset = Math.min(22, width2 * 0.045);
     let end = width2 - Math.min(inset, Math.max(0, lane - total(right) * scale));
     let remaining = right.filter((s) => s.helper).length;
     for (const s of right) {
-      if (gap3 && s.helper) {
+      if (splitRow && s.helper) {
         end = width2 - lane + remaining * HELPER_WIDTH * scale;
         remaining--;
       }
@@ -7518,6 +7540,19 @@
       places.push({ ...s, x, side: "left" });
       x += s.units * scale;
     }
+    if (pictures.some((p) => p.resting === "idle")) {
+      const ordered = [...places].sort((a, b) => a.x - b.x);
+      for (const [i, seat] of ordered.entries()) {
+        if (seat.helper || pictures[seat.desk].resting !== "idle") continue;
+        const prev = ordered[i - 1], next2 = ordered[i + 1];
+        const minX = prev?.side === seat.side ? prev.x + prev.units * scale : seat.side === "right" ? width2 - lane : 0;
+        const maxX = next2?.side === seat.side ? next2.x : seat.side === "left" ? lane : width2;
+        const extra = Math.max(0, Math.min(8, (seat.x - minX) / scale));
+        seat.x -= extra * scale;
+        seat.start -= extra;
+        seat.units = Math.min(WIDTH - 8 + extra, (maxX - seat.x) / scale);
+      }
+    }
     return { places, scale, y: height - HEIGHT * scale };
   }
   function compose(pictures, viewport2) {
@@ -7530,18 +7565,23 @@
       const { start, units, x, desk, helper } = slot2;
       const picture6 = pictures[desk];
       let l = Infinity, t = Infinity, r3 = -Infinity, b = -Infinity;
-      const paint3 = ([left, top, w, h, color]) => {
+      const layer = !helper && picture6.haloFrame !== void 0 ? haloLayer(picture6.parts, start, -y / scale) : void 0;
+      const paint3 = ([left, top, w, h, color], interactive = true) => {
         const a = Math.max(start, left), z = Math.min(start + units, left + w);
         if (z <= a) return;
         const px = x + (a - start) * scale, py = y + top * scale;
         const pw = (z - a) * scale, ph = h * scale;
         parts.push([px, py, pw, ph, color]);
+        if (!interactive) return;
         l = Math.min(l, px);
         t = Math.min(t, py);
         r3 = Math.max(r3, px + pw);
         b = Math.max(b, py + ph);
       };
-      picture6.parts.forEach(paint3);
+      for (const part of picture6.parts) {
+        const projected = layer?.project(part) ?? part;
+        paint3(projected, projected === part);
+      }
       if (!helper && picture6.unread) {
         const dot3 = picture6.room * HELPER_WIDTH + (picture6.haloFrame === void 0 ? 48 : 50);
         paint3([dot3 + 1, 18, 4, 6, "#ff4d52"]);
@@ -7549,7 +7589,10 @@
         paint3([dot3 + 1, 19, 2, 1, "#ffaaa1"]);
       }
       if (r3 > l && b > t) hits.push([l, t, r3 - l, b - t]);
-      if (!helper && picture6.haloFrame !== void 0 && halo(picture6.parts, start, -y / scale, picture6.haloFrame, paint3, picture6.sleeping)) halos++;
+      if (layer && picture6.haloFrame !== void 0) {
+        layer.draw(picture6.haloFrame, !!picture6.sleeping, (p) => paint3(p, false));
+        halos++;
+      }
     }
     return { parts, hits, layout: layout2, halos };
   }
@@ -13577,6 +13620,13 @@
   var mix8 = (from, to, p) => from + (to - from) * p;
   var wave4 = (t, period) => Math.sin(t / period * Math.PI * 2);
   var arc4 = (t, from, to) => t <= from || t >= to ? 0 : Math.sin((t - from) / (to - from) * Math.PI);
+  var markThought = (start, y, moving = false) => {
+    const layer = { head: y + half5(paint2.drop), moving };
+    for (let i = start; i < paint2.parts.length; i++) {
+      const part = paint2.parts[i];
+      if (!thoughtPieces.has(part)) thoughtPieces.set(part, layer);
+    }
+  };
   var risesFrom2 = (x) => {
     const { hat: hat5, held } = dressed3;
     const [left] = paint2.head;
@@ -13598,6 +13648,7 @@
   var gathered = (t, plain2) => Math.min(3, dotsAt(plain2 - Math.floor(t)) + Math.floor(t / 3));
   var FLATTER = 2;
   var bubble2 = (x, y, size, dots2, color = PALE3, gone = 0, flat = 0) => {
+    const start = paint2.parts.length;
     const top = y - 20;
     if (size > 0.45) {
       const across = Math.round(12 * ease3(size, 0, 1)) * 2;
@@ -13609,6 +13660,7 @@
     }
     trail2(x, y, size, color, gone);
     if (size >= 1) dots2();
+    markThought(start, y);
   };
   var [WHOLE2, SMALL3, PUFF] = [["pppppppppp", "pppppppppp", "pppppppppp", ".....pp..."], ["", "..pppppp..", "..pppppp..", ".....pp..."], ["", "", "", ".....pp..."]];
   var DOT3 = 2;
@@ -14036,7 +14088,15 @@
       });
     }
   };
-  var SILLIES2 = [bonks2, spins2, juggles2, tangles2, blows2, rains2];
+  var withThought = (one) => ({
+    ...one,
+    draw(t, spot) {
+      const start = paint2.parts.length;
+      one.draw(t, spot);
+      markThought(start, spot.y, one !== blows2 || t >= POPS4);
+    }
+  });
+  var SILLIES2 = [bonks2, spins2, juggles2, tangles2, blows2, rains2].map(withThought);
   var SILLY2 = { id: "silly", title: "Lost in thought", when: "Now and then, in a long think", mayBeNone: true, without: "He only thinks.", turns: SILLIES2 };
 
   // vendor/busy-clawd/hooks/phone.ts
@@ -17557,11 +17617,14 @@
         engine2.advance();
         const showHalo = prefs.halo && art === clawd && engine2.live.doing.persistent;
         const sleeping = engine2.live.doing.act === "sleep";
+        const { scene: scene3 } = engine2.live;
+        const resting2 = art === clawd && (scene3 === "idle" || scene3 === "sleep") ? sleeping ? "sleep" : scene3 : void 0;
         return {
           parts: engine2.draw(void 0, true),
           room: engine2.room,
           unread,
           sleeping,
+          resting: resting2,
           haloFrame: showHalo ? haloFrame(engine2.steps, engine2.still, sleeping) : void 0
         };
       });

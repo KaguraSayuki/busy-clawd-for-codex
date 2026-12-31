@@ -13,7 +13,7 @@ function desk(room:number,unread=false):Picture {
   e.update(unread?idle:{...idle,act:'command',task:'command',computer:1,
     helpers:Array.from({length:room},(_,i)=>i+1),born:room})
   for(let i=0;i<84;i++)e.advance()
-  return {room:e.room,parts:e.draw(undefined,true),unread}
+  return {room:e.room,parts:e.draw(undefined,true),unread,resting:unread?'idle':undefined}
 }
 
 function verify(pictures:Picture[],v:Viewport) {
@@ -81,6 +81,50 @@ test('the halo clears hats, bubbles and the unread dot and waits for the body du
   }
 })
 
+test('thinking puts the bubble above the ribbon without lifting it off the head',()=>{
+  const v={width:736,height:96,zoom:1.5,gap:180}
+  for(const scene of ['think','ponder'] as const) {
+    for(let computer=0;computer<5;computer++){
+      const draw=(aloft:number)=>{
+        const parts=art.frame(scene,22,computer,undefined,undefined,0,undefined,false,{aloft})
+        return compose([{room:0,parts,haloFrame:15}],v)
+      }
+      const still=draw(0)
+      const fixed=new Set(still.parts.map(p=>JSON.stringify(p)))
+      const ribbon=({parts}:ReturnType<typeof draw>)=>parts.filter(p=>p[4]==='#8457c5')
+      assert.ok(ribbon(still).length)
+      for(const amount of [0.1,0.4,0.6,0.9,1,0.4,0]){
+        const next=draw(amount)
+        assert.deepEqual(next.layout,still.layout)
+        assert.deepEqual(ribbon(next),ribbon(still),scene+' '+computer+' bubble '+amount)
+        const top=Math.min(...ribbon(next).map(p=>p[1]))
+        assert.deepEqual(next.hits,still.hits)
+        // Subtract the unchanged screen and keyboard, which share the same ink.
+        const puffs=next.parts.filter(p=>p[4]==='#c9d6ce' && !fixed.has(JSON.stringify(p)))
+        if(amount>0)assert.ok(puffs.length && puffs.every(([,y,,h])=>y>=0 && y+h<top))
+        if(amount===1)assert.equal(puffs.length,4)
+      }
+    }
+  }
+})
+
+test('juggling, rain and other thought effects stay independent of the head anchor',()=>{
+  const v={...viewport,zoom:1.5}
+  for(const [which,pose] of art.SILLY.turns.entries()){
+    for(let t=0;t<pose.lasts;t++){
+      const parts=art.frame('think',17,1,undefined,undefined,0,undefined,false,{silly:{which,t,into:1}})
+      const scene=compose([{room:0,parts,haloFrame:t%60}],v)
+      const head=scene.parts.findLast(([,,w,,c])=>w===24*v.zoom && c==='#d97757')
+      if(!head)continue
+      const rim=scene.parts.filter(p=>p[4]==='#8457c5')
+      assert.ok(rim.length)
+      // The head can nod. No prop should lift the halo away from it.
+      assert.equal(head[1]-Math.min(...rim.map(p=>p[1])),13*v.zoom,pose.id+' at '+t)
+      assert.ok(scene.parts.every(([,y,w,h])=>y>=-1e-6 && w>0 && h>0 && y+h<=v.height+1e-6))
+    }
+  }
+})
+
 test('only timed sleep uses a gray halo, including the glow, while other desks stay violet',()=>{
   const v={...viewport,height:128}
   const original=desk(0,true)
@@ -125,6 +169,57 @@ test('a Persistent nap has closed eyes, floating Zs and a halo, waves on tap and
   e.update({...idle,act:'command',task:'command',persistent:true})
   advance(120)
   assert.equal(e.live.scene,'command')
+})
+
+test('scrolling a completed chat keeps the sleeping feet still beside the return button',()=>{
+  // 736 pt composer, Retina, unread on the right, a long timer in the next seat.
+  const v={...viewport,zoom:1.5,gap:0}
+  const unread=desk(0,true)
+  const nap:Picture={room:0,sleeping:true,resting:'sleep',haloFrame:0,parts:art.frame('sleep',36,0,undefined,undefined,0,undefined,false,{cap:0})}
+  const group=[unread,nap]
+  const base=compose(group,v)
+  const feet=(scene:ReturnType<typeof compose>)=>scene.parts.filter(([,y,w,h,c])=>
+    c==='#d97757' && w===3 && y+h===v.height).map(p=>p[0]).sort((a,b)=>a-b)
+  assert.equal(feet(base).length,8)
+  // Match the old steady (unscrolled) Retina positions, before any props.
+  assert.deepEqual(base.layout.places.map(s=>2*(s.x+(24-s.start)*base.layout.scale)),[1332,1068])
+  for(const gap of [0,48,0,48,50,48,0]){
+    const scene=compose(group,{...v,gap})
+    assert.deepEqual(feet(scene),feet(base))
+    assert.deepEqual(scene.layout,base.layout)
+    assert.deepEqual(scene.hits,base.hits)
+    assert.equal(locate(scene.layout,v.width/2,v.height-40),undefined)
+    const x=feet(scene)[0]+1
+    assert.equal(locate(scene.layout,x,v.height-2)?.desk,1)
+  }
+  for(const gap of [148,180,192]){
+    const scene=compose(group,{...v,gap})
+    assert.deepEqual(scene.layout.places.map(s=>s.side),['right','left'])
+    verify(group,{...v,gap})
+  }
+  // On a narrow window there is no safe option but to split.
+  const narrow={...v,width:312,gap:48}
+  assert.deepEqual(arrange(group,narrow).places.map(s=>s.side),['right','left'])
+  verify(group,narrow)
+})
+
+test('idle props, a stroll and rising Zs never repack the neighboring desk',()=>{
+  const v={...viewport,zoom:1.5,gap:48}
+  const rest=(t:number):Picture=>({room:0,sleeping:true,resting:'sleep',haloFrame:0,
+    parts:art.frame('sleep',t,0,undefined,undefined,0,undefined,false,{cap:0})})
+  const expected=arrange([desk(0,true),rest(36)],v)
+  for(const [which,pose] of art.IDLE.turns.entries()){
+    for(let t=0;t<pose.lasts;t++){
+      const idle:Picture={room:0,unread:true,resting:'idle',parts:art.frame('idle',t,0,undefined,undefined,0,{which,t})}
+      const pictures=[idle,rest(t)]
+      const layout=arrange(pictures,v)
+      assert.deepEqual(layout,expected,pose.id+' at '+t)
+      // Neither character, its feet nor the sleeper's Zs can be clipped.
+      const [awake,asleep]=layout.places
+      assert.ok(idle.parts.every(([x,,w,,ink])=>ink!=='#d97757' || (x>=awake.start && x+w<=awake.start+awake.units)),pose.id)
+      assert.ok(pictures[1].parts.every(([x,,w])=>x>=asleep.start && x+w<=asleep.start+asleep.units),pose.id)
+    }
+  }
 })
 
 test('736pt Persistent with three helpers keeps 2×, with two left and one right at both requested sizes',()=>{

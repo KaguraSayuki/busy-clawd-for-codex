@@ -1,6 +1,6 @@
 import type { Act } from '../types'
 import { during, isIn } from './idles'
-import { BLUE, dressed, ease, GRAY, half, INK, LEFT, LINE, paint, PALE, pick, put, r, STEP, stub, times, within } from './pixels'
+import { BLUE, dressed, ease, GRAY, half, INK, LEFT, LINE, paint, PALE, pick, put, r, STEP, stub, thoughtPieces, times, within } from './pixels'
 import type { Look } from './pixels'
 import { fits, isTicked, pick as choose } from './repertoire'
 import type { Chosen, Kind, Turn } from './repertoire'
@@ -16,6 +16,14 @@ const wave = (t: number, period: number): number => Math.sin((t / period) * Math
 const arc = (t: number, from: number, to: number): number => (t <= from || t >= to ? 0 : Math.sin(((t - from) / (to - from)) * Math.PI))
 
 // ---- The plain one ----
+
+const markThought = (start: number, y: number, moving = false): void => {
+  const layer = { head: y + half(paint.drop), moving }
+  for (let i = start; i < paint.parts.length; i++) {
+    const part = paint.parts[i]
+    if (!thoughtPieces.has(part)) thoughtPieces.set(part, layer)
+  }
+}
 
 /** Where his thought rises from: near the middle of his head, or beside a hat that is in the way there, and whatever he holds beside that. */
 const risesFrom = (x: number): number => {
@@ -50,6 +58,7 @@ const FLATTER = 2
  * under it, its two small ones may have `gone` up into it, and it may be a little `flat`, both from 0 to 1.
  */
 const bubble = (x: number, y: number, size: number, dots: () => void, color: string = PALE, gone = 0, flat = 0): void => {
+  const start = paint.parts.length
   const top = y - 20
   if (size > 0.45) {
     const across = Math.round(12 * ease(size, 0, 1)) * 2
@@ -61,6 +70,7 @@ const bubble = (x: number, y: number, size: number, dots: () => void, color: str
   }
   trail(x, y, size, color, gone)
   if (size >= 1) dots()
+  markThought(start, y)
 }
 
 // ---- The same in a terminal ----
@@ -595,7 +605,17 @@ const rains: Silly = {
   },
 }
 
-export const SILLIES: readonly Silly[] = [bonks, spins, juggles, tangles, blows, rains]
+// Keep the bubble rigid while letting a droplet or a juggling dot travel
+// between the lifted thought and a hand which stays at the original height.
+const withThought = (one: Silly): Silly => ({
+  ...one,
+  draw(t, spot) {
+    const start = paint.parts.length
+    one.draw(t, spot)
+    markThought(start, spot.y, one !== blows || t >= POPS)
+  },
+})
+export const SILLIES: readonly Silly[] = [bonks, spins, juggles, tangles, blows, rains].map(withThought)
 export const SILLY: Kind<Silly> = { id: 'silly', title: 'Lost in thought', when: 'Now and then, in a long think', mayBeNone: true, without: 'He only thinks.', turns: SILLIES }
 
 /**

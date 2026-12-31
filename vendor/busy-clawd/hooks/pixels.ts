@@ -1,6 +1,10 @@
 /** One flat rectangle: x, y, width, height, color, in his own small pixels. */
 export type Part = readonly [number, number, number, number, string]
 
+// Let the desktop compositor reposition the thought without guessing from
+// colors shared with hats and screens. Weak keys last only for this drawing.
+export const thoughtPieces = new WeakMap<Part, { head: number; moving: boolean }>()
+
 /**
  * How many of those pixels make a column and a row, which sets how big everyone is drawn. These two come out square,
  * and at 150% scaling exactly two screen pixels each, so every edge is sharp.

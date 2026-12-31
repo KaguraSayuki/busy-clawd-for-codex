@@ -445,11 +445,7 @@ private final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandle
                 self.probing = false
                 guard self.epoch == generation, self.window == target, !self.settings, self.precise,
                       NSWorkspace.shared.frontmostApplication?.processIdentifier == target.pid else { return }
-                if var result {
-                    if result.centerGap == nil, let previous = self.measured,
-                       previous.box.width == result.box.width, let gap = previous.centerGap, gap >= 140 {
-                        result.centerGap = gap
-                    }
+                if let result {
                     self.lastSuccess = self.now
                     if self.measured != result || self.placement != "measured" {
                         self.measured = result

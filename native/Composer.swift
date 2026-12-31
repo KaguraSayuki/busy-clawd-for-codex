@@ -5,7 +5,7 @@ import ApplicationServices
 // origins on secondary displays. Convert to AppKit exactly once at the end.
 struct Composer: Equatable {
     // Keep the original 48px scene bottom aligned, with transparent headroom
-    // for the halo above high hats and thought bubbles.
+    // for the thought bubble above the halo and hat.
     static let canvasHeight: CGFloat = 48 + 16
     var box: CGRect
     var card: CGRect? = nil
@@ -232,6 +232,11 @@ struct Composer: Equatable {
         return result
     }
 
+    // The 32 pt return button is centered 40 pt above the editor. The old
+    // 25 pt probe landed one point from its rim. Probe well inside both
+    // that button and the 34 pt timer centered 25 pt above the editor.
+    var centerProbe: CGPoint { CGPoint(x: box.midX, y: box.minY - 32) }
+
     // The middle control can grow with the elapsed time. Don't change the
     // vertical anchor on this hit path, which also intersects the transcript.
     func protectedWidth(_ nodes: [Control], wrapped: Bool) -> CGFloat? {
@@ -241,6 +246,12 @@ struct Composer: Equatable {
             guard item.isButton || item.isContainer, d <= 12, (22...48).contains(r.height),
                   (20...max(260, box.width * 0.55)).contains(r.width),
                   (2...28).contains(box.minY - r.maxY) else { continue }
+            // The compact button can have a much wider transcript group
+            // in the same hit path. The button itself owns this gap.
+            if item.isButton && (24...42).contains(r.width) && abs(r.width - r.height) <= 4
+                && abs(box.minY - r.midY - 40) <= 5 {
+                return (r.width + d * 2 + 16).rounded(.up)
+            }
             width = max(width, r.width + d * 2 + 16)
         }
         if width > 0 { return width.rounded(.up) }
@@ -268,6 +279,37 @@ struct Composer: Equatable {
         let gap = card == nil ? min(w - 16, centerGap ?? min(192, w - 64)) : 0
         return Layout(frame: CGRect(x: r.minX.rounded(), y: (top - baseline).rounded(),
                                     width: w, height: h), gap: gap)
+    }
+}
+
+// AX may briefly return the transcript below a floating button. Protect a
+// newly visible control immediately, but require three clear samples to close
+// its gap. A time-out isn't a clear sample. Never carry it into another box.
+struct CenterGapTracker {
+    private var anchor: CGRect?
+    private var gap: CGFloat?
+    private var clearSamples = 0
+
+    mutating func measure(_ form: Composer, _ nodes: [Control], wrapped: Bool) -> CGFloat? {
+        if anchor != form.box {
+            anchor = form.box
+            gap = nil
+            clearSamples = 0
+        }
+        guard let width = form.protectedWidth(nodes, wrapped: wrapped) else {
+            clearSamples = 0
+            // A new status wrapper may expose only its label. Leave room
+            // for the timer even if the preceding chat had a bare editor.
+            if wrapped && !nodes.isEmpty && gap == 0 { gap = nil }
+            return gap
+        }
+        if width == 0 && (gap ?? 0) > 0 && clearSamples < 2 {
+            clearSamples += 1
+        } else {
+            gap = width
+            clearSamples = 0
+        }
+        return gap
     }
 }
 
@@ -364,6 +406,26 @@ func verifyGeometry() {
     precondition(base.layout(window: w, top: 1290, zoom: 1.5)?.gap == 192)
     let timer = Control(role: "AXGroup", rect: CGRect(x: 926.5, y: 1134, width: 164, height: 34))
     precondition(base.protectedWidth([timer], wrapped: false) == 180)
+    let arrow = Control(role: "AXButton", rect: CGRect(x: plain.midX - 16, y: plain.minY - 56, width: 32, height: 32))
+    precondition(arrow.rect.insetBy(dx: 6, dy: 6).contains(base.centerProbe))
+    precondition(timer.rect.insetBy(dx: 6, dy: 6).contains(base.centerProbe))
+    let behind = Control(role: "AXGroup", rect: arrow.rect.insetBy(dx: -70, dy: 0))
+    precondition(base.protectedWidth([arrow, behind], wrapped: false) == 48)
+    var tracker = CenterGapTracker()
+    precondition(tracker.measure(base, [main], wrapped: false) == 0)
+    precondition(tracker.measure(base, [], wrapped: false) == 0)
+    for path in [[arrow, main], [main], [arrow], [], [main], [main], [arrow]] {
+        precondition(tracker.measure(base, path, wrapped: false) == 48)
+    }
+    precondition(tracker.measure(base, [reserved], wrapped: true) == 48)
+    precondition(tracker.measure(base, [timer], wrapped: true) == 180)
+    precondition(tracker.measure(base, [reserved], wrapped: true) == 180)
+    for width in [180, 180, 0] {
+        precondition(tracker.measure(base, [main], wrapped: false) == CGFloat(width))
+    }
+    precondition(tracker.measure(base, [reserved], wrapped: true) == nil)
+    precondition(tracker.measure(base, [arrow], wrapped: false) == 48)
+    precondition(tracker.measure(Composer(box: attached), [main], wrapped: false) == 0)
     // Screenshot regressions: scrolling a Bash block or expanded command
     // used to move the feet up 112 or 234 pt. A separate right-side icon
     // beside an empty queue could independently introduce a 32 pt shift.
@@ -429,6 +491,7 @@ final class ComposerProbe {
     private var container: AXUIElement?
     private var editor: AXUIElement?
     private var lastRow: CGRect?
+    private var centerGap = CenterGapTracker()
     private var until: TimeInterval = 0
     private var inBudget: Bool { ProcessInfo.processInfo.systemUptime < until }
     private typealias Hit = (element: AXUIElement, control: Control)
@@ -656,9 +719,11 @@ final class ComposerProbe {
         overlay(sample(CGPoint(x: anchor.maxX - 22, y: anchor.minY - 18)))
         overlay(sample(CGPoint(x: anchor.maxX - min(80, anchor.width / 4), y: anchor.minY - 12)))
         if result.card == nil {
-            let center = sample(CGPoint(x: anchor.midX, y: anchor.minY - 25), limit: 6)
+            let center = sample(result.centerProbe, limit: 6)
             let wrapped = owners.contains { Composer.isInnerBox(anchor, of: $0.control.rect) }
-            result.centerGap = result.protectedWidth(center.map(\.control), wrapped: wrapped)
+            result.centerGap = centerGap.measure(result, center.map(\.control), wrapped: wrapped)
+        } else {
+            centerGap = CenterGapTracker()
         }
         return result
     }

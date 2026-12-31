@@ -1,5 +1,5 @@
 import type { Part } from './art/pixels'
-import { CLAY } from '../vendor/busy-clawd/hooks/pixels'
+import { CLAY, thoughtPieces } from '../vendor/busy-clawd/hooks/pixels'
 
 // A sideways figure eight, with a half-turn of the ribbon across one lap.
 // Work on the same half-pixel grid as Clawd's helpers. Only the highlight
@@ -74,22 +74,46 @@ export function haloFrame(steps:number, still:boolean, sleeping=false) {
   return still ? 9 : Math.floor(steps/(sleeping ? 3 : 2))%FRAMES
 }
 
-export function halo(parts:readonly Part[], start:number, top:number, frame:number, paint:(p:Part)=>void, sleeping=false) {
-  // Match the body the original renderer uses for waving. Helpers are 12px.
+// The unscaled scene has 16 extra rows above it. Keep the ribbon on the
+// hat/head, then fit the thought (including its tail and dots) above it.
+// The rise and fall of the bubble must never influence the ribbon's anchor.
+export function haloLayer(parts:readonly Part[], start:number, top:number) {
   const body = parts.findLast(([x,,w,,color])=>x>=start && w===24 && color===CLAY)
-  if (!body) return false
+  if (!body) return
   const center = body[0]+12
-  let above = body[1]
-  for (const [x,y,w] of parts) {
-    if (x<center+12 && x+w>center-12) above=Math.min(above,y)
+  let above = body[1], thoughtHeight = 18
+  for (const part of parts) {
+    const [x,y,w] = part
+    const thought = thoughtPieces.get(part)
+    if (thought) thoughtHeight=Math.max(thoughtHeight,thought.head-2-y)
+    else if (x<center+12 && x+w>center-12) above=Math.min(above,y)
   }
-  // Follow hats and thought bubbles. If the window is unusually short,
-  // compress only the halo, leaving the original body and its hits intact.
-  const size = Math.min(1,(above-top)/16)
-  if (size<0.5) return false
-  const lift = 8.5 + Math.round(1.5*Math.sin(TAU*frame/FRAMES))/2
-  for (const [x,y,w,h,c] of sprite(frame,sleeping)) {
-    paint([center+x*size,above+(y-lift)*size,w*size,h*size,c])
+  // Keep a little space for a thought even under a low window edge.
+  // This scale depends only on available headroom, even before a thought.
+  const size = Math.min(1,(above-top)/26)
+  if (size<0.5) return
+  const ceiling = above-16*size
+  const bubbleSize = Math.min(1,(ceiling-top)/thoughtHeight)
+  return {
+    project(part:Part):Part {
+      const thought=thoughtPieces.get(part)
+      if (!thought) return part
+      const [x,y,w,h,c]=part
+      // The tail ends two rows above the original head. Above the bottom
+      // of the bubble, moving dots track it exactly. Gradually release them
+      // as they approach the hands, so the gesture stays connected.
+      const {head,moving}=thought
+      const lift=(row:number)=>moving ? Math.min(1,Math.max(0,(head-row)/10)) : 1
+      const projectY=(row:number)=>row+(ceiling+(row-head+2)*bubbleSize-row)*lift(row)
+      const ratio=1+(bubbleSize-1)*lift(y)
+      const py=projectY(y)
+      const height=moving && w===1 && h>3 ? projectY(y+h)-py : h*ratio
+      return [center+(x-center)*ratio,py,w*ratio,height,c]
+    },
+    draw(frame:number, sleeping:boolean, paint:(p:Part)=>void) {
+      for (const [x,y,w,h,c] of sprite(frame,sleeping)) {
+        paint([center+x*size,above+(y-8.5)*size,w*size,h*size,c])
+      }
+    }
   }
-  return true
 }
