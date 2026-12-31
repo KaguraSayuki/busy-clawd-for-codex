@@ -82,6 +82,7 @@ private final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandle
     private var scale: CGFloat = 2
     private var helpers = 0
     private var mains = 0
+    private var halos = 0
     private var hits: [CGRect] = []
     private var viewport: [String: CGFloat] = [:]
     private var parallel = true
@@ -118,6 +119,13 @@ private final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandle
         if isolated { config.websiteDataStore = .nonPersistent() }
         let bridge = config.userContentController
         bridge.add(self, name: "busy")
+        if isolated && plugin {
+            // The headless hook test never orders its panel onscreen. WebKit
+            // can suspend the entrance there before a body has been painted.
+            bridge.addUserScript(WKUserScript(
+                source: #"window.busyPrefs = '{"motion":"still"}';"#,
+                injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        }
         if !isolated, let saved = prefs.string(forKey: "busy-codex"),
            let data = try? JSONEncoder().encode(saved) {
             bridge.addUserScript(WKUserScript(
@@ -145,7 +153,7 @@ private final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandle
         let savedScale = CGFloat(prefs.double(forKey: "scale"))
         if !isolated && zoomLevels.contains(savedScale) { scale = savedScale }
         panel.ignoresMouseEvents = true
-        panel.setContentSize(NSSize(width: 96 * scale, height: 48 * scale))
+        panel.setContentSize(NSSize(width: 96 * scale, height: Composer.canvasHeight * scale))
         var page = URLComponents(url: html, resolvingAgainstBaseURL: false)!
         page.queryItems = [URLQueryItem(name: "native", value: "1")]
         view.loadFileURL(page.url!, allowingReadAccessTo: html.deletingLastPathComponent())
@@ -185,7 +193,7 @@ private final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandle
     // Only anonymous counts, placement and the display mode cross back.
     private func reportCrew(ready: Bool = false) {
         guard plugin && loaded else { return }
-        let line = #"{"ready":\#(ready),"helpers":\#(helpers),"mains":\#(mains),"parallel":\#(parallel),"placement":"\#(placement)"}"#
+        let line = #"{"ready":\#(ready),"helpers":\#(helpers),"mains":\#(mains),"halos":\#(halos),"parallel":\#(parallel),"placement":"\#(placement)"}"#
         FileHandle.standardOutput.write(Data((line + "\n").utf8))
     }
 
@@ -233,7 +241,7 @@ private final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandle
               makeMenu().item(withTitle: "大小 1.5×") != nil else { fail("Space isolation or zoom menu") }
         // Exercise the bridge without opening a window or changing the user's choices.
         receive(["act": "command", "task": "command", "computer": 0, "helpers": [], "born": 0])
-        updateViewport(["width":736, "height":72, "gap":180, "zoom":1.5])
+        updateViewport(["width":736, "height":96, "gap":180, "zoom":1.5])
         view.evaluateJavaScript("""
             (() => {
                 if (location.search !== '?native=1' || !document.body.classList.contains('floating')) return false;
@@ -247,13 +255,24 @@ private final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandle
                 if (document.getElementById('parallel').checked) return false;
                 window.setParallel(true);
                 if (!document.getElementById('parallel').checked) return false;
+                const halo = document.getElementById('halo');
+                if (!halo.checked) return false;
                 document.getElementById('close').click();
                 const actor = document.getElementById('actor');
                 const current = {act:'command',task:'command',computer:1,helpers:[1,2,3],born:3};
                 const unread = {act:'idle',task:null,computer:0,helpers:[],born:0,seat:2,unread:true};
-                const doing = {...current,desks:[{...current,seat:1},unread]};
+                const doing = {...current,desks:[{...current,seat:1,persistent:true},unread]};
                 for (let i=0;i<84;i++) window.updateDoing(doing,true);
-                if (actor.width !== 1472 || actor.height !== 144) return false;
+                if (actor.width !== 1472 || actor.height !== 192) return false;
+                const hasHalo = () => {
+                    const rgba = actor.getContext('2d').getImageData(916,0,556,actor.height).data;
+                    return rgba.some((v,p)=>p%4===0 && v===132 && rgba[p+1]===87 && rgba[p+2]===197);
+                };
+                if (!hasHalo()) return false;
+                halo.click();
+                if (hasHalo()) return false;
+                halo.click();
+                if (!hasHalo()) return false;
                 const pixels = actor.getContext('2d').getImageData(0,0,actor.width,actor.height).data;
                 let dot = false, left = false, right = false;
                 for (let p=0;p<pixels.length;p+=4) {
@@ -268,7 +287,7 @@ private final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandle
                 return ok && document.body.classList.contains('floating');
             })()
             """) { [weak self] result, error in
-            guard result as? Bool == true, self?.mains == 2, self?.helpers == 3,
+            guard result as? Bool == true, self?.mains == 2, self?.helpers == 3, self?.halos == 1,
                   self?.parallel == true else { fail(error?.localizedDescription ?? "native UI failed") }
             if !plugin { print("Busy Codex WebKit smoke test passed") }
             exit(0)
@@ -303,9 +322,11 @@ private final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandle
             }
             updatePointer()
         }
-        if let h = data["helpers"] as? Int, let m = data["mains"] as? Int, h != helpers || m != mains {
+        if let h = data["helpers"] as? Int, let m = data["mains"] as? Int,
+           let rings = data["halos"] as? Int, h != helpers || m != mains || rings != halos {
             helpers = h
             mains = m
+            halos = rings
             reportCrew()
         }
         if let value = data["parallel"] as? Bool, value != parallel {

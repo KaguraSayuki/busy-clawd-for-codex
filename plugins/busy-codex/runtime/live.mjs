@@ -13,6 +13,8 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 var POLL = 350;
 var STALE = 10 * 6e4;
+var MAX_SLEEP = 12 * 60 * 6e4;
+var SLEEP_TAIL = 64 * 1024;
 var TAIL = 512 * 1024;
 var MAX_ACTIVE = 48;
 var SPAWN_GRACE = 3e4;
@@ -33,14 +35,46 @@ function tool(name) {
   if (/read|search|list_|get_|find_|view_|grep|glob|ImageView/.test(name)) return "read";
   return "command";
 }
+function clockSleep(p, at, now) {
+  if (p.type !== "function_call" || p.namespace !== "clock" || p.name !== "sleep") return;
+  const id = str(p.call_id);
+  const duration = parse(str(p.arguments)).duration_ms;
+  if (id && typeof duration === "number" && Number.isInteger(duration) && duration >= 5e3 && duration <= MAX_SLEEP && at + duration > now) {
+    return { id, until: at + duration };
+  }
+}
 function consume(t, record, now, nextMail) {
   const p = fields(record.payload);
   const kind = str(p.type);
   const stamp = Date.parse(str(record.timestamp));
   const time = Number.isFinite(stamp) ? Math.min(stamp, now) : t.mtime;
-  if (now - time > STALE) return;
+  const sleep = record.type === "response_item" && Number.isFinite(stamp) && stamp <= now ? clockSleep(p, time, now) : void 0;
+  const woke = t.sleep && record.type === "response_item" && kind === "function_call_output" && p.call_id === t.sleep.id;
+  if (t.sleep && (woke || record.type === "response_item" && ["function_call", "custom_tool_call", "message", "reasoning"].includes(kind) || record.type === "event_msg" && [
+    "task_started",
+    "turn_started",
+    "user_message",
+    "task_complete",
+    "turn_complete",
+    "turn_aborted",
+    "error",
+    "agent_message",
+    "agent_reasoning"
+  ].includes(kind))) delete t.sleep;
+  if (now - time > STALE && !sleep) return;
+  if (woke) t.activity = time;
+  if (record.type === "turn_context") {
+    const turn = str(p.turn_id);
+    if (turn && t.turnID && turn !== t.turnID) return;
+    if (typeof p.effort === "string") {
+      t.turnID ||= turn;
+      t.persistent = p.effort === "persistent";
+    }
+    return;
+  }
   t.latest = Math.max(t.latest, time);
   const show = (act, duration = 0) => {
+    delete t.sleep;
     t.activity = time;
     t.act = act;
     t.until = duration ? time + duration : 0;
@@ -54,6 +88,11 @@ function consume(t, record, now, nextMail) {
       delete t.spent;
     }
   };
+  if (sleep) {
+    show("think");
+    t.sleep = sleep;
+    return;
+  }
   const work = (act, finished = false) => {
     if (act !== "team") t.task = act;
     show(act, finished ? 1800 : 0);
@@ -115,6 +154,7 @@ function consume(t, record, now, nextMail) {
   switch (kind) {
     case "task_started":
     case "turn_started":
+      if (!t.turnID || t.turnID !== p.turn_id) delete t.persistent;
       t.turn = time;
       t.turnID = str(p.turn_id);
       t.task = null;
@@ -300,15 +340,18 @@ function discover(dir, since, depth = 0, out = []) {
   return out;
 }
 function pending(t) {
-  return t.active && (t.openCalls.size > 0 || t.shell === "running");
+  return t.active && (!!t.sleep || t.openCalls.size > 0 || t.shell === "running");
 }
 function fresh(t, now, limit) {
+  if (t.sleep) return t.active && now < t.sleep.until;
   return t.active && now - t.activity <= (pending(t) ? limit : HELPER_FRESH);
 }
 function update(path, previous, now, nextMail, limit) {
   const info = lstatSync(path, { throwIfNoEntry: false });
   if (!info?.isFile()) return;
-  if (now - info.mtimeMs > STALE && !(previous && previous.inode === info.ino && pending(previous) && fresh(previous, now, limit))) return;
+  const old = now - info.mtimeMs > STALE;
+  const recover = !previous && old;
+  if (old && previous && !(previous.inode === info.ino && pending(previous) && fresh(previous, now, limit))) return;
   if (previous && previous.size === info.size && previous.inode === info.ino && previous.mtime === info.mtimeMs) return previous;
   const fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | constants.O_NONBLOCK);
   try {
@@ -317,6 +360,8 @@ function update(path, previous, now, nextMail, limit) {
       const buf2 = Buffer.allocUnsafe(Math.min(limit2, size - offset2));
       return buf2.subarray(0, readSync(fd, buf2, 0, buf2.length, offset2));
     };
+    const tail = recover ? chunk(Math.max(0, size - SLEEP_TAIL)) : void 0;
+    if (tail && !tail.includes('"sleep"')) return;
     let t = previous;
     if (!t || t.inode !== inode || size <= t.size) {
       let first = chunk(0, 32 * 1024);
@@ -356,13 +401,15 @@ function update(path, previous, now, nextMail, limit) {
     }
     t.mtime = mtime;
     t.size = size;
-    const offset = Math.max(t.offset, size - TAIL);
-    const buf = chunk(offset);
+    const start = size - (tail?.length ?? TAIL);
+    const offset = Math.max(t.offset, start);
+    const buf = tail ? tail.subarray(offset - start) : chunk(offset);
     let pos = offset > t.offset ? buf.indexOf(10) + 1 : 0;
     for (let end; (end = buf.indexOf(10, pos)) !== -1; pos = end + 1) {
       consume(t, parse(buf.toString("utf8", pos, end)), now, nextMail);
       t.offset = offset + end + 1;
     }
+    if (recover && !t.sleep) return;
     return t;
   } finally {
     closeSync(fd);
@@ -444,20 +491,38 @@ function watch(options, emit) {
   const poll = () => {
     const now = Date.now();
     const scan = now - lastScan >= 1750;
-    const paths = scan ? discover(dir, now - STALE).sort((a, b) => b[1] - a[1]).slice(0, MAX_ACTIVE).map(([path]) => path) : [...tracks.keys()];
+    const lookback = !lastScan && options.persistent ? MAX_SLEEP : STALE;
+    let paths = [...tracks.keys()];
     if (scan) {
       lastScan = now;
+      const sleeping = paths.filter((path) => {
+        const t = tracks.get(path);
+        return t.sleep && fresh(t, now, limit);
+      });
+      const recent = discover(dir, now - lookback).sort((a, b) => b[1] - a[1]).slice(0, MAX_ACTIVE);
+      paths = [.../* @__PURE__ */ new Set([...sleeping, ...recent.map(([path]) => path)])].slice(0, MAX_ACTIVE);
       for (const [path, track] of tracks) {
         if (paths.includes(path)) continue;
         if (paths.length < MAX_ACTIVE && pending(track) && fresh(track, now, limit)) paths.push(path);
         else tracks.delete(path);
       }
     }
+    const persistent = (id, root, turn = root?.turnID) => root?.persistent ?? options.persistent?.(id, turn || String(root?.turn ?? 0), now);
     for (const path of paths) {
       try {
         const t = update(path, tracks.get(path), now, nextMail, limit);
-        if (t) tracks.set(path, t);
-        else tracks.delete(path);
+        if (!t) {
+          tracks.delete(path);
+          continue;
+        }
+        if (t.sleep && !persistent(t.id, t)) {
+          if (now - t.latest > STALE) {
+            tracks.delete(path);
+            continue;
+          }
+          delete t.sleep;
+        }
+        tracks.set(path, t);
       } catch {
         tracks.delete(path);
       }
@@ -490,11 +555,14 @@ function watch(options, emit) {
       }
       if (helpers.length && (act === "think" || act === "ponder" || act === "idle" || act === "done")) act = "team";
       const notes = root.mail.map(({ id, way, target }) => ({ id, way, ...target && { to: number(target) } }));
+      const isPersistent = (rank || act === "done") && persistent(root.id, root);
+      if (isPersistent && root.sleep && now < root.sleep.until) act = "sleep";
       return {
         act,
-        task: act === "idle" ? null : root.task,
+        task: act === "idle" || act === "sleep" ? null : root.task,
         computer: root.computer,
         born,
+        ...isPersistent && { persistent: true },
         helpers: helpers.sort((a, b) => a - b),
         cut,
         tiny,
@@ -524,11 +592,13 @@ function watch(options, emit) {
       for (const [id, receipt] of receipts ?? []) {
         if (!receipt.unread || desks.has(id) || options.session && id !== options.session) continue;
         if (options.cwd && !ranked.some((c) => c.root.id === id)) continue;
-        add(id, idle(), true);
+        const root = ranked.find((c) => c.root.id === id)?.root;
+        add(id, { ...idle(), ...persistent(id, root, receipt.published) && { persistent: true } }, true);
       }
       for (const id of seats.keys()) if (!desks.has(id)) seats.delete(id);
       if (!pinned) doing.desks = [...desks.values()].sort((a, b) => a.seat - b.seat);
       else if (desks.has(pinned)) doing.desks = [desks.get(pinned)];
+      if (!doing.desks?.length) delete doing.persistent;
     }
     const key = JSON.stringify(doing);
     if (previous !== key) {
@@ -544,6 +614,35 @@ function watch(options, emit) {
 // src/receipts.ts
 import { lstatSync as lstatSync2, writeFileSync } from "node:fs";
 import { join as join2 } from "node:path";
+function openState(file2) {
+  const sqlite = process.getBuiltinModule?.("node:sqlite");
+  if (sqlite && lstatSync2(file2, { throwIfNoEntry: false })?.isFile()) {
+    return new sqlite.DatabaseSync(file2, { readOnly: true });
+  }
+}
+function persistentReader(home2) {
+  const file2 = join2(home2, "state_5.sqlite");
+  const cache = /* @__PURE__ */ new Map();
+  return (id, turn, now) => {
+    const old = cache.get(id);
+    if (old?.turn === turn && now < old.next) return old.persistent;
+    let db;
+    let persistent = old?.turn === turn && old.persistent;
+    try {
+      db = openState(file2);
+      if (db) {
+        const row = db.prepare("SELECT reasoning_effort FROM threads WHERE id = ? AND archived = 0 AND thread_source = 'user'").get(id);
+        persistent = row?.reasoning_effort === "persistent";
+      }
+    } catch {
+    } finally {
+      db?.close();
+    }
+    if (cache.size >= 128 && !old) cache.delete(cache.keys().next().value);
+    cache.set(id, { turn, next: now + 15e3, persistent });
+    return persistent;
+  };
+}
 function receiptReader(home2, data2) {
   const file2 = join2(home2, "state_5.sqlite");
   const marker = join2(data2, "parallel-since");
@@ -558,9 +657,8 @@ function receiptReader(home2, data2) {
         if (!lstatSync2(marker, { throwIfNoEntry: false })) writeFileSync(marker, "", { flag: "wx", mode: 384 });
         since = lstatSync2(marker).mtimeMs;
       }
-      const sqlite = process.getBuiltinModule?.("node:sqlite");
-      if (!sqlite || !lstatSync2(file2, { throwIfNoEntry: false })?.isFile()) return snapshot;
-      db = new sqlite.DatabaseSync(file2, { readOnly: true });
+      db = openState(file2);
+      if (!db) return snapshot;
       const rows = db.prepare(`
         SELECT r.thread_id, COALESCE(r.last_published_turn,r.first_unread_turn) AS published,
                r.first_unread_turn IS NOT NULL AS unread
@@ -712,7 +810,7 @@ function worker() {
     exit();
   };
   let state = { act: "idle", task: null, computer: 0, helpers: [], born: 0 };
-  let display = "starting", drawn = 0, mains = 0, latest = Date.now(), previous = "";
+  let display = "starting", drawn = 0, mains = 0, halos = 0, latest = Date.now(), previous = "";
   let placement;
   let send = (_doing) => {
   };
@@ -720,7 +818,8 @@ function worker() {
     if (owner() !== process.pid) exit();
     const agents = state.desks?.reduce((n, d) => n + d.helpers.length, 0) ?? state.helpers.length;
     const unread = state.desks?.filter((d) => d.unread).length ?? 0;
-    const json = JSON.stringify({ pid: process.pid, display, act: state.act, agents, drawn, mains, unread, placement });
+    const sleeping = state.desks?.filter((d) => d.act === "sleep").length ?? Number(state.act === "sleep");
+    const json = JSON.stringify({ pid: process.pid, display, act: state.act, agents, drawn, mains, halos, sleeping, unread, placement });
     if (previous === json) return;
     previous = json;
     const temp = status + ".tmp";
@@ -728,13 +827,15 @@ function worker() {
     renameSync(temp, status);
   };
   setInterval(() => {
-    if (!existsSync(file) || owner() !== process.pid || !state.desks?.length && Date.now() - latest > 30 * 6e4) exit();
+    if (!existsSync(file) || owner() !== process.pid || !state.desks?.length && state.act !== "sleep" && Date.now() - latest > 30 * 6e4) exit();
   }, 5e3);
   let pinned = false, parallel = false;
+  const overlay = os === "darwin" && process.env.BUSY_CODEX_DISPLAY !== "browser";
   watch({
     home,
     pinCurrent: () => pinned,
     pendingMs: 30 * 6e4,
+    persistent: overlay ? persistentReader(home) : void 0,
     parallel: () => parallel,
     receipts: receiptReader(home, data)
   }, (d) => {
@@ -757,7 +858,7 @@ function worker() {
       });
     }, quit);
   }
-  if (os !== "darwin" || process.env.BUSY_CODEX_DISPLAY === "browser") return browser();
+  if (!overlay) return browser();
   const channel = mkdtempSync("/private/tmp/busy-codex.");
   const address = join4(channel, "crew");
   const cleanup = () => {
@@ -794,6 +895,7 @@ function worker() {
       }
       if (Number.isInteger(ack.helpers)) drawn = ack.helpers;
       if (Number.isInteger(ack.mains)) mains = ack.mains;
+      if (Number.isInteger(ack.halos)) halos = ack.halos;
       if (["hidden", "permission", "estimated", "measured", "holding", "settings"].includes(ack.placement)) placement = ack.placement;
       report();
     });

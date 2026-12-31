@@ -4,6 +4,37 @@ import type { DatabaseSync } from 'node:sqlite'
 
 export type Receipts = ReadonlyMap<string, { published: string; unread: boolean }>
 
+function openState(file: string) {
+  const sqlite = process.getBuiltinModule?.('node:sqlite')
+  if (sqlite && lstatSync(file, {throwIfNoEntry:false})?.isFile()) {
+    return new sqlite.DatabaseSync(file, {readOnly:true})
+  }
+}
+
+// Long-running turns can start outside the bounded log tail. Only look up
+// the missing mode for the desk being shown, including restored unread desks.
+export function persistentReader(home: string) {
+  const file = join(home, 'state_5.sqlite')
+  const cache = new Map<string, {turn:string; next:number; persistent:boolean}>()
+  return (id: string, turn: string, now: number): boolean => {
+    const old = cache.get(id)
+    if (old?.turn === turn && now < old.next) return old.persistent
+    let db: DatabaseSync | undefined
+    let persistent = old?.turn === turn && old.persistent
+    try {
+      db = openState(file)
+      if (db) {
+        const row = db.prepare("SELECT reasoning_effort FROM threads WHERE id = ? AND archived = 0 AND thread_source = 'user'").get(id)
+        persistent = row?.reasoning_effort === 'persistent'
+      }
+    } catch { /* No mode column or temporarily busy. Keep only same-turn evidence. */ }
+    finally { db?.close() }
+    if (cache.size >= 128 && !old) cache.delete(cache.keys().next().value!)
+    cache.set(id, {turn, next:now + 15_000, persistent})
+    return persistent
+  }
+}
+
 // Only the Mac worker needs this. Older Node installations and Codex profiles
 // without read receipts can still show running desks. Never change read state.
 export function receiptReader(home: string, data: string) {
@@ -22,9 +53,8 @@ export function receiptReader(home: string, data: string) {
         if (!lstatSync(marker, { throwIfNoEntry: false })) writeFileSync(marker, '', {flag:'wx',mode:0o600})
         since = lstatSync(marker).mtimeMs
       }
-      const sqlite = process.getBuiltinModule?.('node:sqlite')
-      if (!sqlite || !lstatSync(file, { throwIfNoEntry: false })?.isFile()) return snapshot
-      db = new sqlite.DatabaseSync(file, {readOnly:true})
+      db = openState(file)
+      if (!db) return snapshot
       const rows = db.prepare(`
         SELECT r.thread_id, COALESCE(r.last_published_turn,r.first_unread_turn) AS published,
                r.first_unread_turn IS NOT NULL AS unread

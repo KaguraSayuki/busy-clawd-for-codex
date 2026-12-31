@@ -9,6 +9,7 @@ const zh: Record<string, string> = {
   "Done": "完成",
   "Animated Codex companion": "Codex 动画伙伴",
   "Standing by": "等你回来",
+  "Waiting for a timer": "定时等待中，正在打盹",
   "Thinking": "正在思考",
   "Paused": "已暂停",
   "Disconnected": "连接中断",

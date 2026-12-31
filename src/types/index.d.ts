@@ -4,7 +4,7 @@ export type OwnWork = 'command' | 'reply' | 'code' | 'read' | 'web'
 export type ScreenAct = OwnWork | 'team' | 'stuck'
 /** What Codex is acting out. He ponders on his feet before the work starts, and thinks at his computer after that.
  * Interrupted there, he pauses where he is; `lost` is the same after he never got through. Out of usage, he is `spent`. */
-export type Act = 'idle' | 'ponder' | 'think' | 'pause' | 'lost' | 'spent' | 'compact' | 'done' | ScreenAct
+export type Act = 'idle' | 'sleep' | 'ponder' | 'think' | 'pause' | 'lost' | 'spent' | 'compact' | 'done' | ScreenAct
 /** How an agent ended that didn't finish: something went wrong, or it was stopped. */
 export type Cut = 'failed' | 'stopped'
 /** The commands he left running in the background, as one: still going, or how the last of them ended. */
@@ -33,6 +33,7 @@ export type Activity = {
   computer: number
   helpers: readonly number[]
   born: number
+  persistent?: boolean
   question?: boolean
   cut?: readonly { id: number; how: Cut }[]
   shell?: Shell

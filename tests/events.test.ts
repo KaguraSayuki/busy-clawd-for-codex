@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { watch, type WatchOptions } from '../src/events'
-import { receiptReader } from '../src/receipts'
+import { persistentReader, receiptReader } from '../src/receipts'
 import { DatabaseSync } from 'node:sqlite'
 import type { Doing } from '../src/types'
 
@@ -35,6 +35,162 @@ function fixture(t: TestContext) {
   const event = (type: string, extra = {}, id = 'root') => append(id, line('event_msg', { type, ...extra }))
   return { home, file, frames, line, append, start, run, tick, event }
 }
+
+test('Persistent follows the current turn on each main, independently of helpers, focus and the timer',t=>{
+  const {start,event,run,tick,append,line,frames}=fixture(t)
+  const context=(id:string,turn_id:string,effort:string)=>append(id,line('turn_context',{turn_id,effort}))
+  start('alpha')
+  start('beta')
+  start('child',{parent_thread_id:'beta'})
+  event('task_started',{turn_id:'turn-alpha'},'alpha')
+  context('alpha','turn-alpha','persistent')
+  context('beta','turn-beta','ultra')
+  context('child','turn-child','persistent')
+  event('exec_command_begin',{},'alpha')
+  event('web_search_begin',{},'beta')
+  const receipts=new Map<string,{published:string;unread:boolean}>()
+  let parallel=true, pin=false
+  run({parallel:()=>parallel,pinCurrent:()=>pin,receipts:()=>receipts,
+    persistent:()=>{throw Error('known effort must not query the database')}})
+  const desks=tick().desks!
+  const a=desks.find(d=>d.act==='command')!, b=desks.find(d=>d.act==='web')!
+  assert.equal(a.persistent,true)
+  assert.equal(b.persistent,undefined)
+  assert.equal(b.helpers.length,1)
+  event('user_message',{},'alpha')
+  assert.equal(tick().persistent,true)
+  pin=true
+  assert.deepEqual(tick().desks!.map(d=>d.persistent),[true])
+  parallel=false
+  assert.equal(tick().persistent,true)
+  pin=false
+  parallel=true
+  event('task_complete',{turn_id:'turn-alpha'},'alpha')
+  receipts.set('alpha',{published:'turn-alpha',unread:true})
+  const unread=tick().desks!.find(d=>d.unread)!
+  assert.equal(unread.seat,a.seat)
+  assert.equal(unread.persistent,true)
+  event('task_started',{turn_id:'follow-up'},'alpha')
+  context('alpha','follow-up','high')
+  context('alpha','turn-alpha','persistent')
+  const next=tick().desks!.find(d=>d.seat===a.seat)!
+  assert.equal(next.persistent,undefined)
+  assert.equal(next.unread,undefined)
+  assert.doesNotMatch(JSON.stringify(frames),/alpha|beta|follow-up|turn-|ultra|effort/)
+})
+
+test('bounded tail fallback restores Persistent after restart, ignores archived and non-user threads and clears on read',t=>{
+  const {home,start,run,tick,append,line,event}=fixture(t)
+  const db=new DatabaseSync(join(home,'state_5.sqlite'))
+  t.after(()=>db.close())
+  db.exec(`CREATE TABLE threads (id TEXT PRIMARY KEY,thread_source TEXT,archived INTEGER,reasoning_effort TEXT);
+    INSERT INTO threads VALUES ('root','user',0,'persistent'),('saved','user',0,'persistent'),
+      ('archived','user',1,'persistent'),('helper','subagent',0,'persistent');`)
+  const reader=persistentReader(home)
+  for (const id of ['archived','helper','unknown']) assert.equal(reader(id,'turn',Date.now()),false)
+  start('root')
+  append('root',line('turn_context',{turn_id:'turn-1',effort:'high'})+
+    line('response_item',{type:'message',role:'user',content:'x'.repeat(530_000)}))
+  event('exec_command_begin')
+  const saved=new Map([['saved',{published:'last',unread:true}]])
+  run({parallel:()=>true,persistent:reader,receipts:()=>saved})
+  assert.deepEqual(tick().desks!.map(d=>d.persistent),[true,true])
+  db.exec("UPDATE threads SET reasoning_effort='ultra' WHERE id='root'")
+  event('task_started',{turn_id:'second'})
+  assert.equal(tick().desks![0].persistent,undefined)
+  event('task_complete',{turn_id:'second'})
+  saved.clear()
+  assert.deepEqual(tick(5000).desks,[])
+  assert.equal(tick().persistent,undefined)
+  assert.equal(tick().act,'idle')
+  db.exec('DROP TABLE threads')
+  assert.equal(reader('root','third',Date.now()),false)
+})
+
+const snooze = (duration_ms=43_200_000, namespace='clock') => ({
+  type:'function_call',namespace,name:'sleep',call_id:'private-sleep',
+  arguments:JSON.stringify({duration_ms})
+})
+
+test('a 12-hour Persistent sleep survives silence and restart alongside two busy desks and wakes in place',t=>{
+  const {start,run,append,line,tick,frames,event}=fixture(t)
+  const options={parallel:()=>true,pendingMs:30*60_000,persistent:()=>true}
+  start('nap')
+  append('nap','x'.repeat(600_000)+'\n'+line('response_item',snooze())+line('token_usage_record',{}))
+  const stop=run(options)
+  assert.equal(tick().act,'sleep')
+  t.mock.timers.setTime(Date.now()+66*60_000)
+  start('alpha')
+  start('beta')
+  const check=()=>{
+    const desks=tick(2100).desks!
+    assert.equal(desks.length,3)
+    assert.equal(desks.filter(d=>d.persistent).length,3)
+    const asleep=desks.filter(d=>d.act==='sleep')
+    assert.equal(asleep.length,1)
+    return asleep[0].seat
+  }
+  check()
+  stop()
+  run(options)
+  const sleeping=check()
+  append('nap',line('response_item',{type:'function_call_output',call_id:'unrelated'}))
+  assert.equal(tick().desks!.find(d=>d.seat===sleeping)?.act,'sleep')
+  append('nap',line('response_item',{type:'function_call_output',call_id:'private-sleep'}))
+  assert.equal(tick().desks!.find(d=>d.seat===sleeping)?.act,'think')
+  event('web_search_begin',{},'nap')
+  assert.equal(tick().desks!.find(d=>d.seat===sleeping)?.act,'web')
+  assert.doesNotMatch(JSON.stringify(frames),/private-sleep|43200000|duration_ms|alpha|beta|clock/)
+})
+
+test('a wave of new helper and review logs cannot evict an observed long sleep',t=>{
+  const {start,run,append,line,tick}=fixture(t)
+  start('quiet')
+  append('quiet',line('response_item',snooze()))
+  run({parallel:()=>true,persistent:()=>true})
+  const seat=tick().desks![0].seat
+  t.mock.timers.setTime(Date.now()+66*60_000)
+  for (let i=0;i<50;i++) start('job'+i,{thread_source:'guardian_review'})
+  const desks=tick(2100).desks!
+  assert.deepEqual(desks.map(d=>[d.seat,d.act]),[[seat,'sleep']])
+})
+
+test('expired, interrupted, superseded and unrelated sleeps cannot revive a stale desk',t=>{
+  const {start,run,append,line,tick,event}=fixture(t)
+  for (const id of ['aborted','done','returned','prompt','newer','expired','untrusted','oversized','ordinary','valid']) {
+    start(id)
+    const duration=id==='expired'?60_000:id==='oversized'?43_200_001:43_200_000
+    append(id,line('response_item',snooze(duration,id==='untrusted'?'other':'clock')))
+  }
+  event('turn_aborted',{},'aborted')
+  event('task_complete',{},'done')
+  event('user_message',{},'prompt')
+  event('task_started',{},'newer')
+  append('returned',line('response_item',{type:'function_call_output',call_id:'private-sleep'}))
+  const then=Date.now()
+  t.mock.timers.setTime(then+65*60_000)
+  run({parallel:()=>true,persistent:id=>id!=='ordinary'})
+  assert.deepEqual(tick().desks!.map(d=>d.act),['sleep'])
+  t.mock.timers.setTime(then+43_200_000)
+  assert.deepEqual(tick(2100).desks,[])
+  assert.equal(tick().act,'idle')
+})
+
+test('brief waits do not nap, and live sleep clears on another message, cancellation or completion',t=>{
+  const {start,run,append,line,tick,event}=fixture(t)
+  start('root')
+  append('root',line('turn_context',{effort:'persistent'}))
+  run({parallel:()=>true})
+  const call=(ms:number)=>append('root',line('response_item',snooze(ms)))
+  call(500)
+  assert.notEqual(tick().act,'sleep')
+  for (const kind of ['user_message','turn_aborted','task_complete']) {
+    call(120_000)
+    assert.equal(tick().act,'sleep')
+    event(kind)
+    assert.notEqual(tick().act,'sleep')
+  }
+})
 
 test('parallel seats keep their actions, helpers and identity across replies, unread completion and read', t=>{
   const {start,event,run,tick,frames}=fixture(t)

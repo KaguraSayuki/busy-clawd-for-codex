@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { arrange, compose, locate, type Picture, type Viewport } from '../src/stage'
 import { Engine, idle } from '../src/engine'
+import { haloFrame } from '../src/halo'
 import * as art from '../src/clawd'
 import type * as cloud from '../src/cloud'
 
@@ -28,6 +29,76 @@ function verify(pictures:Picture[],v:Viewport) {
     if(v.gap)assert.ok(end<=(v.width-v.gap)/2+epsilon || place.x>=(v.width+v.gap)/2-epsilon)
   }
 }
+
+test('one floating ribbon per marked Clawd, preserving desk positions, hits and the progress gap',()=>{
+  const group=[desk(3),desk(1)]
+  for (const zoom of [1,1.5,2,3,4]) {
+    const v={...viewport,zoom,height:64*zoom}
+    const plain=compose(group,v)
+    const marked=[{...group[0],haloFrame:0},group[1]]
+    const ring=compose(marked,v)
+    const slot=ring.layout.places.find(p=>!p.helper && p.desk===0)!
+    assert.equal(plain.halos,0)
+    assert.equal(ring.halos,1)
+    assert.deepEqual(ring.hits,plain.hits)
+    assert.deepEqual(ring.layout,plain.layout)
+    const purple=ring.parts.filter(p=>p[4]==='#8457c5')
+    assert.ok(purple.length>0)
+    assert.ok(purple.every(([x,y,w])=>x>=slot.x && x+w<=slot.x+slot.units*ring.layout.scale+1e-7 && y>=0))
+    const left=(v.width-v.gap)/2
+    assert.ok(ring.parts.every(([x,,w])=>x+w<=left+1e-7 || x>=v.width-left-1e-7))
+    assert.equal(compose(group.map(p=>({...p,haloFrame:0})),v).halos,2)
+  }
+  assert.equal(haloFrame(120,false),haloFrame(0,false))
+  assert.equal(haloFrame(0,true),haloFrame(24,true))
+  const render=(steps:number)=>compose([{...group[0],haloFrame:haloFrame(steps,false)}],viewport).parts
+  assert.notDeepEqual(render(0),render(30))
+  assert.deepEqual(render(0),render(120))
+})
+
+test('the halo clears hats, bubbles and the unread dot and waits for the body during arrivals',()=>{
+  const v={width:736,height:96,gap:192,zoom:1.5}
+  assert.equal(compose([{parts:[],room:0,haloFrame:0}],v).halos,0)
+  for (const hat of [undefined,...Object.keys(art.WARDROBE.hat)]) {
+    for (const scene of ['idle','think','command'] as const) {
+      const parts=art.frame(scene,22,1,undefined,undefined,0,undefined,false,{outfit:{hat}})
+      const picture={room:0,parts,unread:scene==='idle'}
+      const baseline=compose([picture],v)
+      for (const frame of [15,45]) {
+        const dressed=compose([{...picture,haloFrame:frame}],v)
+        assert.equal(dressed.halos,1)
+        assert.deepEqual(dressed.layout,baseline.layout)
+        const halo=dressed.parts.slice(baseline.parts.length)
+        assert.ok(halo.length && halo.every(([,y])=>y>=0))
+        const bottom=Math.max(...halo.map(([,y,,h])=>y+h))
+        for (const [x,y,w,h] of dressed.parts.slice(0,baseline.parts.length)) {
+          if (y>=bottom) continue
+          assert.ok(halo.every(([a,b,c,d])=>a+c<=x || a>=x+w || b+d<=y || b>=y+h),
+            [hat,scene,frame,x,y,w,h].join(' '))
+        }
+      }
+    }
+  }
+})
+
+test('a Persistent nap has closed eyes, floating Zs and a halo, waves on tap and wakes on work',()=>{
+  const e=new Engine(art.NOBODY,{},false,driver)
+  const advance=(n:number)=>{for(let i=0;i<n;i++){e.advance();e.draw(undefined,true)}}
+  e.update({...idle,act:'sleep',persistent:true})
+  advance(200)
+  assert.equal(e.live.scene,'sleep')
+  const parts=e.draw(undefined,true)
+  assert.ok(parts.some(([x,y,,,c])=>x>=54 && y<24 && c==='#9aa8a0'))
+  assert.equal(compose([{room:0,parts,haloFrame:0}],viewport).halos,1)
+  e.click(35,37,true)
+  advance(1)
+  assert.equal(e.live.scene,'idle')
+  advance(130)
+  assert.equal(e.live.scene,'sleep')
+  e.update({...idle,act:'command',task:'command',persistent:true})
+  advance(120)
+  assert.equal(e.live.scene,'command')
+})
 
 test('736pt Persistent with three helpers keeps 2×, with two left and one right at both requested sizes',()=>{
   const group=[desk(3)]

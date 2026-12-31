@@ -4,7 +4,7 @@ import { WIDTH, HELPER_WIDTH, PER_COLUMN, PER_ROW } from './art/pixels'
 import type { Chosen } from './art/repertoire'
 export const idle: Doing = {act:'idle',task:null,computer:0,helpers:[],born:0}
 export const labels: Record<Act,string> = {
-  idle:'Standing by', ponder:'Thinking', think:'Thinking', pause:'Paused', lost:'Disconnected',
+  idle:'Standing by', sleep:'Waiting for a timer', ponder:'Thinking', think:'Thinking', pause:'Paused', lost:'Disconnected',
   spent:'Usage limit', compact:'Compacting', done:'Finished', command:'Running a command',
   code:'Editing', read:'Reading', web:'Browsing', reply:'Writing', team:'Coordinating', stuck:'Retrying'
 }
@@ -70,6 +70,8 @@ export class Engine {
     deliver(live,this.room,still)
     move(live,this.room,still)
     step(live,still)
+    // A tap wakes the character to wave, never the underlying timer.
+    if (live.doing.act==='sleep' && live.wanted==='idle' && !live.isLookingUp) live.wanted='sleep'
   }
   draw(terminal?:'blocks'|'quarters', separate=false) {
     const {paint,greet,frame,stillTimeOf,timeOf,typing,dropOf,idleOf,stillOf,betweenOf}=this.art

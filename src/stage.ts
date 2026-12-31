@@ -1,8 +1,9 @@
 import { HEIGHT, HELPER_WIDTH, WIDTH, type Part } from './art/pixels'
+import { halo } from './halo'
 
 /** All coordinates outside the source artwork are in local panel points. */
 export type Viewport = {width:number; height:number; gap:number; zoom:number}
-export type Picture = {parts:readonly Part[]; room:number; unread?:boolean}
+export type Picture = {parts:readonly Part[]; room:number; unread?:boolean; haloFrame?:number}
 type Slot = {desk:number; helper:number; start:number; units:number}
 export type Place = Slot & {x:number; side:'left'|'right'}
 export type Layout = {places:Place[]; scale:number; y:number}
@@ -105,6 +106,7 @@ export function compose(pictures:Picture[], viewport:Viewport) {
   const {scale,y} = layout
   const parts:Part[] = []
   const hits:number[][] = []
+  let halos=0
   for (const slot of layout.places) {
     const {start,units,x,desk,helper} = slot
     const picture = pictures[desk]
@@ -119,14 +121,17 @@ export function compose(pictures:Picture[], viewport:Viewport) {
     }
     picture.parts.forEach(paint)
     if (!helper && picture.unread) {
-      const dot = picture.room*HELPER_WIDTH+48
+      const dot = picture.room*HELPER_WIDTH+(picture.haloFrame===undefined ? 48 : 50)
       paint([dot+1,18,4,6,'#ff4d52'])
       paint([dot,19,6,4,'#ff4d52'])
       paint([dot+1,19,2,1,'#ffaaa1'])
     }
     if (r>l && b>t) hits.push([l,t,r-l,b-t])
+    // Paint decorative pixels only after finalizing the clickable bounds.
+    if (!helper && picture.haloFrame!==undefined &&
+        halo(picture.parts,start,-y/scale,picture.haloFrame,paint)) halos++
   }
-  return {parts,hits,layout}
+  return {parts,hits,layout,halos}
 }
 
 export function locate(layout:Layout, x:number, y:number) {

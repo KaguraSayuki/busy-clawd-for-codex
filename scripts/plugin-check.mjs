@@ -2,7 +2,7 @@
 // are used. The real Codex profile and the user's hook approvals are untouched.
 import assert from 'node:assert/strict'
 import {execFile} from 'node:child_process'
-import {appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
+import {appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {setTimeout as wait} from 'node:timers/promises'
@@ -17,7 +17,7 @@ const data=join(temp,'plugin data')
 const status=join(data,'crew.json')
 const lock=join(data,'crew.pid')
 const db=new DatabaseSync(join(temp,'state_5.sqlite'))
-db.exec(`CREATE TABLE threads(id TEXT PRIMARY KEY,thread_source TEXT,archived INTEGER,updated_at_ms INTEGER);
+db.exec(`CREATE TABLE threads(id TEXT PRIMARY KEY,thread_source TEXT,archived INTEGER,updated_at_ms INTEGER,reasoning_effort TEXT);
   CREATE TABLE thread_read_receipts(thread_id TEXT PRIMARY KEY,first_unread_turn TEXT,last_published_turn TEXT);`)
 const read=()=>existsSync(status)?JSON.parse(readFileSync(status,'utf8')):null
 const until=async predicate=>{
@@ -51,13 +51,16 @@ try{
     record(id,'event_msg',{type:'task_started'})
   }
   start('desk')
+  record('desk','turn_context',{effort:'persistent'})
   writeFileSync(lock,'2147483646') // abandoned owner
   await Promise.all(['SessionStart','SessionStart','UserPromptSubmit','UserPromptSubmit'].map(trigger))
-  const {pid}=await until(s=>s?.display==='overlay'&&s.act==='ponder')
+  const {pid}=await until(s=>s?.display==='overlay'&&s.act==='ponder'&&s.halos===1)
   assert.equal(read().placement,'hidden','isolated test helper must not float on any desktop')
   for(let i=1;i<=3;i++)start('private-helper-'+i,'desk')
   start('other')
-  await until(s=>s?.agents===3 && s.drawn===3 && s.mains===2)
+  record('other','turn_context',{effort:'ultra'})
+  record('private-helper-1','turn_context',{effort:'persistent'})
+  await until(s=>s?.agents===3 && s.drawn===3 && s.mains===2 && s.halos===1)
   await trigger('UserPromptSubmit')
   for(let i=4;i<=5;i++)start('private-helper-'+i,'desk')
   const crew=await until(s=>s?.agents===5&&s.drawn===5&&s.mains===2)
@@ -73,27 +76,47 @@ try{
   record('other','event_msg',{type:'task_complete'})
   await until(s=>s?.act==='team'&&s.agents===1&&s.drawn===1)
   record('other','event_msg',{type:'task_started'})
+  record('other','turn_context',{effort:'persistent'})
   record('other','event_msg',{type:'web_search_begin'})
-  await until(s=>s?.act==='web'&&s.agents===1&&s.drawn===1)
+  await until(s=>s?.act==='web'&&s.agents===1&&s.drawn===1&&s.halos===2)
   record('persistent-helper','response_item',{type:'custom_tool_call_output',call_id:'live'})
   record('persistent-helper','event_msg',{type:'task_complete'})
   await until(s=>s?.agents===0&&s.drawn===0)
+  // Simulate a restart with two active desks and a third in a long clock wait.
+  await stop()
+  const when=new Date(Date.now()-66*60_000)
+  const path=join(sessions,'private-nap.jsonl')
+  db.prepare("INSERT INTO threads VALUES ('private-nap','user',0,?,'persistent')").run(+when)
+  writeFileSync(path,[
+    {timestamp:when,type:'session_meta',payload:{id:'private-nap'}},
+    {timestamp:when,type:'response_item',payload:{type:'function_call',namespace:'clock',name:'sleep',
+      call_id:'private-clock',arguments:JSON.stringify({duration_ms:43_200_000})}},
+    {timestamp:when,type:'token_usage_record',payload:{}}
+  ].map(r=>JSON.stringify(r)+'\n').join(''))
+  utimesSync(path,when,when)
+  await trigger('UserPromptSubmit')
+  const asleep=await until(s=>s?.display==='overlay' && s.mains===3 && s.halos===3 && s.sleeping===1)
+  assert.doesNotMatch(JSON.stringify(asleep),/private|clock|duration|43200000/i)
+  record('private-nap','response_item',{type:'function_call_output',call_id:'private-clock'})
+  await until(s=>s?.mains===3 && s.sleeping===0 && s.halos===3)
+  record('private-nap','event_msg',{type:'turn_aborted'})
+  await until(s=>s?.mains===2 && s.halos===2)
   for (const id of ['desk','other']) {
     const turn='private-turn-'+id
-    db.prepare("INSERT INTO threads VALUES (?,'user',0,?)").run(id,Date.now())
+    db.prepare("INSERT INTO threads VALUES (?,'user',0,?,'persistent')").run(id,Date.now())
     db.prepare("INSERT INTO thread_read_receipts VALUES (?,?,?)").run(id,turn,turn)
     record(id,'event_msg',{type:'task_complete',turn_id:turn})
-    await until(s=>s?.mains===2 && s.unread===(id==='desk'?1:2))
+    await until(s=>s?.mains===2 && s.halos===2 && s.unread===(id==='desk'?1:2))
   }
   await stop()
   await trigger('UserPromptSubmit')
-  const next=await until(s=>s?.display==='overlay'&&s.mains===2&&s.unread===2)
-  assert.notEqual(next.pid,pid)
+  const next=await until(s=>s?.display==='overlay'&&s.mains===2&&s.unread===2&&s.halos===2)
+  assert.notEqual(next.pid,asleep.pid)
   assert.doesNotMatch(JSON.stringify(next),/private|desk|other|prompt/i)
   db.exec("UPDATE thread_read_receipts SET first_unread_turn=NULL WHERE thread_id='desk'")
-  await until(s=>s?.mains===1&&s.unread===1)
+  await until(s=>s?.mains===1&&s.unread===1&&s.halos===1)
   db.exec("UPDATE thread_read_receipts SET first_unread_turn=NULL WHERE thread_id='other'")
-  await until(s=>s?.mains===1&&s.unread===0&&s.act==='idle')
+  await until(s=>s?.mains===1&&s.unread===0&&s.act==='idle'&&s.halos===0)
   await stop()
   writeFileSync(join(data,'paused'),'')
   await trigger('UserPromptSubmit')
@@ -101,7 +124,7 @@ try{
   assert.equal(read(),null)
   await trigger('SessionStart')
   await until(s=>s?.display==='overlay')
-  console.log('Mac hooks passed. Concurrent startup, stale lock recovery, 3 → 5 → 0 helpers, persistent follow-up, parallel desks, unread restart, read one, idle, quit and new session.')
+  console.log('Mac hooks passed. Concurrent startup, stale lock recovery, 3 → 5 → 0 helpers, Persistent halos 1 → 2 → 3 → 2 → 1 → 0, long sleep, early wake, unread restart, read one, idle, quit and new session.')
 }finally{
   await stop()
   db.close()

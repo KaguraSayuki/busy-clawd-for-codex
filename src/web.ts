@@ -1,6 +1,7 @@
 import type { Doing, Everyone, Look, Step } from './types'
 import { Engine, demoAt, labels } from './engine'
 import { compose, locate, type Layout, type Viewport } from './stage'
+import { haloFrame } from './halo'
 import { chinese } from './zh'
 import { type Part, HEIGHT } from './art/pixels'
 import { FRAME_MS } from './art/motion'
@@ -49,6 +50,7 @@ const prefs={
   everyone:art.everyoneFrom(raw.everyone??art.NOBODY), stars:art.favouritesFrom(raw.stars),
   limit:Number.isInteger(raw.limit)&&raw.limit>=0&&raw.limit<=5?raw.limit:5,
   parallel:raw.parallel!==false,
+  halo:raw.halo!==false,
   choices:art.chosenFrom(raw.choices), table:art.timetableFrom(raw.table),
   motion:['always','still'].includes(raw.motion)?raw.motion:'system'
 }
@@ -56,7 +58,7 @@ const current=()=>art.wearsAt(prefs.table,Date.now()).everyone??prefs.everyone
 let engine=new Engine(current(),prefs.choices,native||live,art)
 let seats=new Map<number,Engine>()
 let actors=[{engine,unread:false}]
-let viewport:Viewport={width:736,height:96,gap:192,zoom:2}
+let viewport:Viewport={width:736,height:128,gap:192,zoom:2}
 let layout:Layout|undefined
 let latest:Doing|undefined
 function changeCharacter(i:number){
@@ -111,7 +113,9 @@ function render(){
   if(native){
     const pictures=actors.map(({engine,unread})=>{
       engine.advance()
-      return {parts:engine.draw(undefined,true),room:engine.room,unread}
+      const showHalo=prefs.halo && art===clawd && engine.live.doing.persistent
+      return {parts:engine.draw(undefined,true),room:engine.room,unread,
+        haloFrame:showHalo ? haloFrame(engine.steps,engine.still) : undefined}
     })
     const hash=JSON.stringify(pictures)
     if(last===hash)return
@@ -119,7 +123,7 @@ function render(){
     const scene=compose(pictures,viewport)
     layout=scene.layout
     draw(canvas,scene.parts,viewport.width,viewport.height,0,0,2)
-    const info={hits:scene.hits,helpers:pictures.reduce((n,p)=>n+p.room,0),mains:actors.length}
+    const info={hits:scene.hits,helpers:pictures.reduce((n,p)=>n+p.room,0),mains:actors.length,halos:scene.halos}
     const signature=JSON.stringify(info)
     if(bounds!==signature){bounds=signature;post(info)}
     return
@@ -336,6 +340,12 @@ function panel(keep=false){
       toggleParallel.onchange=()=>window.setParallel(toggleParallel.checked)
       add(label,'span','每个并行对话一只主 Clawd')
       add(parent,'p','未读时保留带红点的主角。全部读完后留一只待机。锁定当前会话时只显示该对话。')
+      const haloLabel=add(parent,'label'), toggleHalo=add(haloLabel,'input')
+      toggleHalo.id='halo'
+      toggleHalo.type='checkbox'
+      toggleHalo.checked=prefs.halo
+      toggleHalo.onchange=()=>{prefs.halo=toggleHalo.checked;save();render()}
+      add(haloLabel,'span','为 Persistent 主 Clawd 显示莫比乌斯光环')
     }
     for(const kind of [ARRIVE,COMPUTER,CHEER,SILLY,IDLE,MESSAGE,LETTER,SPENT] as Kind[]){
       const fold=add(parent,'details')

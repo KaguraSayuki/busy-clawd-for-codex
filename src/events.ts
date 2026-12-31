@@ -10,10 +10,13 @@ export type WatchOptions = {
   pinCurrent?: () => boolean
   parallel?: () => boolean
   receipts?: (now: number) => Receipts | undefined
+  persistent?: (id: string, turn: string, now: number) => boolean
   pendingMs?: number
 }
 const POLL = 350
 const STALE = 10 * 60_000
+const MAX_SLEEP = 12 * 60 * 60_000
+const SLEEP_TAIL = 64 * 1024
 const TAIL = 512 * 1024
 const MAX_ACTIVE = 48
 // A spawn is a useful provisional signal until its child log arrives. A child
@@ -47,8 +50,22 @@ type Track = {
   openCalls: Set<string>
   question?: string
   turnID?: string
+  persistent?: boolean
+  sleep?: {id:string; until:number}
   agents: Map<string, Agent>
   mail: { id: number; way: Mail['way']; target?: string }[]
+}
+
+// Only the structured clock call can extend the usual silence limit. Never
+// interpret a command, a mention in chat, or another tool named "sleep".
+function clockSleep(p: Fields, at: number, now: number) {
+  if (p.type !== 'function_call' || p.namespace !== 'clock' || p.name !== 'sleep') return
+  const id = str(p.call_id)
+  const duration = parse(str(p.arguments)).duration_ms
+  if (id && typeof duration === 'number' && Number.isInteger(duration) &&
+      duration >= 5000 && duration <= MAX_SLEEP && at + duration > now) {
+    return {id, until:at+duration}
+  }
 }
 
 // Track the work at the desk separately from the current pose. Most commands
@@ -58,11 +75,32 @@ function consume(t: Track, record: Fields, now: number, nextMail: () => number) 
   const kind = str(p.type)
   const stamp = Date.parse(str(record.timestamp))
   const time = Number.isFinite(stamp) ? Math.min(stamp, now) : t.mtime
-  // An old rollout can be touched by a sync or restore operation. Its file
-  // timestamp alone is insufficient evidence of a currently running turn.
-  if (now - time > STALE) return
+  const sleep = record.type === 'response_item' && Number.isFinite(stamp) && stamp<=now
+    ? clockSleep(p, time, now) : undefined
+  // A matching result, interruption or new work also cancels an old sleep
+  // during cold recovery. Usage and bookkeeping records do not wake it.
+  const woke = t.sleep && record.type==='response_item' && kind==='function_call_output' && p.call_id===t.sleep.id
+  if (t.sleep && (woke ||
+    (record.type === 'response_item' && ['function_call','custom_tool_call','message','reasoning'].includes(kind)) ||
+    (record.type === 'event_msg' && ['task_started','turn_started','user_message','task_complete',
+      'turn_complete','turn_aborted','error','agent_message','agent_reasoning'].includes(kind))
+  )) delete t.sleep
+  // A file timestamp alone is insufficient evidence of a running turn.
+  if (now - time > STALE && !sleep) return
+  if (woke) t.activity=time
+  // Effort belongs to a single turn. Metadata by itself is never activity.
+  if (record.type === 'turn_context') {
+    const turn = str(p.turn_id)
+    if (turn && t.turnID && turn !== t.turnID) return
+    if (typeof p.effort === 'string') {
+      t.turnID ||= turn
+      t.persistent = p.effort === 'persistent'
+    }
+    return
+  }
   t.latest = Math.max(t.latest, time)
   const show = (act: Act, duration = 0) => {
+    delete t.sleep
     t.activity = time
     t.act = act
     t.until = duration ? time + duration : 0
@@ -72,6 +110,11 @@ function consume(t: Track, record: Fields, now: number, nextMail: () => number) 
       delete t.cut
       delete t.spent
     }
+  }
+  if (sleep) {
+    show('think')
+    t.sleep=sleep
+    return
   }
   const work = (act: OwnWork | 'team', finished = false) => {
     if (act !== 'team') t.task = act
@@ -130,6 +173,7 @@ function consume(t: Track, record: Fields, now: number, nextMail: () => number) 
   switch (kind) {
     case 'task_started':
     case 'turn_started':
+      if (!t.turnID || t.turnID !== p.turn_id) delete t.persistent
       t.turn = time
       t.turnID = str(p.turn_id)
       t.task = null
@@ -282,17 +326,20 @@ function discover(dir: string, since: number, depth = 0, out: [string, number][]
 }
 
 function pending(t: Track) {
-  return t.active && (t.openCalls.size > 0 || t.shell === 'running')
+  return t.active && (!!t.sleep || t.openCalls.size > 0 || t.shell === 'running')
 }
 function fresh(t: Track, now: number, limit: number) {
+  if (t.sleep) return t.active && now < t.sleep.until
   return t.active && now - t.activity <= (pending(t) ? limit : HELPER_FRESH)
 }
 
 function update(path: string, previous: Track | undefined, now: number, nextMail: () => number, limit: number) {
   const info = lstatSync(path, { throwIfNoEntry: false })
   if (!info?.isFile()) return
-  if (now - info.mtimeMs > STALE &&
-      !(previous && previous.inode === info.ino && pending(previous) && fresh(previous, now, limit))) return
+  const old = now - info.mtimeMs > STALE
+  const recover = !previous && old
+  if (old && previous &&
+      !(previous.inode === info.ino && pending(previous) && fresh(previous, now, limit))) return
   if (previous && previous.size === info.size && previous.inode === info.ino && previous.mtime === info.mtimeMs) return previous
   const fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | constants.O_NONBLOCK)
   try {
@@ -301,6 +348,10 @@ function update(path: string, previous: Track | undefined, now: number, nextMail
       const buf = Buffer.allocUnsafe(Math.min(limit, size - offset))
       return buf.subarray(0, readSync(fd, buf, 0, buf.length, offset))
     }
+    // Only the first desktop scan considers old paths. Rule out ordinary
+    // files cheaply, even if a long-running session is hundreds of MB.
+    const tail = recover ? chunk(Math.max(0,size-SLEEP_TAIL)) : undefined
+    if (tail && !tail.includes('"sleep"')) return
     let t = previous
     if (!t || t.inode !== inode || size <= t.size) {
       let first = chunk(0, 32 * 1024)
@@ -322,8 +373,9 @@ function update(path: string, previous: Track | undefined, now: number, nextMail
     }
     t.mtime = mtime
     t.size = size
-    const offset = Math.max(t.offset, size - TAIL)
-    const buf = chunk(offset)
+    const start = size - (tail?.length ?? TAIL)
+    const offset = Math.max(t.offset, start)
+    const buf = tail ? tail.subarray(offset-start) : chunk(offset)
     // Never retain partial lines. Resume at the first unread byte next poll,
     // including when a multibyte UTF-8 character spans two writes.
     let pos = offset > t.offset ? buf.indexOf(10) + 1 : 0
@@ -331,12 +383,13 @@ function update(path: string, previous: Track | undefined, now: number, nextMail
       consume(t, parse(buf.toString('utf8', pos, end)), now, nextMail)
       t.offset = offset + end + 1
     }
+    if (recover && !t.sleep) return
     return t
   } finally { closeSync(fd) }
 }
 
 type Root = Pick<Track, 'id' | 'cwd' | 'latest' | 'mtime' | 'turn' | 'prompted' | 'activity' | 'agents' | 'mail' | 'active' | 'act' |
-  'until' | 'task' | 'question' | 'computer' | 'compacted' | 'shell' | 'spent' | 'turnID'>
+  'until' | 'task' | 'question' | 'computer' | 'compacted' | 'shell' | 'spent' | 'turnID' | 'persistent' | 'sleep'>
 
 // Resolve a close or failure before ranking sessions. Otherwise a finished agent
 // can keep its parent selected when another chat still has real work to show.
@@ -419,24 +472,37 @@ export function watch(options: WatchOptions, emit: (doing: Doing) => void): () =
   const poll = () => {
     const now = Date.now()
     const scan = now - lastScan >= 1750
-    const paths = scan
-      ? discover(dir, now - STALE).sort((a, b) => b[1] - a[1]).slice(0, MAX_ACTIVE).map(([path]) => path)
-      : [...tracks.keys()]
+    const lookback = !lastScan && options.persistent ? MAX_SLEEP : STALE
+    let paths = [...tracks.keys()]
     if (scan) {
       lastScan = now
-      // Keep already observed outstanding calls through quiet periods. Do not
-      // extend initial discovery to old logs or keep growing the tracked set.
+      // A burst of helper logs cannot evict a confirmed long timer. Once
+      // outside the discovery window it could not be found again until wake.
+      const sleeping = paths.filter(path=>{
+        const t=tracks.get(path)!
+        return t.sleep && fresh(t,now,limit)
+      })
+      const recent = discover(dir, now - lookback).sort((a,b)=>b[1]-a[1]).slice(0,MAX_ACTIVE)
+      paths=[...new Set([...sleeping,...recent.map(([path])=>path)])].slice(0,MAX_ACTIVE)
+      // Keep observed outstanding calls through quiet periods without growing the tracked set.
       for (const [path, track] of tracks) {
         if (paths.includes(path)) continue
         if (paths.length < MAX_ACTIVE && pending(track) && fresh(track, now, limit)) paths.push(path)
         else tracks.delete(path)
       }
     }
+    const persistent = (id: string, root?: Root, turn = root?.turnID) =>
+      root?.persistent ?? options.persistent?.(id, turn || String(root?.turn ?? 0), now)
     for (const path of paths) {
       try {
         const t = update(path, tracks.get(path), now, nextMail, limit)
-        if (t) tracks.set(path, t)
-        else tracks.delete(path)
+        if (!t) { tracks.delete(path); continue }
+        if (t.sleep && !persistent(t.id,t)) {
+          // Missing/ordinary modes cannot resurrect an old desk.
+          if (now-t.latest>STALE) { tracks.delete(path); continue }
+          delete t.sleep
+        }
+        tracks.set(path,t)
       } catch { tracks.delete(path) }
     }
     const all = [...tracks.values()].filter(t => now - t.latest <= STALE || (pending(t) && fresh(t, now, limit)))
@@ -468,7 +534,10 @@ export function watch(options: WatchOptions, emit: (doing: Doing) => void): () =
       }
       if (helpers.length && (act === 'think' || act === 'ponder' || act === 'idle' || act === 'done')) act = 'team'
       const notes = root.mail.map(({ id, way, target }) => ({ id, way, ...(target && { to: number(target) }) }))
-      return { act, task: act === 'idle' ? null : root.task, computer: root.computer, born,
+      const isPersistent = (rank || act === 'done') && persistent(root.id, root)
+      if (isPersistent && root.sleep && now < root.sleep.until) act='sleep'
+      return { act, task: act === 'idle' || act === 'sleep' ? null : root.task, computer: root.computer, born,
+        ...(isPersistent && {persistent:true}),
         helpers: helpers.sort((a, b) => a - b), cut, tiny, mail: notes, isCompacted: root.compacted,
         shell: root.shell, spent: act === 'spent' ? root.spent : undefined,
         ...(root.question && {question:true}) }
@@ -496,11 +565,13 @@ export function watch(options: WatchOptions, emit: (doing: Doing) => void): () =
       for (const [id, receipt] of receipts ?? []) {
         if (!receipt.unread || desks.has(id) || (options.session && id !== options.session)) continue
         if (options.cwd && !ranked.some(c => c.root.id === id)) continue
-        add(id, idle(), true)
+        const root = ranked.find(c => c.root.id === id)?.root
+        add(id, {...idle(), ...(persistent(id, root, receipt.published) && {persistent:true})}, true)
       }
       for (const id of seats.keys()) if (!desks.has(id)) seats.delete(id)
       if (!pinned) doing.desks = [...desks.values()].sort((a,b) => a.seat - b.seat)
       else if (desks.has(pinned)) doing.desks = [desks.get(pinned)!]
+      if (!doing.desks?.length) delete doing.persistent
     }
     const key = JSON.stringify(doing)
     if (previous !== key) {

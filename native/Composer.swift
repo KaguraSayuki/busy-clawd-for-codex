@@ -4,6 +4,9 @@ import ApplicationServices
 // All measurements are screen points in Quartz coordinates, including negative
 // origins on secondary displays. Convert to AppKit exactly once at the end.
 struct Composer: Equatable {
+    // Keep the original 48px scene bottom aligned, with transparent headroom
+    // for the halo above high hats and thought bubbles.
+    static let canvasHeight: CGFloat = 48 + 16
     var box: CGRect
     var card: CGRect? = nil
     var trailingControl: CGRect? = nil
@@ -261,7 +264,7 @@ struct Composer: Equatable {
         let baseline = card == nil ? min(r.minY, trailingControl?.minY ?? r.minY) : r.minY
         let space = baseline - window.minY - 6
         guard !r.isNull, r.width >= 140, space >= 30 else { return nil }
-        let w = floor(r.width), h = floor(min(zoom * 48, space))
+        let w = floor(r.width), h = floor(min(zoom * Self.canvasHeight, space))
         let gap = card == nil ? min(w - 16, centerGap ?? min(192, w - 64)) : 0
         return Layout(frame: CGRect(x: r.minX.rounded(), y: (top - baseline).rounded(),
                                     width: w, height: h), gap: gap)
@@ -402,7 +405,7 @@ func verifyGeometry() {
             precondition(w.contains(pose.frame))
             precondition(pose.frame.maxX == form.edge.maxX)
             precondition(pose.frame.minY == 1290 - (form == raised ? 1210 : form.edge.minY))
-            precondition(pose.frame.height == zoom * 48)
+            precondition(pose.frame.height == zoom * 64)
             precondition(pose.gap == (form.card == nil ? 192 : 0))
         }
     }

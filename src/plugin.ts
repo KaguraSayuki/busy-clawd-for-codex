@@ -6,7 +6,7 @@ import { dirname, join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import { watch } from './events'
-import { receiptReader } from './receipts'
+import { persistentReader, receiptReader } from './receipts'
 import { serveCrew } from './live-view'
 import type { Doing } from './types'
 
@@ -74,14 +74,15 @@ function worker() {
     exit()
   }
   let state: Doing = {act:'idle',task:null,computer:0,helpers:[],born:0}
-  let display = 'starting', drawn = 0, mains = 0, latest = Date.now(), previous = ''
+  let display = 'starting', drawn = 0, mains = 0, halos = 0, latest = Date.now(), previous = ''
   let placement: string | undefined
   let send = (_doing: Doing) => {}
   const report = () => {
     if (owner() !== process.pid) exit()
     const agents = state.desks?.reduce((n,d) => n + d.helpers.length, 0) ?? state.helpers.length
     const unread = state.desks?.filter(d => d.unread).length ?? 0
-    const json = JSON.stringify({pid:process.pid,display,act:state.act,agents,drawn,mains,unread,placement})
+    const sleeping = state.desks?.filter(d => d.act==='sleep').length ?? Number(state.act==='sleep')
+    const json = JSON.stringify({pid:process.pid,display,act:state.act,agents,drawn,mains,halos,sleeping,unread,placement})
     if (previous === json) return
     previous = json
     const temp = status + '.tmp'
@@ -90,10 +91,12 @@ function worker() {
   }
   setInterval(() => {
     if (!existsSync(file) || owner() !== process.pid ||
-        (!state.desks?.length && Date.now()-latest > 30*60_000)) exit()
+        (!state.desks?.length && state.act!=='sleep' && Date.now()-latest > 30*60_000)) exit()
   },5_000)
   let pinned = false, parallel = false
+  const overlay = os === 'darwin' && process.env.BUSY_CODEX_DISPLAY !== 'browser'
   watch({home, pinCurrent:() => pinned, pendingMs:30 * 60_000,
+    persistent:overlay ? persistentReader(home) : undefined,
     parallel:() => parallel, receipts:receiptReader(home,data)}, d => {
     state = d
     latest = Date.now()
@@ -113,7 +116,7 @@ function worker() {
       opener.on('exit', code => { if (code) exit() })
     }, quit)
   }
-  if (os !== 'darwin' || process.env.BUSY_CODEX_DISPLAY === 'browser') return browser()
+  if (!overlay) return browser()
   // LaunchServices gives the helper its own Accessibility identity. Exchange
   // the same JSON over a private, single-use Unix socket. No TCP listener.
   const channel = mkdtempSync('/private/tmp/busy-codex.')
@@ -142,6 +145,7 @@ function worker() {
       if (ack.ready) { clearTimeout(timeout); display = 'overlay' }
       if (Number.isInteger(ack.helpers)) drawn = ack.helpers
       if (Number.isInteger(ack.mains)) mains = ack.mains
+      if (Number.isInteger(ack.halos)) halos = ack.halos
       if (['hidden','permission','estimated','measured','holding','settings'].includes(ack.placement)) placement = ack.placement
       report()
     })

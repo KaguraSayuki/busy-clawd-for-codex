@@ -5575,7 +5575,7 @@
   var newSmall = ({ id, of: of3 }) => ({ id, of: of3, age: 0, risen: 0, ducked: 0, drop: TINY_HEIGHT, lids: lids() });
   var popUp2 = (p) => 1 + 2.4 * (p - 1) ** 3 + 1.4 * (p - 1) ** 2;
   var duck = (p) => p * p;
-  var downAt2 = (frames) => frames < DUCK ? duck(frames / DUCK) : 1 - popUp2((frames - DUCK) / RISE);
+  var downAt2 = (frames2) => frames2 < DUCK ? duck(frames2 / DUCK) : 1 - popUp2((frames2 - DUCK) / RISE);
   var stroll = (p) => (1 - Math.cos(p * Math.PI)) / 2;
   var cheersFor = ({ cheer }) => CHEER.turns[cheer ?? -1]?.lasts ?? 0;
   var leastFor = (scene2) => {
@@ -5923,7 +5923,7 @@
       delete live2.isAgain;
     }
   };
-  var near = (at3, to, frames) => at3 < to ? Math.min(to, at3 + 1 / frames) : Math.max(to, at3 - 1 / frames);
+  var near = (at3, to, frames2) => at3 < to ? Math.min(to, at3 + 1 / frames2) : Math.max(to, at3 - 1 / frames2);
   var pressOn = (live2, isStill) => {
     const { press: press3, scene: scene2, swap, wanted, doing } = live2;
     if (press3 === void 0 || scene2 !== "compact" || swap !== void 0) return;
@@ -6271,17 +6271,17 @@
   };
   var ease2 = (p) => (1 - Math.cos(Math.max(0, Math.min(1, p)) * Math.PI)) / 2;
   var fading = (since) => Math.max(0, 1 - since / LET_GO);
-  var armOf = ({ frames = -1, lasts, isWaving, letGo }) => {
+  var armOf = ({ frames: frames2 = -1, lasts, isWaving, letGo }) => {
     if (letGo !== void 0) return letGo.arm * fading(letGo.since);
-    if (!isWaving || frames < 0) return 0;
-    const swing = frames < RAISE ? 0 : Math.sin((frames - RAISE) / SWING * Math.PI * 2);
-    return ease2(frames / RAISE) * ease2((lasts - frames) / RAISE) * (7 + 2 * swing);
+    if (!isWaving || frames2 < 0) return 0;
+    const swing = frames2 < RAISE ? 0 : Math.sin((frames2 - RAISE) / SWING * Math.PI * 2);
+    return ease2(frames2 / RAISE) * ease2((lasts - frames2) / RAISE) * (7 + 2 * swing);
   };
-  var turnOf = ({ frames = -1, lasts, letGo }) => {
+  var turnOf = ({ frames: frames2 = -1, lasts, letGo }) => {
     if (letGo?.isAll === true) return letGo.turn * fading(letGo.since);
-    return Math.max(0, Math.min(1, frames / TURN, (lasts - 1 - frames) / TURN));
+    return Math.max(0, Math.min(1, frames2 / TURN, (lasts - 1 - frames2) / TURN));
   };
-  var isPaused = ({ isStopping, frames, letGo }) => isStopping === true && frames !== void 0 && letGo?.isAll !== true;
+  var isPaused = ({ isStopping, frames: frames2, letGo }) => isStopping === true && frames2 !== void 0 && letGo?.isAll !== true;
   var advance = (one, now, isReady, mustGo3, isStill) => {
     const { hello } = one;
     if (hello === void 0) return;
@@ -6301,8 +6301,8 @@
     if (hello !== void 0) {
       const { scene: scene2, computer: computer3, idle: idle2, at: at3, age } = hello;
       if (live2.idle !== void 0 && live2.idle !== idle2) {
-        const { frames = 0 } = hello;
-        Object.assign(hello, { idle: live2.idle, at: 0, isWaving: false, lasts: Math.max(SMILE, frames + TURN), letGo: { arm: armOf(hello), turn: 1, since: 0, isAll: false } });
+        const { frames: frames2 = 0 } = hello;
+        Object.assign(hello, { idle: live2.idle, at: 0, isWaving: false, lasts: Math.max(SMILE, frames2 + TURN), letGo: { arm: armOf(hello), turn: 1, since: 0, isAll: false } });
       }
       const own = idle2 === void 0 ? timeOf(live2) : live2.idle === void 0 ? Number.POSITIVE_INFINITY : live2.idle.t + live2.part;
       const isReady = own >= at3 && live2.silly === void 0 && live2.stop === void 0 && (!isScreenAct(scene2 ?? "idle") || live2.isResting === true) && (scene2 !== "compact" || hasMoment(live2)) && (live2.lids.shut === 0 || age >= LONGEST_WAIT);
@@ -6338,15 +6338,15 @@
     paint.parts.slice(at3, at3 + has).forEach(([x2, y2, ...rest], i) => paint.parts[at3 + i] = [x2, y2 - by, ...rest]);
   };
   var drawHim = (hello, isStill, left, y, gap3) => {
-    const { frames = -1, letGo, zs = [], age } = hello;
+    const { frames: frames2 = -1, letGo, zs = [], age } = hello;
     if (hello.isPeeking === true) {
       if (letGo !== void 0) return false;
-      eyes(left, y, isStill || frames >= LID3 && frames < PEEK - LID3 ? "peek" : "stir", gap3);
+      eyes(left, y, isStill || frames2 >= LID3 && frames2 < PEEK - LID3 ? "peek" : "stir", gap3);
       return true;
     }
     if (isStill) {
-      if (frames >= 0) eyes(left, y, "happy", gap3);
-      return frames >= 0;
+      if (frames2 >= 0) eyes(left, y, "happy", gap3);
+      return frames2 >= 0;
     }
     lift(5, 4, CLAY, Math.round(armOf(hello)));
     paint.parts.push(...zs.slice(age));
@@ -6359,7 +6359,7 @@
     return true;
   };
   var drawMini = (hello, isStill) => {
-    const { frames = -1, letGo } = hello;
+    const { frames: frames2 = -1, letGo } = hello;
     const top = (paint.parts.findLast(isMiniBody)?.[1] ?? 2) - paint.drop - 2;
     const turn = isStill ? 0 : turnOf(hello);
     const smile = (by2) => miniEyes().forEach((eye) => {
@@ -6369,11 +6369,11 @@
       put(q, top + 2, 1, 1, INK);
       put(q + 1, top + 3, 1, 1, INK);
     });
-    if (isStill && frames >= 0) {
+    if (isStill && frames2 >= 0) {
       clicked.face?.(4, top + 2);
       smile(0);
     }
-    if (isStill) return frames >= 0;
+    if (isStill) return frames2 >= 0;
     const by = half4(armOf(hello) / 2);
     clicked.arm?.forEach((at3) => {
       const piece = paint.parts[at3];
@@ -7064,6 +7064,7 @@
   var idle = { act: "idle", task: null, computer: 0, helpers: [], born: 0 };
   var labels = {
     idle: "Standing by",
+    sleep: "Waiting for a timer",
     ponder: "Thinking",
     think: "Thinking",
     pause: "Paused",
@@ -7138,6 +7139,7 @@
       deliver3(live2, this.room, still);
       move3(live2, this.room, still);
       step3(live2, still);
+      if (live2.doing.act === "sleep" && live2.wanted === "idle" && !live2.isLookingUp) live2.wanted = "sleep";
     }
     draw(terminal, separate = false) {
       const { paint: paint3, greet: greet3, frame: frame3, stillTimeOf: stillTimeOf3, timeOf: timeOf4, typing: typing3, dropOf: dropOf3, idleOf: idleOf3, stillOf: stillOf3, betweenOf: betweenOf3 } = this.art;
@@ -7164,6 +7166,247 @@
       this.art.press(this.live, this.room, { type: "down", button: "left", x: 0, y: 0, fine: { x: x / PER_COLUMN, y: y / PER_ROW } }, () => this.draw(void 0, separate));
     }
   };
+
+  // vendor/busy-clawd/hooks/pixels.ts
+  var PER_COLUMN2 = 16 / 3;
+  var PER_ROW2 = 12;
+  var WIDTH2 = 96;
+  var HELPER_WIDTH2 = 38;
+  var INSET2 = 2;
+  var MOST_HELPERS2 = 5;
+  var HEIGHT2 = 48;
+  var CLAY2 = "#d97757";
+  var HAND2 = "#bf5f3e";
+  var INK2 = "#1f1e1d";
+  var PAPER2 = "#f4f1ea";
+  var LINE3 = "#9aa8a0";
+  var GREEN2 = "#2f8560";
+  var MINT2 = "#8fd0b1";
+  var GOLD2 = "#f2bd4b";
+  var RED2 = "#c8323c";
+  var BLUE2 = "#6aabf1";
+  var PALE3 = "#c9d6ce";
+  var GRAY2 = "#7f958a";
+  var LEFT2 = 12;
+  var paint2 = {
+    parts: [],
+    origin: LEFT2,
+    drop: 0,
+    isBlinking: false,
+    into: 1,
+    lean: 0,
+    toMinis: -3,
+    shrug: 0,
+    raised: [0, 0],
+    dip: 0,
+    turned: 0,
+    head: [0, 0],
+    moved: [0, 0],
+    arms: [[0, 0], [0, 0]],
+    isCoarse: false,
+    isCoarsest: false,
+    wider: 0
+  };
+  var isBack2 = () => Math.abs(paint2.turned) > 12;
+  var clicked2 = {};
+  var half5 = (n) => Math.round(n * 2) / 2;
+  var lay2 = (x, y, width2, h, color) => {
+    const left = x + half5(paint2.origin);
+    const from = y + half5(paint2.drop);
+    const top = Math.max(0, from);
+    const height = Math.min(HEIGHT2, from + h) - top;
+    if (width2 > 0 && height > 0) paint2.parts.push([left, top, width2, height, color]);
+  };
+  var fitted2 = (left, top, right, bottom) => {
+    const { fit } = paint2;
+    if (fit === void 0) return { left, top, right, bottom };
+    const [x, y] = fit;
+    return { left: x + half5(left / 2), top: y + half5(top / 2), right: x + half5(right / 2), bottom: y + half5(bottom / 2) };
+  };
+  var put2 = (x, y, w, h, color) => {
+    const { window: window2, fit } = paint2;
+    if (window2 === void 0 && fit === void 0) return lay2(x, y, w, h, color);
+    const { left, top, right, bottom } = fitted2(x, y, x + w, y + h);
+    if (window2 === void 0) return lay2(left, top, right - left, bottom - top, color);
+    const from = Math.max(left, window2.left);
+    const high = Math.max(top, window2.top);
+    lay2(from, high, Math.min(right, window2.right) - from, Math.min(bottom, window2.bottom) - high, color);
+  };
+  var within2 = (x, y, x2, y2, draw2) => {
+    const { window: outer } = paint2;
+    const { left, top, right, bottom } = fitted2(x, y, x2, y2);
+    paint2.window = outer === void 0 ? { left, top, right, bottom } : { left: Math.max(left, outer.left), top: Math.max(top, outer.top), right: Math.min(right, outer.right), bottom: Math.min(bottom, outer.bottom) };
+    if (paint2.window.left < paint2.window.right && paint2.window.top < paint2.window.bottom) draw2();
+    paint2.window = outer;
+  };
+  var r2 = (x, y, w, h, color) => put2(Math.round(x), Math.round(y), Math.round(w), Math.round(h), color);
+  var MOST_PARTS = 750;
+  var drawnBy2 = (draw2) => {
+    const { parts, origin, drop, window: window2, fit } = paint2;
+    Object.assign(paint2, { parts: [], origin: 0, drop: 0, window: void 0, fit: void 0 });
+    draw2();
+    const drawn = paint2.parts;
+    Object.assign(paint2, { parts, origin, drop, window: window2, fit });
+    return drawn;
+  };
+  var widened2 = (q) => q < 8 ? q : q > 16 ? q + paint2.wider : q + Math.round(paint2.wider / 2);
+  var cutFor2 = (x, draw2) => {
+    if (paint2.wider === 0) return draw2();
+    drawnBy2(draw2).forEach(([left, y, w, h, color]) => put2(x + widened2(left - x), y, widened2(left + w - x) - widened2(left - x), h, color));
+  };
+  var thin2 = () => paint2.fit === void 0 ? 0.5 : 1;
+  var edge2 = (x, y, w, h) => {
+    if (paint2.isCoarse) return;
+    const by = thin2();
+    if (fitted2(x, y, x, y).top + half5(paint2.drop) < HEIGHT2) put2(x - by, y - by, w + by * 2, h + by * 2, LINE3);
+  };
+  var onMini2 = (x, y, draw2) => {
+    const { fit, turned } = paint2;
+    Object.assign(paint2, { fit: [x, y], turned: 0 });
+    draw2();
+    Object.assign(paint2, { fit, turned });
+  };
+  var times2 = (n, fn) => {
+    for (let i = 0; i < n; i++) fn(i);
+  };
+  var ease3 = (t, from, to) => {
+    const p = Math.max(0, Math.min(1, (t - from) / (to - from)));
+    return (1 - Math.cos(p * Math.PI)) / 2;
+  };
+  var pick3 = (list3, i) => list3[i % list3.length] ?? list3[0];
+  var stamp = (x, y, rows, inks) => rows.forEach((row2, j) => {
+    for (const run of row2.matchAll(/([^.])\1*/g)) put2(x + run.index / 2, y + j / 2, run[0].length / 2, 0.5, inks[run[1] ?? ""] ?? INK2);
+  });
+  var miniEyes2 = () => paint2.isCoarse ? [3, 9] : [4, 11];
+  var dressed3 = {};
+  var OFF_BY = 0.5;
+  var STEP = 4;
+  var toStep = (n) => STEP * Math.round(n / STEP);
+  var wornHigh = () => dressed3.cap ?? (paint2.isCoarse ? 0 : void 0);
+  var settled = (x, y, tall = wornHigh()) => {
+    if (tall === void 0) return [Math.round(x), Math.round(y)];
+    const drop = half5(paint2.drop);
+    return [toStep(x), Math.max(tall, toStep(y + drop)) - drop];
+  };
+  var dotted = (x, y, rows, inks) => {
+    const drop = half5(paint2.drop);
+    const [left, top] = [2 * Math.round(x / 2), toStep(y + drop) - drop];
+    rows.forEach((row2, j) => {
+      for (const { 0: some, index } of row2.matchAll(/([^.])\1*/g)) put2(left + index * 2, top + j * STEP, some.length * 2, STEP, inks[some[0] ?? ""] ?? INK2);
+    });
+  };
+  var beside = (x) => wornHigh() === void 0 ? x : toStep(x);
+  var body2 = (x, y, h = 16) => {
+    const dip = Math.round(paint2.dip);
+    const [left, top] = settled(x + paint2.lean, y + dip);
+    const isSmooth = wornHigh() === void 0;
+    if (isSmooth) r2(x + paint2.lean, y + dip, 24, h - dip, CLAY2);
+    else put2(left, top, 24, y + h - top, CLAY2);
+    paint2.head = [left, top];
+    paint2.moved = isSmooth ? [0, 0] : [left - x - paint2.lean, top - y - dip];
+    dressed3.body?.(left, top, Math.round(isSmooth ? h - dip : y + h - top));
+  };
+  var stub2 = (x, y, isRight = false) => {
+    const up = paint2.shrug + paint2.raised[isRight ? 1 : 0];
+    const left = isRight ? beside(x + 1 + paint2.lean) - 1 : beside(x + paint2.lean);
+    r2(left, y - up, 5, 4, CLAY2);
+    const at3 = [Math.round(left), Math.round(y - up)];
+    paint2.arms = isRight ? [paint2.arms[0], at3] : [at3, paint2.arms[1]];
+    if (dressed3.arm === void 0) return;
+    const { length } = paint2.parts;
+    dressed3.arm(at3[0], at3[1], isRight);
+    dressed3.sleeve = paint2.parts.length - length;
+  };
+  var legs2 = (x, y) => [2, 6, 16, 20].forEach((q) => r2(beside(x) + q, y - 1, 2, 5, CLAY2));
+  var hand2 = (x, y) => r2(x, y - paint2.shrug, 4, 4, HAND2);
+  var keys2 = (x, y, n, gap3) => times2(n, (i) => r2(x + i * gap3, y, gap3 > 3 ? 2 : 1, 1, GRAY2));
+  var REACH2 = { open: [0, 2], shut: [1, 3], happy: [2, 4], peek: [1, 3], stir: [1, 3] };
+  var inView2 = (left, y, look, gap3) => {
+    const { view } = dressed3;
+    if (view === void 0) return [left, y, gap3];
+    const [x, top] = paint2.head;
+    const [before, after] = REACH2[look];
+    const [from, to] = [x + widened2(view[0]) + before, x + widened2(view[1]) - after];
+    const wide = Math.min(gap3, to - from);
+    return [Math.max(from, Math.min(to - wide, left)), Math.max(top + (view[3] ?? 0), Math.min(y, top + view[2] - 4)), wide];
+  };
+  var eyes2 = (toLeft, up, look, apart = 12) => {
+    const [along4, down] = paint2.moved;
+    const [ahead, high] = wornHigh() === void 0 ? [toLeft, up] : [toLeft + along4, paint2.head[1] + Math.max(STEP, toStep(up + down - paint2.head[1]))];
+    if (clicked2.him?.(ahead, high, apart) === true) return;
+    dressed3.face?.(...inView2(ahead, high, "open", apart));
+    const [left, y, gap3] = inView2(ahead, high, look === "open" && paint2.isBlinking ? "shut" : look, apart);
+    [left, left + gap3].forEach((x, i) => {
+      if (look === "open" && !paint2.isBlinking || look === "peek" && i === 1) return r2(x, y, 2, 4, INK2);
+      if (look === "stir" && i === 1) return r2(x, y + 2, 2, 2, INK2);
+      if (look !== "happy") return r2(x - 1, y + (wornHigh() === void 0 ? 2 : 1), 4, 1, INK2);
+      r2(x - 2, y + 2, 2, 2, INK2);
+      r2(x, y, 2, 2, INK2);
+      r2(x + 2, y + 2, 2, 2, INK2);
+    });
+  };
+
+  // src/halo.ts
+  var TAU = 2 * Math.PI;
+  var FRAMES = 60;
+  var pixels;
+  var frames = [];
+  function ribbon() {
+    const map = /* @__PURE__ */ new Map();
+    for (let i = 0; i < 256; i++) {
+      const phase = (i / 256 + 0.25) % 1;
+      const t = TAU * phase;
+      const cx = 10.5 * Math.sin(t), cy = 3.25 * Math.sin(2 * t);
+      const radius = 0.55 + 0.9 * Math.abs(Math.cos(t / 2 - 0.32));
+      for (let y = Math.floor(cy * 2) - 6; y <= cy * 2 + 6; y++) {
+        for (let x = Math.floor(cx * 2) - 6; x <= cx * 2 + 6; x++) {
+          const dx = (x + 0.5) / 2 - cx, dy = (y + 0.5) / 2 - cy;
+          const edge3 = Math.hypot(dx, dy) - radius;
+          if (edge3 > 1.6) continue;
+          const key2 = y * 64 + x, prev = map.get(key2);
+          const over = prev && Math.abs(prev.phase - phase) > 0.3 && Math.abs(prev.phase - phase) < 0.7;
+          if (prev && (over ? edge3 > 0.48 : edge3 >= prev.edge)) continue;
+          const facing2 = dy * 10.5 * Math.cos(t) - dx * 6.5 * Math.cos(2 * t);
+          const ink3 = edge3 > 0 ? over ? "#64429b" : edge3 < 0.6 ? "#ab78ff66" : edge3 < 1.1 ? "#a56eff32" : "#ac75fa16" : facing2 > 0 ? edge3 > -0.55 ? "#8457c5" : "#b28afb" : Math.cos(t) > 0 ? edge3 > -0.55 ? "#efdaff" : "#d2acff" : edge3 > -0.55 ? "#e6b4f9" : "#c290f1";
+          map.set(key2, { x: x / 2, y: y / 2, phase, edge: edge3, ink: ink3 });
+        }
+      }
+    }
+    return [...map.values()].sort((a, b) => a.y - b.y || a.x - b.x);
+  }
+  function sprite(frame3) {
+    if (frames[frame3]) return frames[frame3];
+    const parts = [];
+    for (const { x, y, phase, edge: edge3, ink: ink3 } of pixels ??= ribbon()) {
+      const distance = Math.abs(frame3 / FRAMES - phase);
+      const arc7 = Math.min(distance, 1 - distance);
+      const color = edge3 > 0 || ink3 === "#8457c5" ? ink3 : arc7 < 0.023 ? "#fffaff" : arc7 < 0.05 ? "#ffe1fd" : ink3;
+      const last2 = parts.at(-1);
+      if (last2 && last2[1] === y && last2[0] + last2[2] === x && last2[4] === color) {
+        parts[parts.length - 1] = [last2[0], y, last2[2] + 0.5, 0.5, color];
+      } else parts.push([x, y, 0.5, 0.5, color]);
+    }
+    return frames[frame3] = parts;
+  }
+  function haloFrame(steps2, still) {
+    return still ? 9 : Math.floor(steps2 / 2) % FRAMES;
+  }
+  function halo(parts, start, top, frame3, paint3) {
+    const body3 = parts.findLast(([x, , w, , color]) => x >= start && w === 24 && color === CLAY2);
+    if (!body3) return false;
+    const center = body3[0] + 12;
+    let above = body3[1];
+    for (const [x, y, w] of parts) {
+      if (x < center + 12 && x + w > center - 12) above = Math.min(above, y);
+    }
+    const size = Math.min(1, (above - top) / 16);
+    if (size < 0.5) return false;
+    const lift3 = 8.5 + Math.round(1.5 * Math.sin(TAU * frame3 / FRAMES)) / 2;
+    for (const [x, y, w, h, c] of sprite(frame3)) {
+      paint3([center + x * size, above + (y - lift3) * size, w * size, h * size, c]);
+    }
+    return true;
+  }
 
   // src/stage.ts
   function main(picture6, desk) {
@@ -7251,6 +7494,7 @@
     const { scale, y } = layout2;
     const parts = [];
     const hits = [];
+    let halos = 0;
     for (const slot2 of layout2.places) {
       const { start, units, x, desk, helper } = slot2;
       const picture6 = pictures[desk];
@@ -7268,14 +7512,15 @@
       };
       picture6.parts.forEach(paint3);
       if (!helper && picture6.unread) {
-        const dot3 = picture6.room * HELPER_WIDTH + 48;
+        const dot3 = picture6.room * HELPER_WIDTH + (picture6.haloFrame === void 0 ? 48 : 50);
         paint3([dot3 + 1, 18, 4, 6, "#ff4d52"]);
         paint3([dot3, 19, 6, 4, "#ff4d52"]);
         paint3([dot3 + 1, 19, 2, 1, "#ffaaa1"]);
       }
       if (r3 > l && b > t) hits.push([l, t, r3 - l, b - t]);
+      if (!helper && picture6.haloFrame !== void 0 && halo(picture6.parts, start, -y / scale, picture6.haloFrame, paint3)) halos++;
     }
-    return { parts, hits, layout: layout2 };
+    return { parts, hits, layout: layout2, halos };
   }
   function locate(layout2, x, y) {
     const slot2 = layout2.places.find((s) => x >= s.x && x < s.x + s.units * layout2.scale);
@@ -7294,6 +7539,7 @@
     "Done": "\u5B8C\u6210",
     "Animated Codex companion": "Codex \u52A8\u753B\u4F19\u4F34",
     "Standing by": "\u7B49\u4F60\u56DE\u6765",
+    "Waiting for a timer": "\u5B9A\u65F6\u7B49\u5F85\u4E2D\uFF0C\u6B63\u5728\u6253\u76F9",
     "Thinking": "\u6B63\u5728\u601D\u8003",
     "Paused": "\u5DF2\u6682\u505C",
     "Disconnected": "\u8FDE\u63A5\u4E2D\u65AD",
@@ -7647,185 +7893,6 @@
     typing: () => typing2,
     wearsAt: () => wearsAt2
   });
-
-  // vendor/busy-clawd/hooks/pixels.ts
-  var PER_COLUMN2 = 16 / 3;
-  var PER_ROW2 = 12;
-  var WIDTH2 = 96;
-  var HELPER_WIDTH2 = 38;
-  var INSET2 = 2;
-  var MOST_HELPERS2 = 5;
-  var HEIGHT2 = 48;
-  var CLAY2 = "#d97757";
-  var HAND2 = "#bf5f3e";
-  var INK2 = "#1f1e1d";
-  var PAPER2 = "#f4f1ea";
-  var LINE3 = "#9aa8a0";
-  var GREEN2 = "#2f8560";
-  var MINT2 = "#8fd0b1";
-  var GOLD2 = "#f2bd4b";
-  var RED2 = "#c8323c";
-  var BLUE2 = "#6aabf1";
-  var PALE3 = "#c9d6ce";
-  var GRAY2 = "#7f958a";
-  var LEFT2 = 12;
-  var paint2 = {
-    parts: [],
-    origin: LEFT2,
-    drop: 0,
-    isBlinking: false,
-    into: 1,
-    lean: 0,
-    toMinis: -3,
-    shrug: 0,
-    raised: [0, 0],
-    dip: 0,
-    turned: 0,
-    head: [0, 0],
-    moved: [0, 0],
-    arms: [[0, 0], [0, 0]],
-    isCoarse: false,
-    isCoarsest: false,
-    wider: 0
-  };
-  var isBack2 = () => Math.abs(paint2.turned) > 12;
-  var clicked2 = {};
-  var half5 = (n) => Math.round(n * 2) / 2;
-  var lay2 = (x, y, width2, h, color) => {
-    const left = x + half5(paint2.origin);
-    const from = y + half5(paint2.drop);
-    const top = Math.max(0, from);
-    const height = Math.min(HEIGHT2, from + h) - top;
-    if (width2 > 0 && height > 0) paint2.parts.push([left, top, width2, height, color]);
-  };
-  var fitted2 = (left, top, right, bottom) => {
-    const { fit } = paint2;
-    if (fit === void 0) return { left, top, right, bottom };
-    const [x, y] = fit;
-    return { left: x + half5(left / 2), top: y + half5(top / 2), right: x + half5(right / 2), bottom: y + half5(bottom / 2) };
-  };
-  var put2 = (x, y, w, h, color) => {
-    const { window: window2, fit } = paint2;
-    if (window2 === void 0 && fit === void 0) return lay2(x, y, w, h, color);
-    const { left, top, right, bottom } = fitted2(x, y, x + w, y + h);
-    if (window2 === void 0) return lay2(left, top, right - left, bottom - top, color);
-    const from = Math.max(left, window2.left);
-    const high = Math.max(top, window2.top);
-    lay2(from, high, Math.min(right, window2.right) - from, Math.min(bottom, window2.bottom) - high, color);
-  };
-  var within2 = (x, y, x2, y2, draw2) => {
-    const { window: outer } = paint2;
-    const { left, top, right, bottom } = fitted2(x, y, x2, y2);
-    paint2.window = outer === void 0 ? { left, top, right, bottom } : { left: Math.max(left, outer.left), top: Math.max(top, outer.top), right: Math.min(right, outer.right), bottom: Math.min(bottom, outer.bottom) };
-    if (paint2.window.left < paint2.window.right && paint2.window.top < paint2.window.bottom) draw2();
-    paint2.window = outer;
-  };
-  var r2 = (x, y, w, h, color) => put2(Math.round(x), Math.round(y), Math.round(w), Math.round(h), color);
-  var MOST_PARTS = 750;
-  var drawnBy2 = (draw2) => {
-    const { parts, origin, drop, window: window2, fit } = paint2;
-    Object.assign(paint2, { parts: [], origin: 0, drop: 0, window: void 0, fit: void 0 });
-    draw2();
-    const drawn = paint2.parts;
-    Object.assign(paint2, { parts, origin, drop, window: window2, fit });
-    return drawn;
-  };
-  var widened2 = (q) => q < 8 ? q : q > 16 ? q + paint2.wider : q + Math.round(paint2.wider / 2);
-  var cutFor2 = (x, draw2) => {
-    if (paint2.wider === 0) return draw2();
-    drawnBy2(draw2).forEach(([left, y, w, h, color]) => put2(x + widened2(left - x), y, widened2(left + w - x) - widened2(left - x), h, color));
-  };
-  var thin2 = () => paint2.fit === void 0 ? 0.5 : 1;
-  var edge2 = (x, y, w, h) => {
-    if (paint2.isCoarse) return;
-    const by = thin2();
-    if (fitted2(x, y, x, y).top + half5(paint2.drop) < HEIGHT2) put2(x - by, y - by, w + by * 2, h + by * 2, LINE3);
-  };
-  var onMini2 = (x, y, draw2) => {
-    const { fit, turned } = paint2;
-    Object.assign(paint2, { fit: [x, y], turned: 0 });
-    draw2();
-    Object.assign(paint2, { fit, turned });
-  };
-  var times2 = (n, fn) => {
-    for (let i = 0; i < n; i++) fn(i);
-  };
-  var ease3 = (t, from, to) => {
-    const p = Math.max(0, Math.min(1, (t - from) / (to - from)));
-    return (1 - Math.cos(p * Math.PI)) / 2;
-  };
-  var pick3 = (list3, i) => list3[i % list3.length] ?? list3[0];
-  var stamp = (x, y, rows, inks) => rows.forEach((row2, j) => {
-    for (const run of row2.matchAll(/([^.])\1*/g)) put2(x + run.index / 2, y + j / 2, run[0].length / 2, 0.5, inks[run[1] ?? ""] ?? INK2);
-  });
-  var miniEyes2 = () => paint2.isCoarse ? [3, 9] : [4, 11];
-  var dressed3 = {};
-  var OFF_BY = 0.5;
-  var STEP = 4;
-  var toStep = (n) => STEP * Math.round(n / STEP);
-  var wornHigh = () => dressed3.cap ?? (paint2.isCoarse ? 0 : void 0);
-  var settled = (x, y, tall = wornHigh()) => {
-    if (tall === void 0) return [Math.round(x), Math.round(y)];
-    const drop = half5(paint2.drop);
-    return [toStep(x), Math.max(tall, toStep(y + drop)) - drop];
-  };
-  var dotted = (x, y, rows, inks) => {
-    const drop = half5(paint2.drop);
-    const [left, top] = [2 * Math.round(x / 2), toStep(y + drop) - drop];
-    rows.forEach((row2, j) => {
-      for (const { 0: some, index } of row2.matchAll(/([^.])\1*/g)) put2(left + index * 2, top + j * STEP, some.length * 2, STEP, inks[some[0] ?? ""] ?? INK2);
-    });
-  };
-  var beside = (x) => wornHigh() === void 0 ? x : toStep(x);
-  var body2 = (x, y, h = 16) => {
-    const dip = Math.round(paint2.dip);
-    const [left, top] = settled(x + paint2.lean, y + dip);
-    const isSmooth = wornHigh() === void 0;
-    if (isSmooth) r2(x + paint2.lean, y + dip, 24, h - dip, CLAY2);
-    else put2(left, top, 24, y + h - top, CLAY2);
-    paint2.head = [left, top];
-    paint2.moved = isSmooth ? [0, 0] : [left - x - paint2.lean, top - y - dip];
-    dressed3.body?.(left, top, Math.round(isSmooth ? h - dip : y + h - top));
-  };
-  var stub2 = (x, y, isRight = false) => {
-    const up = paint2.shrug + paint2.raised[isRight ? 1 : 0];
-    const left = isRight ? beside(x + 1 + paint2.lean) - 1 : beside(x + paint2.lean);
-    r2(left, y - up, 5, 4, CLAY2);
-    const at3 = [Math.round(left), Math.round(y - up)];
-    paint2.arms = isRight ? [paint2.arms[0], at3] : [at3, paint2.arms[1]];
-    if (dressed3.arm === void 0) return;
-    const { length } = paint2.parts;
-    dressed3.arm(at3[0], at3[1], isRight);
-    dressed3.sleeve = paint2.parts.length - length;
-  };
-  var legs2 = (x, y) => [2, 6, 16, 20].forEach((q) => r2(beside(x) + q, y - 1, 2, 5, CLAY2));
-  var hand2 = (x, y) => r2(x, y - paint2.shrug, 4, 4, HAND2);
-  var keys2 = (x, y, n, gap3) => times2(n, (i) => r2(x + i * gap3, y, gap3 > 3 ? 2 : 1, 1, GRAY2));
-  var REACH2 = { open: [0, 2], shut: [1, 3], happy: [2, 4], peek: [1, 3], stir: [1, 3] };
-  var inView2 = (left, y, look, gap3) => {
-    const { view } = dressed3;
-    if (view === void 0) return [left, y, gap3];
-    const [x, top] = paint2.head;
-    const [before, after] = REACH2[look];
-    const [from, to] = [x + widened2(view[0]) + before, x + widened2(view[1]) - after];
-    const wide = Math.min(gap3, to - from);
-    return [Math.max(from, Math.min(to - wide, left)), Math.max(top + (view[3] ?? 0), Math.min(y, top + view[2] - 4)), wide];
-  };
-  var eyes2 = (toLeft, up, look, apart = 12) => {
-    const [along4, down] = paint2.moved;
-    const [ahead, high] = wornHigh() === void 0 ? [toLeft, up] : [toLeft + along4, paint2.head[1] + Math.max(STEP, toStep(up + down - paint2.head[1]))];
-    if (clicked2.him?.(ahead, high, apart) === true) return;
-    dressed3.face?.(...inView2(ahead, high, "open", apart));
-    const [left, y, gap3] = inView2(ahead, high, look === "open" && paint2.isBlinking ? "shut" : look, apart);
-    [left, left + gap3].forEach((x, i) => {
-      if (look === "open" && !paint2.isBlinking || look === "peek" && i === 1) return r2(x, y, 2, 4, INK2);
-      if (look === "stir" && i === 1) return r2(x, y + 2, 2, 2, INK2);
-      if (look !== "happy") return r2(x - 1, y + (wornHigh() === void 0 ? 2 : 1), 4, 1, INK2);
-      r2(x - 2, y + 2, 2, 2, INK2);
-      r2(x, y, 2, 2, INK2);
-      r2(x + 2, y + 2, 2, 2, INK2);
-    });
-  };
 
   // vendor/busy-clawd/hooks/repertoire.ts
   var fits = (isInTerminal = false) => ({ isInApp }) => !isInTerminal || isInApp !== true;
@@ -14304,7 +14371,7 @@
   };
 
   // vendor/busy-clawd/hooks/swarm.ts
-  var TAU = Math.PI * 2;
+  var TAU2 = Math.PI * 2;
   var mix11 = (from, to, p) => from + (to - from) * p;
   var clamp2 = (n) => Math.max(0, Math.min(1, n));
   var dice = (n) => {
@@ -14416,7 +14483,7 @@
   };
   var LONG3 = 5.6;
   var placeOf = (i) => i < EXACT ? i / EXACT * LONG3 : i * 0.618034 % 1 * LONG3;
-  var wrapped = (s) => ((s + Math.PI) % TAU + TAU) % TAU - Math.PI;
+  var wrapped = (s) => ((s + Math.PI) % TAU2 + TAU2) % TAU2 - Math.PI;
   var [FLOWS, TURNS5] = [0.13, 0.021];
   var TURNS_OFF = 13.6;
   var roundIt = ({ swarm, wide }, i, s, x, y) => {
@@ -14428,7 +14495,7 @@
     const own = side * y;
     return [mix11(y, side * 0.5 * (own + high + Math.sqrt((own - high) ** 2 + 1.5)), clears), clears];
   };
-  var ribbon = (flight, i) => {
+  var ribbon2 = (flight, i) => {
     const { t } = flight.swarm;
     const s = t * FLOWS - placeOf(i);
     const broad = i < EXACT ? 1.2 : 5;
@@ -14453,7 +14520,7 @@
     const pulled = isEarly ? Math.max(0, t - (swarm.taken[i] ?? Infinity)) : t;
     const gone = isEarly ? pulled - 8 * (1 - Math.exp(-pulled / 8)) : t;
     const f = ((gone * (0.012 + 6e-3 * dice(i)) + (isEarly ? RING3 : dice(i + 20))) % 1 + 1) % 1;
-    const turn = (isEarly ? i * 2.39996 + 0.1 * (t - gone) - TWIST * RING3 ** 1.5 : dice(i + 40) * TAU) + TWIST * f ** 1.5 + 0.03 * gone;
+    const turn = (isEarly ? i * 2.39996 + 0.1 * (t - gone) - TWIST * RING3 ** 1.5 : dice(i + 40) * TAU2) + TWIST * f ** 1.5 + 0.03 * gone;
     const far = mix11(21, 3, f ** 0.85) + (isEarly ? 1.1 * Math.sin(t * 0.07 + i * 2) * Math.exp(-gone / 10) : 0);
     return seenAt(swarm, i, { x: Math.cos(turn) * far, y: Math.sin(turn) * far * 0.74, z: Math.sin(turn) * 0.8 - 1.3 * clamp2(f * 2 - 0.9), size: sizeOf(flight, i) * clamp2(f * 8) * clamp2((1 - f) * 7) });
   };
@@ -14463,7 +14530,7 @@
     title: "A swarm of agents",
     when: "While a workflow has more than five of them",
     turns: [
-      { id: "ribbon", name: "A ribbon round the number", isInApp: true, most: 230, fly: ribbon },
+      { id: "ribbon", name: "A ribbon round the number", isInApp: true, most: 230, fly: ribbon2 },
       { id: "vortex", name: "A vortex round the number", isInApp: true, most: 170, fly: vortex }
     ]
   };
@@ -15723,7 +15790,7 @@
   var newSmall2 = ({ id, of: of3 }) => ({ id, of: of3, age: 0, risen: 0, ducked: 0, drop: TINY_HEIGHT2, lids: lids2() });
   var popUp6 = (p) => 1 + 2.4 * (p - 1) ** 3 + 1.4 * (p - 1) ** 2;
   var duck2 = (p) => p * p;
-  var downAt4 = (frames) => frames < DUCK2 ? duck2(frames / DUCK2) : 1 - popUp6((frames - DUCK2) / RISE2);
+  var downAt4 = (frames2) => frames2 < DUCK2 ? duck2(frames2 / DUCK2) : 1 - popUp6((frames2 - DUCK2) / RISE2);
   var stroll2 = (p) => (1 - Math.cos(p * Math.PI)) / 2;
   var cheersFor2 = ({ cheer }) => CHEER2.turns[cheer ?? -1]?.lasts ?? 0;
   var leastFor2 = (scene2) => {
@@ -16155,7 +16222,7 @@
       delete live2.isAgain;
     }
   };
-  var near2 = (at3, to, frames) => at3 < to ? Math.min(to, at3 + 1 / frames) : Math.max(to, at3 - 1 / frames);
+  var near2 = (at3, to, frames2) => at3 < to ? Math.min(to, at3 + 1 / frames2) : Math.max(to, at3 - 1 / frames2);
   var pressOn2 = (live2, isStill) => {
     const { press: press3, scene: scene2, swap, wanted, doing } = live2;
     if (press3 === void 0 || scene2 !== "compact" || swap !== void 0) return;
@@ -16563,17 +16630,17 @@
   };
   var ease4 = (p) => (1 - Math.cos(Math.max(0, Math.min(1, p)) * Math.PI)) / 2;
   var fading2 = (since) => Math.max(0, 1 - since / LET_GO2);
-  var armOf2 = ({ frames = -1, lasts, isWaving, letGo }) => {
+  var armOf2 = ({ frames: frames2 = -1, lasts, isWaving, letGo }) => {
     if (letGo !== void 0) return letGo.arm * fading2(letGo.since);
-    if (!isWaving || frames < 0) return 0;
-    const swing = frames < RAISE2 ? 0 : Math.sin((frames - RAISE2) / SWING2 * Math.PI * 2);
-    return ease4(frames / RAISE2) * ease4((lasts - frames) / RAISE2) * (7 + 2 * swing);
+    if (!isWaving || frames2 < 0) return 0;
+    const swing = frames2 < RAISE2 ? 0 : Math.sin((frames2 - RAISE2) / SWING2 * Math.PI * 2);
+    return ease4(frames2 / RAISE2) * ease4((lasts - frames2) / RAISE2) * (7 + 2 * swing);
   };
-  var turnOf2 = ({ frames = -1, lasts, letGo }) => {
+  var turnOf2 = ({ frames: frames2 = -1, lasts, letGo }) => {
     if (letGo?.isAll === true) return letGo.turn * fading2(letGo.since);
-    return Math.max(0, Math.min(1, frames / TURN2, (lasts - 1 - frames) / TURN2));
+    return Math.max(0, Math.min(1, frames2 / TURN2, (lasts - 1 - frames2) / TURN2));
   };
-  var isPaused2 = ({ isStopping, frames, letGo }) => isStopping === true && frames !== void 0 && letGo?.isAll !== true;
+  var isPaused2 = ({ isStopping, frames: frames2, letGo }) => isStopping === true && frames2 !== void 0 && letGo?.isAll !== true;
   var advance2 = (one, now, isReady, mustGo3, isStill) => {
     const { hello } = one;
     if (hello === void 0) return;
@@ -16593,8 +16660,8 @@
     if (hello !== void 0) {
       const { scene: scene2, computer: computer3, idle: idle2, at: at3, age } = hello;
       if (live2.idle !== void 0 && live2.idle !== idle2) {
-        const { frames = 0 } = hello;
-        Object.assign(hello, { idle: live2.idle, at: 0, isWaving: false, lasts: Math.max(SMILE3, frames + TURN2), letGo: { arm: armOf2(hello), turn: 1, since: 0, isAll: false } });
+        const { frames: frames2 = 0 } = hello;
+        Object.assign(hello, { idle: live2.idle, at: 0, isWaving: false, lasts: Math.max(SMILE3, frames2 + TURN2), letGo: { arm: armOf2(hello), turn: 1, since: 0, isAll: false } });
       }
       const own = idle2 === void 0 ? timeOf3(live2) : live2.idle === void 0 ? Number.POSITIVE_INFINITY : live2.idle.t + live2.part;
       const isReady = own >= at3 && live2.silly === void 0 && live2.stop === void 0 && (!isScreenAct2(scene2 ?? "idle") || live2.isResting === true) && (scene2 !== "compact" || hasMoment2(live2)) && (live2.lids.shut === 0 || age >= LONGEST_WAIT2);
@@ -16628,15 +16695,15 @@
     paint2.parts.slice(at3, at3 + has).forEach(([x, y, ...rest], i) => paint2.parts[at3 + i] = [x, y - by, ...rest]);
   };
   var drawHim2 = (hello, isStill, left, y, gap3) => {
-    const { frames = -1, letGo, zs = [], age } = hello;
+    const { frames: frames2 = -1, letGo, zs = [], age } = hello;
     if (hello.isPeeking === true) {
       if (letGo !== void 0) return false;
-      eyes2(left, y, isStill || paint2.isCoarse || frames >= LID6 && frames < PEEK2 - LID6 ? "peek" : "stir", gap3);
+      eyes2(left, y, isStill || paint2.isCoarse || frames2 >= LID6 && frames2 < PEEK2 - LID6 ? "peek" : "stir", gap3);
       return true;
     }
     if (isStill) {
-      if (frames >= 0) eyes2(left, y, "happy", gap3);
-      return frames >= 0;
+      if (frames2 >= 0) eyes2(left, y, "happy", gap3);
+      return frames2 >= 0;
     }
     lift2(5, 4, CLAY2, Math.round(armOf2(hello)));
     paint2.parts.push(...zs.slice(age));
@@ -16650,7 +16717,7 @@
     return true;
   };
   var drawMini2 = (hello, isStill) => {
-    const { frames = -1, letGo } = hello;
+    const { frames: frames2 = -1, letGo } = hello;
     const top = (paint2.parts.findLast(isMiniBody2)?.[1] ?? 0) - paint2.drop;
     const turn = isStill ? 0 : turnOf2(hello);
     const smile = (by2) => miniEyes2().forEach((eye) => {
@@ -16659,12 +16726,12 @@
       put2(q, top + 2, 1, 1, INK2);
       put2(q + 1, top + 3, 1, 1, INK2);
     });
-    if (isStill && frames >= 0 && paint2.isCoarse) coarseEyes(MINI_TOP, "happy");
-    else if (isStill && frames >= 0) {
+    if (isStill && frames2 >= 0 && paint2.isCoarse) coarseEyes(MINI_TOP, "happy");
+    else if (isStill && frames2 >= 0) {
       clicked2.face?.(4, top + 2);
       smile(0);
     }
-    if (isStill) return frames >= 0;
+    if (isStill) return frames2 >= 0;
     const by = paint2.isCoarse ? STEP * Math.round(armOf2(hello) / 4.5) : half7(armOf2(hello) / 2);
     clicked2.arm?.forEach((at3) => {
       const piece = paint2.parts[at3];
@@ -17377,6 +17444,7 @@
     stars: art.favouritesFrom(raw.stars),
     limit: Number.isInteger(raw.limit) && raw.limit >= 0 && raw.limit <= 5 ? raw.limit : 5,
     parallel: raw.parallel !== false,
+    halo: raw.halo !== false,
     choices: art.chosenFrom(raw.choices),
     table: art.timetableFrom(raw.table),
     motion: ["always", "still"].includes(raw.motion) ? raw.motion : "system"
@@ -17385,7 +17453,7 @@
   var engine = new Engine(current(), prefs.choices, native || live, art);
   var seats = /* @__PURE__ */ new Map();
   var actors = [{ engine, unread: false }];
-  var viewport = { width: 736, height: 96, gap: 192, zoom: 2 };
+  var viewport = { width: 736, height: 128, gap: 192, zoom: 2 };
   var layout;
   var latest;
   function changeCharacter(i) {
@@ -17456,7 +17524,13 @@
     if (native) {
       const pictures = actors.map(({ engine: engine2, unread }) => {
         engine2.advance();
-        return { parts: engine2.draw(void 0, true), room: engine2.room, unread };
+        const showHalo = prefs.halo && art === clawd && engine2.live.doing.persistent;
+        return {
+          parts: engine2.draw(void 0, true),
+          room: engine2.room,
+          unread,
+          haloFrame: showHalo ? haloFrame(engine2.steps, engine2.still) : void 0
+        };
       });
       const hash2 = JSON.stringify(pictures);
       if (last === hash2) return;
@@ -17464,7 +17538,7 @@
       const scene2 = compose(pictures, viewport);
       layout = scene2.layout;
       draw(canvas, scene2.parts, viewport.width, viewport.height, 0, 0, 2);
-      const info = { hits: scene2.hits, helpers: pictures.reduce((n, p) => n + p.room, 0), mains: actors.length };
+      const info = { hits: scene2.hits, helpers: pictures.reduce((n, p) => n + p.room, 0), mains: actors.length, halos: scene2.halos };
       const signature = JSON.stringify(info);
       if (bounds !== signature) {
         bounds = signature;
@@ -17743,6 +17817,16 @@
         toggleParallel.onchange = () => window.setParallel(toggleParallel.checked);
         add(label, "span", "\u6BCF\u4E2A\u5E76\u884C\u5BF9\u8BDD\u4E00\u53EA\u4E3B Clawd");
         add(parent, "p", "\u672A\u8BFB\u65F6\u4FDD\u7559\u5E26\u7EA2\u70B9\u7684\u4E3B\u89D2\u3002\u5168\u90E8\u8BFB\u5B8C\u540E\u7559\u4E00\u53EA\u5F85\u673A\u3002\u9501\u5B9A\u5F53\u524D\u4F1A\u8BDD\u65F6\u53EA\u663E\u793A\u8BE5\u5BF9\u8BDD\u3002");
+        const haloLabel = add(parent, "label"), toggleHalo = add(haloLabel, "input");
+        toggleHalo.id = "halo";
+        toggleHalo.type = "checkbox";
+        toggleHalo.checked = prefs.halo;
+        toggleHalo.onchange = () => {
+          prefs.halo = toggleHalo.checked;
+          save();
+          render();
+        };
+        add(haloLabel, "span", "\u4E3A Persistent \u4E3B Clawd \u663E\u793A\u83AB\u6BD4\u4E4C\u65AF\u5149\u73AF");
       }
       for (const kind of [ARRIVE3, COMPUTER3, CHEER3, SILLY3, IDLE3, MESSAGE3, LETTER3, SPENT3]) {
         const fold = add(parent, "details");
