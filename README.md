@@ -1,59 +1,36 @@
-![Busy Codex thinks, ducks behind the composer, starts coding and sends a paper plane to three helpers](docs/demos/Busy-Codex-Classic.gif)
+# Busy Codex · Clawd for macOS
 
-# Busy Codex
+在 Mac 上，每个并行的 Codex 对话都有一只 Clawd。小助手会带着自己的电脑加入，完成后离开。还有未读回复时，主角会带着红点等你回来。
 
-本机分支的 macOS 浮窗默认显示原版 Clawd，衣柜中仍可切换小云。安装、会话跟随和窗口控制见 [macOS 桌面版使用说明](DESKTOP.zh-CN.md)。下方为上游项目介绍。
+![Persistent Clawd 执行、思考与定时打盹时的三种状态](docs/clawd-states.png)
 
-A pixel cloud that acts out your local Codex work. When subagents join, each gets a tiny laptop.
+This macOS fork of [RishiGitH/busy-codex](https://github.com/RishiGitH/busy-codex) uses [Busy Clawd](https://github.com/samyin999/busy-clawd) for the desktop overlay. Each active conversation gets a companion. In Persistent mode, the halo sits below the thought bubble and turns silver during a timed wait. The seven original cloud pets are still available separately.
 
-**[Set up live crew ↗](https://rishigith.github.io/busy-codex/#plugin)**　·　**[Add a pet ↗](https://rishigith.github.io/busy-codex/)**　 [Install commands](#install-the-codex-plugin)　·　[Controls](ADVANCED.md#mac-controls)
-
-## Pick a look
-
-[![Seven animated pets, from the Classic cloud to Santa and an astronaut with a tiny passenger](docs/looks.gif)](https://rishigith.github.io/busy-codex/)
-
-[Classic](https://rishigith.github.io/busy-codex/#classic) · [Sprout](https://rishigith.github.io/busy-codex/#sprout) · [Wizard](https://rishigith.github.io/busy-codex/#wizard) · [Crown](https://rishigith.github.io/busy-codex/#crown) · [Headphones](https://rishigith.github.io/busy-codex/#headphones) · [Santa](https://rishigith.github.io/busy-codex/#santa) · [Space](https://rishigith.github.io/busy-codex/#space)
-
-Choose a name above, then click **Add pet to Codex**. Each pet has nine animations and works without hooks or session access. [Pet setup help](#add-a-native-pet)
-
-## Meet the crews
-
-The opening GIF features **Classic**. Right-click the Mac cloud and open **Settings → Crews** to try all 22 teams. The demos show scripted turns above an illustrated composer.
-
-| [Santa’s workshop ↗](docs/demos/Busy-Codex-Santa.gif) | [Space mission ↗](docs/demos/Busy-Codex-Space.gif) |
-| :---: | :---: |
-| ![Santa and his helpers at their laptops](docs/demos/Busy-Codex-Santa.gif) | ![An astronaut and a tiny space crew](docs/demos/Busy-Codex-Space.gif) |
+[中文安装与设置](DESKTOP.zh-CN.md) · [Install the plugin](#install-the-codex-plugin) · [Mac controls](ADVANCED.md#mac-controls) · [Privacy](ADVANCED.md#how-live-activity-works)
 
 ## Install the Codex plugin
 
-1. [Open crew setup](https://rishigith.github.io/busy-codex/#plugin) and click **Set up in Codex**. Review the draft in a local chat and press **Send**.
-2. Open **Settings → Hooks** or type `/hooks` in the CLI. Review **SessionStart** and **UserPromptSubmit** under `busy-codex@busy-pets`. Trust them if you’re comfortable with the [local activity reader](ADVANCED.md#how-live-activity-works).
-3. Send a local prompt. The crew starts automatically. Up to five helpers appear while subagents are working and leave when they finish, including in persistent chats.
+Use Git and the Codex CLI to install the desktop build from this fork.
 
-**If the app didn’t open**, paste this request into a local Codex chat.
+```sh
+codex plugin marketplace add KaguraSayuki/busy-codex
+codex plugin add busy-codex@busy-pets
+```
+
+This fork shares the `busy-pets` marketplace name with the original. If you already have it, check the source with `codex plugin marketplace list` before updating. Once it points to this fork, use `codex plugin marketplace upgrade busy-pets` and run the second command again.
+
+1. Open **Settings → Hooks** or type `/hooks` in the CLI. Check **SessionStart** and **UserPromptSubmit** under `busy-codex@busy-pets`. Review the [local session reader](ADVANCED.md#how-live-activity-works) before trusting the hooks.
+2. Send a prompt in a local chat to start the crew. If the hooks are missing, reopen the app after your current work finishes. An update may require another review.
+3. On Mac, right-click Clawd to change its size or choose a character. The default view shows concurrent conversations and keeps unread replies visible. See the [desktop guide](DESKTOP.zh-CN.md) for precise placement and permissions.
+
+You can also paste this request into a local Codex chat.
 
 ```text
-Install the Busy Codex live crew from RishiGitH/busy-codex using the Codex CLI.
+Install the Busy Codex live crew from KaguraSayuki/busy-codex using the Codex CLI.
 Add or update the busy-pets marketplace from that repository and install busy-codex@busy-pets.
 Leave my pets and hook approvals unchanged.
 Show me where to review both hooks.
 ```
-
-**Or run these commands once** with Git and a current Codex CLI.
-
-```sh
-codex plugin marketplace add RishiGitH/busy-codex
-codex plugin add busy-codex@busy-pets
-```
-
-**Already have the pet-only plugin?** Upgrade it once.
-
-```sh
-codex plugin marketplace upgrade busy-pets
-codex plugin add busy-codex@busy-pets
-```
-
-If the hooks are missing, reopen the app after your current work finishes. Codex may request another review after an update.
 
 **Try two helpers** in a project.
 
@@ -62,7 +39,7 @@ Use two subagents in parallel. Have one review this project’s README and the o
 inspect its tests. Summarize what they find without editing files.
 ```
 
-Right-click the Mac cloud to change **Motion** settings or **Quit Busy Codex**. Disable both hooks to prevent future launches.
+Right-click the Mac companion to change **Motion** settings or **Quit Busy Codex**. Disable both hooks to prevent future launches.
 
 <details>
 <summary><strong>System requirements and privacy</strong></summary>
@@ -76,6 +53,24 @@ Right-click the Mac cloud to change **Motion** settings or **Quit Busy Codex**. 
 The crew reads recent local Codex session logs and keeps animation state on your machine. Cloud-only chats, headless systems and workspaces that block [plugin hooks](https://learn.chatgpt.com/docs/hooks#plugin-bundled-hooks) can’t start it. [Troubleshooting, privacy and removal](ADVANCED.md#automatic-startup)
 
 </details>
+
+## Pick a look
+
+[![Seven animated pets, from the Classic cloud to Santa and an astronaut with a tiny passenger](docs/looks.gif)](https://rishigith.github.io/busy-codex/)
+
+[Classic](https://rishigith.github.io/busy-codex/#classic) · [Sprout](https://rishigith.github.io/busy-codex/#sprout) · [Wizard](https://rishigith.github.io/busy-codex/#wizard) · [Crown](https://rishigith.github.io/busy-codex/#crown) · [Headphones](https://rishigith.github.io/busy-codex/#headphones) · [Santa](https://rishigith.github.io/busy-codex/#santa) · [Space](https://rishigith.github.io/busy-codex/#space)
+
+Choose a name above, then click **Add pet to Codex**. Each pet has nine animations and works without hooks or session access. [Pet setup help](#add-a-native-pet)
+
+## Meet the crews
+
+![Classic cloud at work with three helpers](docs/demos/Busy-Codex-Classic.gif)
+
+This demo features the original **Classic** cloud. Right-click the Mac cloud and open **Settings → Crews** to try all 22 teams. The demos show scripted turns above an illustrated composer.
+
+| [Santa’s workshop ↗](docs/demos/Busy-Codex-Santa.gif) | [Space mission ↗](docs/demos/Busy-Codex-Space.gif) |
+| :---: | :---: |
+| ![Santa and his helpers at their laptops](docs/demos/Busy-Codex-Santa.gif) | ![An astronaut and a tiny space crew](docs/demos/Busy-Codex-Space.gif) |
 
 ## Add a native pet
 
@@ -135,5 +130,7 @@ Create the pets directory if necessary. Refresh **Settings → Pets** and choose
 [Explore the wardrobe, crew settings and terminal controls →](ADVANCED.md)
 
 ## Credits
+
+The macOS desktop edition is a fork of [Busy Codex by RishiGitH](https://github.com/RishiGitH/busy-codex). Its Clawd artwork and motion come from [samyin999/busy-clawd](https://github.com/samyin999/busy-clawd), with [source notes](vendor/busy-clawd/README.md) and the [original MIT license](vendor/busy-clawd/LICENSE).
 
 Adapted from [samyin999/busy-clawd](https://github.com/samyin999/busy-clawd/tree/1b24a4048997bb7916dde8b11c4fc29436404312) under the [MIT license](LICENSE), including terminal work credited upstream to [azidancorp](https://github.com/azidancorp/busy-clawd) and motion contributions by [sgvirtzman-ux](https://github.com/sgvirtzman-ux/busy-clawd). The blue cloud mascot and pixel artwork are custom to this port. OpenAI and Codex names and marks belong to OpenAI. This project is independent and has no official endorsement.

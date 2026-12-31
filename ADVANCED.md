@@ -23,7 +23,7 @@ The plugin includes [two command hooks](plugins/busy-codex/hooks/hooks.json). Ea
 Use [Node.js](https://nodejs.org/) 22.12 or newer. The overlay also requires macOS and Apple's Swift compiler. Run `xcode-select --install` if you need the Command Line Tools.
 
 ```sh
-git clone https://github.com/RishiGitH/busy-codex.git
+git clone https://github.com/KaguraSayuki/busy-codex.git
 cd busy-codex
 npm ci
 node dist/cli.mjs

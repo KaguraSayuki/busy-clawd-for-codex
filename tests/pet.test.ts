@@ -67,16 +67,22 @@ test('gallery and companion GIFs loop with explicit timings for every frame',asy
   }
 })
 
-test('the README opens with the full demo and displays the plugin setup without expanding a section',async()=>{
+test('the README shows the Mac preview, fork install commands and original cloud demos',async()=>{
   const readme=readFileSync('README.md','utf8')
   const visible=readme.replace(/<details>[\s\S]*?<\/details>/g,'')
-  assert.match(visible,/^!\[.*?\]\(docs\/demos\/Busy-Codex-Classic\.gif\)/)
   const intro=visible.split('## Install the Codex plugin')[0]
-  assert.ok(intro.includes('## Pick a look') && intro.includes('(docs/looks.gif)'))
-  for(const look of ['classic','sprout','wizard','crown','headphones','santa','space','plugin']){
-    assert.ok(intro.includes('https://rishigith.github.io/busy-codex/#'+look))
+  assert.match(intro,/!\[.*?\]\(docs\/clawd-states\.png\)/)
+  const preview=await sharp('docs/clawd-states.png').metadata()
+  assert.deepEqual([preview.width,preview.height],[1200,344])
+  assert.ok(intro.includes('https://github.com/RishiGitH/busy-codex'))
+  assert.ok(intro.includes('https://github.com/samyin999/busy-clawd'))
+  assert.ok(visible.includes('](docs/demos/Busy-Codex-Classic.gif)'))
+  const gallery=visible.split('## Pick a look')[1]
+  assert.ok(gallery && gallery.includes('(docs/looks.gif)'))
+  for(const look of ['classic','sprout','wizard','crown','headphones','santa','space']){
+    assert.ok(gallery.includes('https://rishigith.github.io/busy-codex/#'+look))
   }
-  assert.ok(visible.includes('codex plugin marketplace add RishiGitH/busy-codex\ncodex plugin add busy-codex@busy-pets'))
+  assert.ok(visible.includes('codex plugin marketplace add KaguraSayuki/busy-codex\ncodex plugin add busy-codex@busy-pets'))
   assert.ok(visible.includes('Use the Busy Codex plugin to add the Classic pet.'))
   for(const variant of ['Classic','Santa','Space']){
     const path='docs/demos/Busy-Codex-'+variant+'.gif'

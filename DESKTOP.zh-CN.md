@@ -1,6 +1,19 @@
 # Busy Codex 桌面版
 
-本地分支 `desktop-live` 基于 [RishiGitH/busy-codex](https://github.com/RishiGitH/busy-codex/tree/08566a3b12ee3c02e2a2d64c59982eae51b27b0a)。macOS 浮窗默认使用 [busy-clawd](vendor/busy-clawd/README.md) 的橙色 Clawd。动作由本地 Codex 的任务状态驱动。网页预览、终端和独立安装的原生 Pets 继续使用原来的小云。
+[KaguraSayuki/busy-codex](https://github.com/KaguraSayuki/busy-codex) 是 [RishiGitH/busy-codex](https://github.com/RishiGitH/busy-codex/tree/08566a3b12ee3c02e2a2d64c59982eae51b27b0a) 的 macOS 桌面版分支，使用 [samyin999 的 Busy Clawd](vendor/busy-clawd/README.md) 绘制橙色 Clawd。网页预览、终端和单独安装的原生 Pets 继续使用小云。
+
+![Clawd 在执行、思考和定时打盹时的状态](docs/clawd-states.png)
+
+## 安装桌面版
+
+安装 Git 和 Codex CLI 后，在终端运行以下两条命令。仓库已包含适用于 Apple Silicon 和 Intel 的 macOS 程序，无需自行编译。
+
+```sh
+codex plugin marketplace add KaguraSayuki/busy-codex
+codex plugin add busy-codex@busy-pets
+```
+
+本分支与原项目共用 `busy-pets` 市场名。已经添加过这个市场的用户可以先运行 `codex plugin marketplace list`，确认来源指向本分支。安装后请先了解[插件读取哪些本地数据](#数据范围)，再决定是否信任启动钩子。
 
 ## 使用
 
