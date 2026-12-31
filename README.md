@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <a href="#install">安装桌面版</a> · <a href="#pets">下载独立宠物</a> · <a href="DESKTOP.zh-CN.md">中文设置指南</a> · <a href="ADVANCED.md">English guide</a>
+  <a href="#install">安装桌面版</a> · <a href="#actions">动作图鉴</a> · <a href="#pets">下载独立宠物</a> · <a href="DESKTOP.zh-CN.md">中文设置指南</a> · <a href="ADVANCED.md">English guide</a>
 </p>
 
 **Busy Clawd for Codex** 让小章鱼坐在 Mac 上的 Codex 输入框边。一个对话在读代码，另一个在跑测试，两只 Clawd 就各忙各的。叫来子代理时，小助手也会搬着电脑加入。等你读完所有回复，桌边就留下一只待机的 Clawd。
@@ -16,19 +16,105 @@
 
 **想换个角色？** 在 Mac 上右键点小章鱼，打开 **设置 → 衣柜 → 角色**，可以在 **Clawd、经典蓝云、晚霞橙云** 之间随时切换。主角和小助手还能分别换装。[看看衣柜](docs/wardrobe.png)
 
-### 看懂它在忙什么
+<a name="actions"></a>
+## 看懂 Clawd 的动作
 
-| 看到的动作 | 对话的状态 |
-| --- | --- |
-| 多只主角各自工作 | 多个本地对话并行。想只看一组，可以右键锁定当前会话。 |
-| 小助手坐在电脑前 | 子代理正在工作。每组最多显示五只，自动给中间的计时框留位置。 |
-| 紫色莫比乌斯环 | Clawd 正在运行 Persistent 任务。思考时，气泡从光环上方冒出来。 |
-| 银灰色光环和 Z | Persistent 进入至少 5 秒的定时等待。点一下会挥手，计时照常继续。 |
-| 红点 | 对话已完成，还有未读回复。打开对应对话、回执更新后，红点才会消失。 |
+### 从收到消息到写完回复
 
-![Persistent 模式下的执行、思考和定时打盹](docs/clawd-states.png)
+<table>
+<tr>
+<td align="center" width="33%"><img src="docs/actions/ponder.gif" alt="开始思考" width="100%"><br><b>开始思考</b><br>站着冒出气泡，正在琢磨新消息。</td>
+<td align="center" width="33%"><img src="docs/command.gif" alt="运行命令" width="100%"><br><b>运行命令</b><br>跳上大键盘，终端开始滚动。</td>
+<td align="center" width="33%"><img src="docs/read.gif" alt="读取与查找" width="100%"><br><b>读取与查找</b><br>高亮逐行移动，正在看文件或搜索结果。</td>
+</tr>
+<tr>
+<td align="center"><img src="docs/edit.gif" alt="编辑文件" width="100%"><br><b>编辑文件</b><br>红行删去，绿行写入，正在改文件。</td>
+<td align="center"><img src="docs/web.gif" alt="浏览网页" width="100%"><br><b>浏览网页</b><br>页面滚动，正在搜索或浏览网页。</td>
+<td align="center"><img src="docs/actions/think.gif" alt="继续思考" width="100%"><br><b>继续思考</b><br>留在电脑前，结合刚才的结果继续想。</td>
+</tr>
+<tr>
+<td align="center"><img src="docs/reply.gif" alt="撰写回复" width="100%"><br><b>撰写回复</b><br>纸上逐行出现文字，正在写进展或回答。</td>
+<td align="center"><img src="docs/compact.gif" alt="压缩上下文" width="100%"><br><b>压缩上下文</b><br>跳到电脑上把内容压扁，腾出对话空间。</td>
+<td align="center"><img src="docs/done.gif" alt="本轮结束" width="100%"><br><b>本轮结束</b><br>跳起来庆祝。具体结果请看回复。</td>
+</tr>
+</table>
 
-右键菜单提供 **1×、1.5×、2×、3× 和 4×**。输入框放得下时保持所选大小，空间不足才一起缩小。切到其他应用时浮窗会收起。
+### 并行对话与 Persistent
+
+<table>
+<tr>
+<td align="center" width="33%"><img src="docs/actions/parallel.gif" alt="并行对话" width="100%"><br><b>并行对话</b><br>每个正在工作的本地对话各有一只主角。</td>
+<td align="center" width="33%"><img src="docs/actions/halo.gif" alt="Persistent 模式" width="100%"><br><b>Persistent 模式</b><br>紫色莫比乌斯环悬在头顶，气泡浮在环上方。</td>
+<td align="center" width="33%"><img src="docs/actions/timer.gif" alt="定时打盹" width="100%"><br><b>定时打盹</b><br>光环变灰，飘出 Z。计时结束就醒来。</td>
+</tr>
+<tr>
+<td align="center"><img src="docs/actions/unread.gif" alt="有未读回复" width="100%"><br><b>有未读回复</b><br>读完对应对话后，红点随已读回执消失。</td>
+<td align="center"><img src="docs/idle.gif" alt="空闲待机" width="100%"><br><b>空闲待机</b><br>暂时没活儿，偶尔会有蝴蝶来访。</td>
+<td align="center"><img src="docs/sleep.gif" alt="犯困打盹" width="100%"><br><b>犯困打盹</b><br>闲久了闭眼休息，等新任务叫醒它。</td>
+</tr>
+</table>
+
+Mac 浮窗根据本地已读回执更新红点。读完所有回复后，桌边留一只 Clawd 待机。开启光环时，Persistent 对话进入至少 5 秒的定时等待，光环就会变灰。新消息也能让它提前醒来。[查看三种光环状态的静态对照](docs/clawd-states.png)
+
+<details>
+<summary><b>小助手、消息和后台命令 · 9 种动作</b></summary>
+
+<table>
+<tr>
+<td align="center" width="33%"><img src="docs/actions/team.gif" alt="子代理开工" width="100%"><br><b>子代理开工</b><br>小助手带着电脑入座，各忙各的。</td>
+<td align="center" width="33%"><img src="docs/actions/nested.gif" alt="助手也有助手" width="100%"><br><b>助手也有助手</b><br>更小的一只趴在它上级的电脑上。</td>
+<td align="center" width="33%"><img src="docs/actions/bars.gif" alt="任务多于座位" width="100%"><br><b>任务多于座位</b><br>主屏上的彩条也会显示没坐到桌边的助手。</td>
+</tr>
+<tr>
+<td align="center"><img src="docs/actions/plane.gif" alt="传纸飞机" width="100%"><br><b>传纸飞机</b><br>主角给指定的小助手发消息。</td>
+<td align="center"><img src="docs/actions/call.gif" alt="屏幕通话" width="100%"><br><b>屏幕通话</b><br>给助手发消息时，也可能用这套动作。</td>
+<td align="center"><img src="docs/actions/letter.gif" alt="收到来信" width="100%"><br><b>收到来信</b><br>收到代理消息时，信封从屏幕里递出来。</td>
+</tr>
+<tr>
+<td align="center"><img src="docs/actions/failed.gif" alt="助手执行失败" width="100%"><br><b>助手执行失败</b><br>小屏亮红叉、冒烟，助手合上电脑。</td>
+<td align="center"><img src="docs/actions/stopped.gif" alt="助手被停止" width="100%"><br><b>助手被停止</b><br>屏幕熄灭，助手合上电脑离开。</td>
+<td align="center"><img src="docs/actions/background.gif" alt="后台命令" width="100%"><br><b>后台命令</b><br>小终端单独运行，绿勾表示命令结束。</td>
+</tr>
+</table>
+
+每组最多展示五只小助手，计时框两边都能坐。彩条随助手工作时间增长，助手完成时填满，不能用来估算任务完成百分比。
+
+</details>
+
+<details>
+<summary><b>中断、重试和用量限制 · 6 种动作</b></summary>
+
+<table>
+<tr>
+<td align="center" width="33%"><img src="docs/actions/pause.gif" alt="本轮被中断" width="100%"><br><b>本轮被中断</b><br>停下手里的动作，保留刚才的画面。</td>
+<td align="center" width="33%"><img src="docs/actions/stuck.gif" alt="连接重试" width="100%"><br><b>连接重试</b><br>信号反复闪动，表示回复流遇到错误。</td>
+<td align="center" width="33%"><img src="docs/actions/lost.gif" alt="连接或任务出错" width="100%"><br><b>连接或任务出错</b><br>信号暗下并留着红叉。具体原因看对话。</td>
+</tr>
+<tr>
+<td align="center"><img src="docs/actions/slump.gif" alt="用量受限" width="100%"><br><b>用量受限</b><br>趴在键盘上睡着，屏幕上写满了 Z。</td>
+<td align="center"><img src="docs/actions/nightcap.gif" alt="戴睡帽喝热饮" width="100%"><br><b>戴睡帽喝热饮</b><br>用量受限时，Clawd 也可能端起一杯可可。</td>
+<td align="center"><img src="docs/actions/bar.gif" alt="和小助手歇一会儿" width="100%"><br><b>和小助手歇一会儿</b><br>在动作设置里可选的另一种用量受限动画。</td>
+</tr>
+</table>
+
+后三种是同一类用量提示的不同动画，可在设置中选择。定时等待看灰色光环，用量限制以客户端提示为准。
+
+</details>
+
+<details>
+<summary><b>出场、互动和换装 · 3 种动作</b></summary>
+
+<table>
+<tr>
+<td align="center" width="33%"><img src="docs/actions/arrival.gif" alt="出场" width="100%"><br><b>出场</b><br>桌宠启动时，可能从输入框下方爬上来。</td>
+<td align="center" width="33%"><img src="docs/actions/click.gif" alt="挥手打招呼" width="100%"><br><b>挥手打招呼</b><br>点一下就会回应，定时等待仍会继续。</td>
+<td align="center" width="33%"><img src="docs/crew.gif" alt="更换装扮" width="100%"><br><b>更换装扮</b><br>在衣柜选一套服饰，或按时间表自动换装。</td>
+</tr>
+</table>
+
+</details>
+
+动图用模拟事件和桌宠自己的绘制代码生成。实际动作由[本地会话事件](src/events.ts)、衣柜和动作设置决定。右键菜单提供 **1×、1.5×、2×、3× 和 4×**，空间不足时自动缩小。切到其他应用时浮窗会收起。
 
 <a name="install"></a>
 ## 安装桌面版
@@ -91,6 +177,31 @@ Windows 和图形化 Linux 使用浏览器里的小云，需要 Node.js 20+。�
 ```sh
 sh plugins/busy-clawd-for-codex/skills/busy-clawd-for-codex/scripts/install.sh
 ```
+
+<details>
+<summary><b>独立 Pets 的 9 组动作 · 共 57 帧</b></summary>
+
+这些动图取自 Clawd 下载包。由客户端选择播放的动作，独立宠物不会读取对话内容。
+
+<table>
+<tr>
+<td align="center" width="33%"><img src="docs/actions/pet-idle.gif" alt="待机" width="100%"><br><b>待机</b><br>眨眨眼，看看四周。</td>
+<td align="center" width="33%"><img src="docs/actions/pet-right.gif" alt="向右跑" width="100%"><br><b>向右跑</b><br>身体前倾，迈步向右。</td>
+<td align="center" width="33%"><img src="docs/actions/pet-left.gif" alt="向左跑" width="100%"><br><b>向左跑</b><br>转向左边，摆着手跑。</td>
+</tr>
+<tr>
+<td align="center"><img src="docs/actions/pet-wave.gif" alt="挥手" width="100%"><br><b>挥手</b><br>眯起眼睛打个招呼。</td>
+<td align="center"><img src="docs/actions/pet-jump.gif" alt="跳跃" width="100%"><br><b>跳跃</b><br>先蹲下，再举起双手跳起来。</td>
+<td align="center"><img src="docs/actions/pet-blocked.gif" alt="受阻" width="100%"><br><b>受阻</b><br>闭起眼，左右摇晃。</td>
+</tr>
+<tr>
+<td align="center"><img src="docs/actions/pet-waiting.gif" alt="等待" width="100%"><br><b>等待</b><br>抬头张望，等下一步。</td>
+<td align="center"><img src="docs/actions/pet-work.gif" alt="工作" width="100%"><br><b>工作</b><br>打开小电脑，交替敲键盘。</td>
+<td align="center"><img src="docs/actions/pet-review.gif" alt="检查" width="100%"><br><b>检查</b><br>捧着书，一页页翻看。</td>
+</tr>
+</table>
+
+</details>
 
 还可以下载七种小云，和 Clawd 一起保留，在 Pets 中切换。
 

@@ -46,33 +46,131 @@ For a one-step launch on a Mac with the tools above, double-click **Busy Clawd f
 
 The terminal uses the original cloud. Try `--crew classic`, `--crew workshop` or `--crew space`. The original [Classic](docs/demos/Cloud-Classic.gif), [Santa](docs/demos/Cloud-Santa.gif) and [Space](docs/demos/Cloud-Space.gif) clips remain available.
 
-## Watch it work
+## What the animations mean
+
+### From a new request to a finished turn
 
 <table>
 <tr>
-<td align="center" width="33%"><img src="docs/command.gif" alt="Typing on a giant keyboard"><br><b>Run commands</b></td>
-<td align="center" width="33%"><img src="docs/edit.gif" alt="Removing a red line and adding a green line"><br><b>Edit code</b></td>
-<td align="center" width="33%"><img src="docs/read.gif" alt="Scanning a document"><br><b>Read files</b></td>
+<td align="center" width="33%"><img src="docs/actions/ponder.gif" alt="Thinking" width="100%"><br><b>Thinking</b><br>A bubble appears as Clawd plans the next step.</td>
+<td align="center" width="33%"><img src="docs/command.gif" alt="In the shell" width="100%"><br><b>In the shell</b><br>Clawd taps the keys as output scrolls by.</td>
+<td align="center" width="33%"><img src="docs/read.gif" alt="Read or search" width="100%"><br><b>Read or search</b><br>A bright line marks the text as Clawd reads.</td>
 </tr>
 <tr>
-<td align="center"><img src="docs/web.gif" alt="Scrolling a page"><br><b>Browse the web</b></td>
-<td align="center"><img src="docs/compact.gif" alt="Compressing the conversation"><br><b>Compact context</b></td>
-<td align="center"><img src="docs/reply.gif" alt="Filling in a page"><br><b>Write a reply</b></td>
+<td align="center"><img src="docs/edit.gif" alt="Editing a file" width="100%"><br><b>Editing a file</b><br>Red lines give way to green ones during an edit.</td>
+<td align="center"><img src="docs/web.gif" alt="On the web" width="100%"><br><b>On the web</b><br>A page scrolls as Clawd looks things up.</td>
+<td align="center"><img src="docs/actions/think.gif" alt="Thinking at the desk" width="100%"><br><b>Thinking at the desk</b><br>The last task stays on screen as Clawd thinks it over.</td>
 </tr>
 <tr>
-<td align="center"><img src="docs/idle.gif" alt="A butterfly visits"><br><b>Wait for you</b></td>
-<td align="center"><img src="docs/sleep.gif" alt="Sleeping"><br><b>Take a nap</b></td>
-<td align="center"><img src="docs/done.gif" alt="Jumping with sparks"><br><b>Celebrate</b></td>
+<td align="center"><img src="docs/reply.gif" alt="Writing a reply" width="100%"><br><b>Writing a reply</b><br>Lines fill the page during an update or an answer.</td>
+<td align="center"><img src="docs/compact.gif" alt="Making room" width="100%"><br><b>Making room</b><br>Clawd jumps on the page to fit more context into the chat.</td>
+<td align="center"><img src="docs/done.gif" alt="Turn finished" width="100%"><br><b>Turn finished</b><br>Clawd cheers. Read the reply to see how it went.</td>
 </tr>
 </table>
 
-### A crew for parallel work
+### Parallel chats and Persistent mode
 
-![Three space-suited helpers join Clawd, receive a paper plane and head home](docs/agents.gif)
+<table>
+<tr>
+<td align="center" width="33%"><img src="docs/actions/parallel.gif" alt="Parallel chats" width="100%"><br><b>Parallel chats</b><br>Each active local chat gets its own Clawd.</td>
+<td align="center" width="33%"><img src="docs/actions/halo.gif" alt="Persistent mode" width="100%"><br><b>Persistent mode</b><br>A purple Möbius halo floats just below the thought bubble.</td>
+<td align="center" width="33%"><img src="docs/actions/timer.gif" alt="Timed nap" width="100%"><br><b>Timed nap</b><br>A silver halo and floating Zs mark a timed wait.</td>
+</tr>
+<tr>
+<td align="center"><img src="docs/actions/unread.gif" alt="Unread reply" width="100%"><br><b>Unread reply</b><br>A red dot keeps that chat’s Clawd around until you read it.</td>
+<td align="center"><img src="docs/idle.gif" alt="Standing by" width="100%"><br><b>Standing by</b><br>Clawd waits for work. A butterfly may stop by.</td>
+<td align="center"><img src="docs/sleep.gif" alt="Dozing off" width="100%"><br><b>Dozing off</b><br>Clawd nods off after a long wait.</td>
+</tr>
+</table>
 
-Up to five agents appear beside Clawd. An agent's own helpers can perch on its laptop. The crew can wave, deliver mail and react to a failed task. Available events vary with the Codex version and what it records locally.
+The Mac overlay uses local read receipts. Once all replies are read and all work is done, one idle Clawd remains. With the halo enabled, a Persistent timer of at least five seconds turns the halo silver. A new message can wake Clawd early.
 
-### Mac controls
+<details>
+<summary><b>Helpers, messages and background commands</b></summary>
+
+<table>
+<tr>
+<td align="center" width="33%"><img src="docs/actions/team.gif" alt="Helpers at work" width="100%"><br><b>Helpers at work</b><br>A helper takes a seat as a new agent joins.</td>
+<td align="center" width="33%"><img src="docs/actions/nested.gif" alt="Nested helper" width="100%"><br><b>Nested helper</b><br>A tiny helper sits on the laptop of the agent that called it.</td>
+<td align="center" width="33%"><img src="docs/actions/bars.gif" alt="More helpers than seats" width="100%"><br><b>More helpers than seats</b><br>The main screen also tracks helpers with no seat.</td>
+</tr>
+<tr>
+<td align="center"><img src="docs/actions/plane.gif" alt="Paper plane" width="100%"><br><b>Paper plane</b><br>Clawd sends a note to one helper.</td>
+<td align="center"><img src="docs/actions/call.gif" alt="Video call" width="100%"><br><b>Video call</b><br>A call can also show a note sent to a helper.</td>
+<td align="center"><img src="docs/actions/letter.gif" alt="Mail arrives" width="100%"><br><b>Mail arrives</b><br>An agent sends a letter through the screen.</td>
+</tr>
+<tr>
+<td align="center"><img src="docs/actions/failed.gif" alt="Helper failed" width="100%"><br><b>Helper failed</b><br>A red cross and a puff of smoke appear before the lid closes.</td>
+<td align="center"><img src="docs/actions/stopped.gif" alt="Helper stopped" width="100%"><br><b>Helper stopped</b><br>The screen goes dark and the helper closes the laptop.</td>
+<td align="center"><img src="docs/actions/background.gif" alt="Side job" width="100%"><br><b>Side job</b><br>A small panel shows a job still running.</td>
+</tr>
+</table>
+
+Up to five helpers can sit beside each main character. Bars grow with time and fill when a helper finishes. They do not measure percentage complete.
+
+</details>
+
+<details>
+<summary><b>Interruptions, errors and usage limits</b></summary>
+
+<table>
+<tr>
+<td align="center" width="33%"><img src="docs/actions/pause.gif" alt="Paused" width="100%"><br><b>Paused</b><br>Clawd pauses with the last task still on screen.</td>
+<td align="center" width="33%"><img src="docs/actions/stuck.gif" alt="Retrying" width="100%"><br><b>Retrying</b><br>The signal pulses as the stream stalls.</td>
+<td align="center" width="33%"><img src="docs/actions/lost.gif" alt="Task error" width="100%"><br><b>Task error</b><br>The signal stays dim. Check the chat for details.</td>
+</tr>
+<tr>
+<td align="center"><img src="docs/actions/slump.gif" alt="Usage limit" width="100%"><br><b>Usage limit</b><br>Clawd slumps over the keyboard as Zs fill the screen.</td>
+<td align="center"><img src="docs/actions/nightcap.gif" alt="Hot cocoa" width="100%"><br><b>Hot cocoa</b><br>A nightcap and a mug are another way to wait out a limit.</td>
+<td align="center"><img src="docs/actions/bar.gif" alt="Taking a break" width="100%"><br><b>Taking a break</b><br>Clawd can wait out a limit with two friends.</td>
+</tr>
+</table>
+
+The last three are alternative animations for the same limit. Check the client for the exact reason and reset time.
+
+</details>
+
+<details>
+<summary><b>Arrivals, clicks and outfits</b></summary>
+
+<table>
+<tr>
+<td align="center" width="33%"><img src="docs/actions/arrival.gif" alt="Making an entrance" width="100%"><br><b>Making an entrance</b><br>Clawd may climb onto the composer at startup.</td>
+<td align="center" width="33%"><img src="docs/actions/click.gif" alt="Saying hello" width="100%"><br><b>Saying hello</b><br>Click to get a wave. A running timer keeps going.</td>
+<td align="center" width="33%"><img src="docs/crew.gif" alt="Changing outfits" width="100%"><br><b>Changing outfits</b><br>Choose a crew in the wardrobe or schedule a change.</td>
+</tr>
+</table>
+
+</details>
+
+<details>
+<summary><b>Standalone pet · 9 animations, 57 frames</b></summary>
+
+These clips come from the downloadable atlas. The client chooses which animation to play. The standalone pet does not read session logs.
+
+<table>
+<tr>
+<td align="center" width="33%"><img src="docs/actions/pet-idle.gif" alt="Idle" width="100%"><br><b>Idle</b><br>A blink and a glance around.</td>
+<td align="center" width="33%"><img src="docs/actions/pet-right.gif" alt="Running right" width="100%"><br><b>Running right</b><br>Leaning into a run to the right.</td>
+<td align="center" width="33%"><img src="docs/actions/pet-left.gif" alt="Running left" width="100%"><br><b>Running left</b><br>Swinging both arms on a run to the left.</td>
+</tr>
+<tr>
+<td align="center"><img src="docs/actions/pet-wave.gif" alt="Waving" width="100%"><br><b>Waving</b><br>Smiling and waving hello.</td>
+<td align="center"><img src="docs/actions/pet-jump.gif" alt="Jumping" width="100%"><br><b>Jumping</b><br>A low dip, a leap and a soft landing.</td>
+<td align="center"><img src="docs/actions/pet-blocked.gif" alt="Blocked" width="100%"><br><b>Blocked</b><br>A wobble with both eyes shut.</td>
+</tr>
+<tr>
+<td align="center"><img src="docs/actions/pet-waiting.gif" alt="Waiting" width="100%"><br><b>Waiting</b><br>Looking up for the next step.</td>
+<td align="center"><img src="docs/actions/pet-work.gif" alt="Working" width="100%"><br><b>Working</b><br>Both hands tap on the keys.</td>
+<td align="center"><img src="docs/actions/pet-review.gif" alt="Reviewing" width="100%"><br><b>Reviewing</b><br>Turning the pages of a little book.</td>
+</tr>
+</table>
+
+</details>
+
+These examples use synthetic events and the same drawing code as the companion. The [local event mapping](src/events.ts), wardrobe and motion settings determine what appears.
+
+## Mac controls
 
 - The main character sits along the top edge of the input stack. It hides outside the active Codex window. Grant Busy Clawd for Codex Accessibility in System Settings to follow dynamic input bounds. Without an exposed control, choose a split or stacked layout estimate from the menu.
 - **Click** Clawd or a helper to say hello.
@@ -82,7 +180,7 @@ Up to five agents appear beside Clawd. An agent's own helpers can perch on its l
 
 ![The macOS wardrobe with Clawd selected](docs/wardrobe.png)
 
-### Terminal controls
+## Terminal controls
 
 Start Codex in one pane and run this in a second pane, at least 24 columns by 6 rows. The companion keeps its drawing separate from Codex's input and scrollback.
 

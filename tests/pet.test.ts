@@ -131,3 +131,34 @@ test('optional original cloud demos keep their timing',async()=>{
     assert.equal(delay?.reduce((sum,ms)=>sum+ms,0),36600)
   }
 })
+
+test('the Chinese and English action tables show the same live scenes and all nine native animations',async()=>{
+  const tables=(file:string)=>{
+    const source=readFileSync(file,'utf8')
+    const rows=[...source.matchAll(/<tr>([\s\S]+?)<\/tr>/g)]
+    return rows.flatMap(([,row])=>{
+      const cards=[...row.matchAll(/<td[^>]*><img src="(docs\/[^"]+\.gif)" alt="[^"]+"[^>]*><br><b>[^<]+<\/b><br>[^<]+<\/td>/g)]
+      assert.equal(cards.length,3,file)
+      return cards.map(([,path])=>path)
+    })
+  }
+  const paths=tables('README.md')
+  assert.deepEqual(paths,tables('ADVANCED.md'))
+  assert.equal(new Set(paths).size,paths.length)
+  const moves=['idle','right','left','wave','jump','blocked','waiting','work','review']
+  const pets=moves.map(move=>'docs/actions/pet-'+move+'.gif')
+  assert.deepEqual(paths.filter(p=>p.includes('/pet-')),pets)
+  const scenes=['ponder','command','read','edit','web','think','reply','compact','done',
+    'parallel','halo','timer','unread','idle','sleep','team','nested','bars','plane','call',
+    'letter','failed','stopped','background','pause','stuck','lost','slump','nightcap','bar',
+    'arrival','click','crew']
+  const live=paths.filter(p=>!pets.includes(p)).map(p=>p.slice(p.lastIndexOf('/')+1,-4))
+  assert.deepEqual(live.sort(),scenes.sort())
+  for(const path of paths){
+    const {width,pageHeight,pages,delay,loop}=await sharp(path,{animated:true}).metadata()
+    assert.deepEqual([width,pageHeight,loop],[320,196,0],path)
+    assert.ok(pages&&pages>1&&delay?.length===pages,path)
+    const row=pets.indexOf(path)
+    if(row!==-1)assert.equal(pages,[6,8,8,4,5,8,6,6,6][row],path)
+  }
+})

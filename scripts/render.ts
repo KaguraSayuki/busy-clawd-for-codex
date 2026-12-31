@@ -13,19 +13,8 @@ import { CREWS } from '../src/art/crews'
 import { dress } from '../src/art/wardrobe'
 import { Engine, idle, labels } from '../src/engine'
 import type { Doing, Look } from '../src/types'
-
-function blit(image:Buffer,width:number,parts:readonly Part[],scale:number,dx:number,dy:number){
-  for(const [x,y,w,h,color] of parts){
-    const left=Math.max(0,Math.round(dx+x*scale)),right=Math.min(width,Math.round(dx+(x+w)*scale))
-    const top=Math.max(0,Math.round(dy+y*scale)),bottom=Math.min(image.length/(width*4),Math.round(dy+(y+h)*scale))
-    const ink=parseInt(color.slice(1),16)*256+255
-    for(let j=top;j<bottom;j++)for(let i=left;i<right;i++)image.writeUInt32BE(ink,(j*width+i)*4)
-  }
-}
-function gif(name:string,frames:Buffer[],width:number,height:number,delay:number){
-  return sharp(Buffer.concat(frames),{raw:{width,height:height*frames.length,channels:4,pageHeight:height}})
-    .gif({delay:frames.map(()=>delay),loop:0,effort:3,dither:0}).toFile('docs/'+name+'.gif')
-}
+import {blit, gif} from './raster'
+import {actionGuide} from './action-guide'
 
 // The Space pet has a little passenger. Both are part of one native sprite.
 function passenger(i:number, floor:number){
@@ -250,3 +239,5 @@ for(const name of ['command','edit','idle','crew','agents','compact','read','web
   }
   await gif(name,frames,width,height,100)
 }
+
+await actionGuide(strip,counts)
