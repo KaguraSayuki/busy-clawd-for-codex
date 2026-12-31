@@ -114,8 +114,9 @@ function render(){
     const pictures=actors.map(({engine,unread})=>{
       engine.advance()
       const showHalo=prefs.halo && art===clawd && engine.live.doing.persistent
-      return {parts:engine.draw(undefined,true),room:engine.room,unread,
-        haloFrame:showHalo ? haloFrame(engine.steps,engine.still) : undefined}
+      const sleeping=engine.live.doing.act==='sleep'
+      return {parts:engine.draw(undefined,true),room:engine.room,unread,sleeping,
+        haloFrame:showHalo ? haloFrame(engine.steps,engine.still,sleeping) : undefined}
     })
     const hash=JSON.stringify(pictures)
     if(last===hash)return

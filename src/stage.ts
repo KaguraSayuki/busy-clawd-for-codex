@@ -3,7 +3,7 @@ import { halo } from './halo'
 
 /** All coordinates outside the source artwork are in local panel points. */
 export type Viewport = {width:number; height:number; gap:number; zoom:number}
-export type Picture = {parts:readonly Part[]; room:number; unread?:boolean; haloFrame?:number}
+export type Picture = {parts:readonly Part[]; room:number; unread?:boolean; haloFrame?:number; sleeping?:boolean}
 type Slot = {desk:number; helper:number; start:number; units:number}
 export type Place = Slot & {x:number; side:'left'|'right'}
 export type Layout = {places:Place[]; scale:number; y:number}
@@ -129,7 +129,7 @@ export function compose(pictures:Picture[], viewport:Viewport) {
     if (r>l && b>t) hits.push([l,t,r-l,b-t])
     // Paint decorative pixels only after finalizing the clickable bounds.
     if (!helper && picture.haloFrame!==undefined &&
-        halo(picture.parts,start,-y/scale,picture.haloFrame,paint)) halos++
+        halo(picture.parts,start,-y/scale,picture.haloFrame,paint,picture.sleeping)) halos++
   }
   return {parts,hits,layout,halos}
 }

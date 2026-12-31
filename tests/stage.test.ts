@@ -81,6 +81,31 @@ test('the halo clears hats, bubbles and the unread dot and waits for the body du
   }
 })
 
+test('only timed sleep uses a gray halo, including the glow, while other desks stay violet',()=>{
+  const v={...viewport,height:128}
+  const original=desk(0,true)
+  const base=compose([original],v).parts.length
+  for (let frame=0;frame<60;frame++) {
+    const awake={...original,haloFrame:frame}
+    const nap={...awake,sleeping:true}
+    const active=compose([awake],v)
+    const asleep=compose([nap],v)
+    assert.deepEqual(active.layout,asleep.layout)
+    assert.deepEqual(active.hits,asleep.hits)
+    const rings=asleep.parts.slice(base)
+    assert.ok(rings.length>0 && rings.every(p=>/^#([0-9a-f]{2})\1\1(?:[0-9a-f]{2})?$/.test(p[4])))
+    const pair=compose([awake,nap],v)
+    assert.equal(pair.halos,2)
+    const purple=pair.parts.filter(p=>p[4]==='#8457c5')
+    const gray=pair.parts.filter(p=>p[4]==='#686868')
+    assert.ok(gray.length && gray.every(([x])=>x<v.width/2))
+    assert.ok(purple.length && purple.every(([x])=>x>v.width/2))
+    assert.deepEqual(compose([awake],v).parts,active.parts)
+  }
+  assert.equal(haloFrame(180,false,true),haloFrame(0,false,true))
+  assert.equal(haloFrame(35,true,true),haloFrame(0,true,true))
+})
+
 test('a Persistent nap has closed eyes, floating Zs and a halo, waves on tap and wakes on work',()=>{
   const e=new Engine(art.NOBODY,{},false,driver)
   const advance=(n:number)=>{for(let i=0;i<n;i++){e.advance();e.draw(undefined,true)}}
@@ -89,7 +114,9 @@ test('a Persistent nap has closed eyes, floating Zs and a halo, waves on tap and
   assert.equal(e.live.scene,'sleep')
   const parts=e.draw(undefined,true)
   assert.ok(parts.some(([x,y,,,c])=>x>=54 && y<24 && c==='#9aa8a0'))
-  assert.equal(compose([{room:0,parts,haloFrame:0}],viewport).halos,1)
+  const sleeping=compose([{room:0,parts,haloFrame:0,sleeping:true}],viewport)
+  assert.equal(sleeping.halos,1)
+  assert.ok(sleeping.parts.some(p=>p[4]==='#686868'))
   e.click(35,37,true)
   advance(1)
   assert.equal(e.live.scene,'idle')

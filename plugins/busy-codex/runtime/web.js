@@ -5374,12 +5374,12 @@
     paint.origin = his2 + LEFT;
     paint.drop = down;
     dress(between3.outfit, between3.cap);
-    const resting = (x, y, w, h, what) => what === void 0 ? blank(x, y, w, h, t) : what.act === "zeds" ? zeds(x, y, w, h, what.t) : SCREENS[what.act](x, y, w, h, restOf2(what), crew, t);
+    const resting2 = (x, y, w, h, what) => what === void 0 ? blank(x, y, w, h, t) : what.act === "zeds" ? zeds(x, y, w, h, what.t) : SCREENS[what.act](x, y, w, h, restOf2(what), crew, t);
     const covering = (now) => (x, y, w, h) => {
       if (cover === void 0) now(x, y, w, h);
       else {
         const edge3 = y + Math.round(h * cover.by);
-        within(x, edge3, x + w, y + h, () => resting(x, y, w, h, cover.from));
+        within(x, edge3, x + w, y + h, () => resting2(x, y, w, h, cover.from));
         within(x, y, x + w, edge3, () => now(x, y, w, h));
       }
       if (show3 !== void 0 && staged?.screen !== void 0) {
@@ -5416,7 +5416,7 @@
         aside: isCalled,
         isPressing: off > 0 && off < 0.4,
         isThinking: scene2 === "think",
-        screen: covering((x, y, w, h) => resting(x, y, w, h, shown)),
+        screen: covering((x, y, w, h) => resting2(x, y, w, h, shown)),
         ...refusing,
         ...staged && attending(staged)
       });
@@ -5575,7 +5575,7 @@
   var newSmall = ({ id, of: of3 }) => ({ id, of: of3, age: 0, risen: 0, ducked: 0, drop: TINY_HEIGHT, lids: lids() });
   var popUp2 = (p) => 1 + 2.4 * (p - 1) ** 3 + 1.4 * (p - 1) ** 2;
   var duck = (p) => p * p;
-  var downAt2 = (frames2) => frames2 < DUCK ? duck(frames2 / DUCK) : 1 - popUp2((frames2 - DUCK) / RISE);
+  var downAt2 = (frames) => frames < DUCK ? duck(frames / DUCK) : 1 - popUp2((frames - DUCK) / RISE);
   var stroll = (p) => (1 - Math.cos(p * Math.PI)) / 2;
   var cheersFor = ({ cheer }) => CHEER.turns[cheer ?? -1]?.lasts ?? 0;
   var leastFor = (scene2) => {
@@ -5923,7 +5923,7 @@
       delete live2.isAgain;
     }
   };
-  var near = (at3, to, frames2) => at3 < to ? Math.min(to, at3 + 1 / frames2) : Math.max(to, at3 - 1 / frames2);
+  var near = (at3, to, frames) => at3 < to ? Math.min(to, at3 + 1 / frames) : Math.max(to, at3 - 1 / frames);
   var pressOn = (live2, isStill) => {
     const { press: press3, scene: scene2, swap, wanted, doing } = live2;
     if (press3 === void 0 || scene2 !== "compact" || swap !== void 0) return;
@@ -6271,17 +6271,17 @@
   };
   var ease2 = (p) => (1 - Math.cos(Math.max(0, Math.min(1, p)) * Math.PI)) / 2;
   var fading = (since) => Math.max(0, 1 - since / LET_GO);
-  var armOf = ({ frames: frames2 = -1, lasts, isWaving, letGo }) => {
+  var armOf = ({ frames = -1, lasts, isWaving, letGo }) => {
     if (letGo !== void 0) return letGo.arm * fading(letGo.since);
-    if (!isWaving || frames2 < 0) return 0;
-    const swing = frames2 < RAISE ? 0 : Math.sin((frames2 - RAISE) / SWING * Math.PI * 2);
-    return ease2(frames2 / RAISE) * ease2((lasts - frames2) / RAISE) * (7 + 2 * swing);
+    if (!isWaving || frames < 0) return 0;
+    const swing = frames < RAISE ? 0 : Math.sin((frames - RAISE) / SWING * Math.PI * 2);
+    return ease2(frames / RAISE) * ease2((lasts - frames) / RAISE) * (7 + 2 * swing);
   };
-  var turnOf = ({ frames: frames2 = -1, lasts, letGo }) => {
+  var turnOf = ({ frames = -1, lasts, letGo }) => {
     if (letGo?.isAll === true) return letGo.turn * fading(letGo.since);
-    return Math.max(0, Math.min(1, frames2 / TURN, (lasts - 1 - frames2) / TURN));
+    return Math.max(0, Math.min(1, frames / TURN, (lasts - 1 - frames) / TURN));
   };
-  var isPaused = ({ isStopping, frames: frames2, letGo }) => isStopping === true && frames2 !== void 0 && letGo?.isAll !== true;
+  var isPaused = ({ isStopping, frames, letGo }) => isStopping === true && frames !== void 0 && letGo?.isAll !== true;
   var advance = (one, now, isReady, mustGo3, isStill) => {
     const { hello } = one;
     if (hello === void 0) return;
@@ -6301,8 +6301,8 @@
     if (hello !== void 0) {
       const { scene: scene2, computer: computer3, idle: idle2, at: at3, age } = hello;
       if (live2.idle !== void 0 && live2.idle !== idle2) {
-        const { frames: frames2 = 0 } = hello;
-        Object.assign(hello, { idle: live2.idle, at: 0, isWaving: false, lasts: Math.max(SMILE, frames2 + TURN), letGo: { arm: armOf(hello), turn: 1, since: 0, isAll: false } });
+        const { frames = 0 } = hello;
+        Object.assign(hello, { idle: live2.idle, at: 0, isWaving: false, lasts: Math.max(SMILE, frames + TURN), letGo: { arm: armOf(hello), turn: 1, since: 0, isAll: false } });
       }
       const own = idle2 === void 0 ? timeOf(live2) : live2.idle === void 0 ? Number.POSITIVE_INFINITY : live2.idle.t + live2.part;
       const isReady = own >= at3 && live2.silly === void 0 && live2.stop === void 0 && (!isScreenAct(scene2 ?? "idle") || live2.isResting === true) && (scene2 !== "compact" || hasMoment(live2)) && (live2.lids.shut === 0 || age >= LONGEST_WAIT);
@@ -6338,15 +6338,15 @@
     paint.parts.slice(at3, at3 + has).forEach(([x2, y2, ...rest], i) => paint.parts[at3 + i] = [x2, y2 - by, ...rest]);
   };
   var drawHim = (hello, isStill, left, y, gap3) => {
-    const { frames: frames2 = -1, letGo, zs = [], age } = hello;
+    const { frames = -1, letGo, zs = [], age } = hello;
     if (hello.isPeeking === true) {
       if (letGo !== void 0) return false;
-      eyes(left, y, isStill || frames2 >= LID3 && frames2 < PEEK - LID3 ? "peek" : "stir", gap3);
+      eyes(left, y, isStill || frames >= LID3 && frames < PEEK - LID3 ? "peek" : "stir", gap3);
       return true;
     }
     if (isStill) {
-      if (frames2 >= 0) eyes(left, y, "happy", gap3);
-      return frames2 >= 0;
+      if (frames >= 0) eyes(left, y, "happy", gap3);
+      return frames >= 0;
     }
     lift(5, 4, CLAY, Math.round(armOf(hello)));
     paint.parts.push(...zs.slice(age));
@@ -6359,7 +6359,7 @@
     return true;
   };
   var drawMini = (hello, isStill) => {
-    const { frames: frames2 = -1, letGo } = hello;
+    const { frames = -1, letGo } = hello;
     const top = (paint.parts.findLast(isMiniBody)?.[1] ?? 2) - paint.drop - 2;
     const turn = isStill ? 0 : turnOf(hello);
     const smile = (by2) => miniEyes().forEach((eye) => {
@@ -6369,11 +6369,11 @@
       put(q, top + 2, 1, 1, INK);
       put(q + 1, top + 3, 1, 1, INK);
     });
-    if (isStill && frames2 >= 0) {
+    if (isStill && frames >= 0) {
       clicked.face?.(4, top + 2);
       smile(0);
     }
-    if (isStill) return frames2 >= 0;
+    if (isStill) return frames >= 0;
     const by = half4(armOf(hello) / 2);
     clicked.arm?.forEach((at3) => {
       const piece = paint.parts[at3];
@@ -7349,8 +7349,37 @@
   // src/halo.ts
   var TAU = 2 * Math.PI;
   var FRAMES = 60;
+  var active = {
+    crossing: "#64429b",
+    inner: "#ab78ff66",
+    middle: "#a56eff32",
+    outer: "#ac75fa16",
+    rim: "#8457c5",
+    shadow: "#b28afb",
+    edge: "#efdaff",
+    face: "#d2acff",
+    fold: "#e6b4f9",
+    back: "#c290f1",
+    glint: "#fffaff",
+    light: "#ffe1fd"
+  };
+  var resting = {
+    crossing: "#535353",
+    inner: "#b0b0b047",
+    middle: "#ababab21",
+    outer: "#ababab10",
+    rim: "#686868",
+    shadow: "#909090",
+    edge: "#cccccc",
+    face: "#acacac",
+    fold: "#b6b6b6",
+    back: "#979797",
+    glint: "#e2e2e2",
+    light: "#c9c9c9"
+  };
   var pixels;
-  var frames = [];
+  var awakeFrames = [];
+  var sleepFrames = [];
   function ribbon() {
     const map = /* @__PURE__ */ new Map();
     for (let i = 0; i < 256; i++) {
@@ -7367,20 +7396,22 @@
           const over = prev && Math.abs(prev.phase - phase) > 0.3 && Math.abs(prev.phase - phase) < 0.7;
           if (prev && (over ? edge3 > 0.48 : edge3 >= prev.edge)) continue;
           const facing2 = dy * 10.5 * Math.cos(t) - dx * 6.5 * Math.cos(2 * t);
-          const ink3 = edge3 > 0 ? over ? "#64429b" : edge3 < 0.6 ? "#ab78ff66" : edge3 < 1.1 ? "#a56eff32" : "#ac75fa16" : facing2 > 0 ? edge3 > -0.55 ? "#8457c5" : "#b28afb" : Math.cos(t) > 0 ? edge3 > -0.55 ? "#efdaff" : "#d2acff" : edge3 > -0.55 ? "#e6b4f9" : "#c290f1";
+          const ink3 = edge3 > 0 ? over ? "crossing" : edge3 < 0.6 ? "inner" : edge3 < 1.1 ? "middle" : "outer" : facing2 > 0 ? edge3 > -0.55 ? "rim" : "shadow" : Math.cos(t) > 0 ? edge3 > -0.55 ? "edge" : "face" : edge3 > -0.55 ? "fold" : "back";
           map.set(key2, { x: x / 2, y: y / 2, phase, edge: edge3, ink: ink3 });
         }
       }
     }
     return [...map.values()].sort((a, b) => a.y - b.y || a.x - b.x);
   }
-  function sprite(frame3) {
+  function sprite(frame3, sleeping) {
+    const frames = sleeping ? sleepFrames : awakeFrames;
     if (frames[frame3]) return frames[frame3];
+    const palette = sleeping ? resting : active;
     const parts = [];
     for (const { x, y, phase, edge: edge3, ink: ink3 } of pixels ??= ribbon()) {
       const distance = Math.abs(frame3 / FRAMES - phase);
       const arc7 = Math.min(distance, 1 - distance);
-      const color = edge3 > 0 || ink3 === "#8457c5" ? ink3 : arc7 < 0.023 ? "#fffaff" : arc7 < 0.05 ? "#ffe1fd" : ink3;
+      const color = palette[edge3 > 0 || ink3 === "rim" ? ink3 : arc7 < 0.023 ? "glint" : arc7 < 0.05 ? "light" : ink3];
       const last2 = parts.at(-1);
       if (last2 && last2[1] === y && last2[0] + last2[2] === x && last2[4] === color) {
         parts[parts.length - 1] = [last2[0], y, last2[2] + 0.5, 0.5, color];
@@ -7388,10 +7419,10 @@
     }
     return frames[frame3] = parts;
   }
-  function haloFrame(steps2, still) {
-    return still ? 9 : Math.floor(steps2 / 2) % FRAMES;
+  function haloFrame(steps2, still, sleeping = false) {
+    return still ? 9 : Math.floor(steps2 / (sleeping ? 3 : 2)) % FRAMES;
   }
-  function halo(parts, start, top, frame3, paint3) {
+  function halo(parts, start, top, frame3, paint3, sleeping = false) {
     const body3 = parts.findLast(([x, , w, , color]) => x >= start && w === 24 && color === CLAY2);
     if (!body3) return false;
     const center = body3[0] + 12;
@@ -7402,7 +7433,7 @@
     const size = Math.min(1, (above - top) / 16);
     if (size < 0.5) return false;
     const lift3 = 8.5 + Math.round(1.5 * Math.sin(TAU * frame3 / FRAMES)) / 2;
-    for (const [x, y, w, h, c] of sprite(frame3)) {
+    for (const [x, y, w, h, c] of sprite(frame3, sleeping)) {
       paint3([center + x * size, above + (y - lift3) * size, w * size, h * size, c]);
     }
     return true;
@@ -7518,7 +7549,7 @@
         paint3([dot3 + 1, 19, 2, 1, "#ffaaa1"]);
       }
       if (r3 > l && b > t) hits.push([l, t, r3 - l, b - t]);
-      if (!helper && picture6.haloFrame !== void 0 && halo(picture6.parts, start, -y / scale, picture6.haloFrame, paint3)) halos++;
+      if (!helper && picture6.haloFrame !== void 0 && halo(picture6.parts, start, -y / scale, picture6.haloFrame, paint3, picture6.sleeping)) halos++;
     }
     return { parts, hits, layout: layout2, halos };
   }
@@ -15403,12 +15434,12 @@
     const note3 = paint2.isCoarse && between3.note !== void 0 ? { ...between3.note, on: between3.note.on * (1 - foldedAway(scene2, t, between3, isOnRight)) } : between3.note;
     const [notes, noteAt] = [attendsTo(note3, !isAtComputer(scene2) ? 4 : computerAt2(computer3).front < 16 ? 5 : 7), isAtComputer(scene2) ? 10 : 8];
     if (note3 !== void 0) stick(note3, noteAt);
-    const resting = (x, y, w, h, what) => what === void 0 ? blank2(x, y, w, h, t) : what.act === "shield" ? shield(x, y, w, h, scene2 === "shielded" ? t : SHIELD_IS_UP, leaving, () => resting(x, y, w, h, what.before)) : what.act === "zeds" ? zeds2(x, y, w, h, what.t) : what.act === "plan" ? blueprint(x, y, w, h, what.t) : what.act === "lock" ? padlock(x, y, w, h, what.t) : SCREENS2[what.act](x, y, w, h, restOf4(what), crew, t, what.way, what.red);
+    const resting2 = (x, y, w, h, what) => what === void 0 ? blank2(x, y, w, h, t) : what.act === "shield" ? shield(x, y, w, h, scene2 === "shielded" ? t : SHIELD_IS_UP, leaving, () => resting2(x, y, w, h, what.before)) : what.act === "zeds" ? zeds2(x, y, w, h, what.t) : what.act === "plan" ? blueprint(x, y, w, h, what.t) : what.act === "lock" ? padlock(x, y, w, h, what.t) : SCREENS2[what.act](x, y, w, h, restOf4(what), crew, t, what.way, what.red);
     const covering = (now) => (x, y, w, h) => {
       if (cover === void 0) now(x, y, w, h);
       else {
         const edge3 = y + Math.round(h * cover.by);
-        within2(x, edge3, x + w, y + h, () => resting(x, y, w, h, cover.from));
+        within2(x, edge3, x + w, y + h, () => resting2(x, y, w, h, cover.from));
         within2(x, y, x + w, edge3, () => now(x, y, w, h));
       }
       if (show3 !== void 0 && staged?.screen !== void 0) {
@@ -15470,7 +15501,7 @@
         aside: isCalled,
         isPressing: isPressing || off > 0 && off < 0.4,
         isThinking: scene2 === "think",
-        screen: covering((x, y, w, h) => resting(x, y, w, h, shown)),
+        screen: covering((x, y, w, h) => resting2(x, y, w, h, shown)),
         ...stares && { ex: stares.ex, ey: stares.ey, look: stares.look },
         ...notes && { ex: notes.isSquinting ? 1 : notes.ex, ey: notes.isSquinting ? -2 : notes.ey, look: notes.look, low: [14 * notes.hands, 14 * notes.hands], lift: notes.lift ?? 0 },
         ...minding,
@@ -15534,7 +15565,7 @@
     } else if (scene2 === "flop") flopped2({ t, rung, leaving });
     else if (scene2 === "bar") atTheBar2({ t, rung, leaving }, guests, between3.clock);
     else if (between3.arriving?.up !== void 0) {
-      standsUp(between3.arriving.up, between3.arriving.t, (left) => (x, y, w, h) => left === void 0 || left.act === "zeds" || left.act === "plan" || left.act === "lock" || left.act === "shield" ? resting(x, y, w, h, left) : SCREENS2[left.act](x, y, w, h, left.t, crew, void 0, left.way, left.red));
+      standsUp(between3.arriving.up, between3.arriving.t, (left) => (x, y, w, h) => left === void 0 || left.act === "zeds" || left.act === "plan" || left.act === "lock" || left.act === "shield" ? resting2(x, y, w, h, left) : SCREENS2[left.act](x, y, w, h, left.t, crew, void 0, left.way, left.red));
     } else if (between3.arriving !== void 0) arrive3(between3.arriving.which, between3.arriving.t);
     else if (scene2 === "compact") compacting2(between3.press ?? { n: Math.floor(t / ROUND4), p: t % ROUND4, up: 1, sat: 1 }, batchLine2, isCalled);
     else {
@@ -15790,7 +15821,7 @@
   var newSmall2 = ({ id, of: of3 }) => ({ id, of: of3, age: 0, risen: 0, ducked: 0, drop: TINY_HEIGHT2, lids: lids2() });
   var popUp6 = (p) => 1 + 2.4 * (p - 1) ** 3 + 1.4 * (p - 1) ** 2;
   var duck2 = (p) => p * p;
-  var downAt4 = (frames2) => frames2 < DUCK2 ? duck2(frames2 / DUCK2) : 1 - popUp6((frames2 - DUCK2) / RISE2);
+  var downAt4 = (frames) => frames < DUCK2 ? duck2(frames / DUCK2) : 1 - popUp6((frames - DUCK2) / RISE2);
   var stroll2 = (p) => (1 - Math.cos(p * Math.PI)) / 2;
   var cheersFor2 = ({ cheer }) => CHEER2.turns[cheer ?? -1]?.lasts ?? 0;
   var leastFor2 = (scene2) => {
@@ -16222,7 +16253,7 @@
       delete live2.isAgain;
     }
   };
-  var near2 = (at3, to, frames2) => at3 < to ? Math.min(to, at3 + 1 / frames2) : Math.max(to, at3 - 1 / frames2);
+  var near2 = (at3, to, frames) => at3 < to ? Math.min(to, at3 + 1 / frames) : Math.max(to, at3 - 1 / frames);
   var pressOn2 = (live2, isStill) => {
     const { press: press3, scene: scene2, swap, wanted, doing } = live2;
     if (press3 === void 0 || scene2 !== "compact" || swap !== void 0) return;
@@ -16630,17 +16661,17 @@
   };
   var ease4 = (p) => (1 - Math.cos(Math.max(0, Math.min(1, p)) * Math.PI)) / 2;
   var fading2 = (since) => Math.max(0, 1 - since / LET_GO2);
-  var armOf2 = ({ frames: frames2 = -1, lasts, isWaving, letGo }) => {
+  var armOf2 = ({ frames = -1, lasts, isWaving, letGo }) => {
     if (letGo !== void 0) return letGo.arm * fading2(letGo.since);
-    if (!isWaving || frames2 < 0) return 0;
-    const swing = frames2 < RAISE2 ? 0 : Math.sin((frames2 - RAISE2) / SWING2 * Math.PI * 2);
-    return ease4(frames2 / RAISE2) * ease4((lasts - frames2) / RAISE2) * (7 + 2 * swing);
+    if (!isWaving || frames < 0) return 0;
+    const swing = frames < RAISE2 ? 0 : Math.sin((frames - RAISE2) / SWING2 * Math.PI * 2);
+    return ease4(frames / RAISE2) * ease4((lasts - frames) / RAISE2) * (7 + 2 * swing);
   };
-  var turnOf2 = ({ frames: frames2 = -1, lasts, letGo }) => {
+  var turnOf2 = ({ frames = -1, lasts, letGo }) => {
     if (letGo?.isAll === true) return letGo.turn * fading2(letGo.since);
-    return Math.max(0, Math.min(1, frames2 / TURN2, (lasts - 1 - frames2) / TURN2));
+    return Math.max(0, Math.min(1, frames / TURN2, (lasts - 1 - frames) / TURN2));
   };
-  var isPaused2 = ({ isStopping, frames: frames2, letGo }) => isStopping === true && frames2 !== void 0 && letGo?.isAll !== true;
+  var isPaused2 = ({ isStopping, frames, letGo }) => isStopping === true && frames !== void 0 && letGo?.isAll !== true;
   var advance2 = (one, now, isReady, mustGo3, isStill) => {
     const { hello } = one;
     if (hello === void 0) return;
@@ -16660,8 +16691,8 @@
     if (hello !== void 0) {
       const { scene: scene2, computer: computer3, idle: idle2, at: at3, age } = hello;
       if (live2.idle !== void 0 && live2.idle !== idle2) {
-        const { frames: frames2 = 0 } = hello;
-        Object.assign(hello, { idle: live2.idle, at: 0, isWaving: false, lasts: Math.max(SMILE3, frames2 + TURN2), letGo: { arm: armOf2(hello), turn: 1, since: 0, isAll: false } });
+        const { frames = 0 } = hello;
+        Object.assign(hello, { idle: live2.idle, at: 0, isWaving: false, lasts: Math.max(SMILE3, frames + TURN2), letGo: { arm: armOf2(hello), turn: 1, since: 0, isAll: false } });
       }
       const own = idle2 === void 0 ? timeOf3(live2) : live2.idle === void 0 ? Number.POSITIVE_INFINITY : live2.idle.t + live2.part;
       const isReady = own >= at3 && live2.silly === void 0 && live2.stop === void 0 && (!isScreenAct2(scene2 ?? "idle") || live2.isResting === true) && (scene2 !== "compact" || hasMoment2(live2)) && (live2.lids.shut === 0 || age >= LONGEST_WAIT2);
@@ -16695,15 +16726,15 @@
     paint2.parts.slice(at3, at3 + has).forEach(([x, y, ...rest], i) => paint2.parts[at3 + i] = [x, y - by, ...rest]);
   };
   var drawHim2 = (hello, isStill, left, y, gap3) => {
-    const { frames: frames2 = -1, letGo, zs = [], age } = hello;
+    const { frames = -1, letGo, zs = [], age } = hello;
     if (hello.isPeeking === true) {
       if (letGo !== void 0) return false;
-      eyes2(left, y, isStill || paint2.isCoarse || frames2 >= LID6 && frames2 < PEEK2 - LID6 ? "peek" : "stir", gap3);
+      eyes2(left, y, isStill || paint2.isCoarse || frames >= LID6 && frames < PEEK2 - LID6 ? "peek" : "stir", gap3);
       return true;
     }
     if (isStill) {
-      if (frames2 >= 0) eyes2(left, y, "happy", gap3);
-      return frames2 >= 0;
+      if (frames >= 0) eyes2(left, y, "happy", gap3);
+      return frames >= 0;
     }
     lift2(5, 4, CLAY2, Math.round(armOf2(hello)));
     paint2.parts.push(...zs.slice(age));
@@ -16717,7 +16748,7 @@
     return true;
   };
   var drawMini2 = (hello, isStill) => {
-    const { frames: frames2 = -1, letGo } = hello;
+    const { frames = -1, letGo } = hello;
     const top = (paint2.parts.findLast(isMiniBody2)?.[1] ?? 0) - paint2.drop;
     const turn = isStill ? 0 : turnOf2(hello);
     const smile = (by2) => miniEyes2().forEach((eye) => {
@@ -16726,12 +16757,12 @@
       put2(q, top + 2, 1, 1, INK2);
       put2(q + 1, top + 3, 1, 1, INK2);
     });
-    if (isStill && frames2 >= 0 && paint2.isCoarse) coarseEyes(MINI_TOP, "happy");
-    else if (isStill && frames2 >= 0) {
+    if (isStill && frames >= 0 && paint2.isCoarse) coarseEyes(MINI_TOP, "happy");
+    else if (isStill && frames >= 0) {
       clicked2.face?.(4, top + 2);
       smile(0);
     }
-    if (isStill) return frames2 >= 0;
+    if (isStill) return frames >= 0;
     const by = paint2.isCoarse ? STEP * Math.round(armOf2(hello) / 4.5) : half7(armOf2(hello) / 2);
     clicked2.arm?.forEach((at3) => {
       const piece = paint2.parts[at3];
@@ -17525,11 +17556,13 @@
       const pictures = actors.map(({ engine: engine2, unread }) => {
         engine2.advance();
         const showHalo = prefs.halo && art === clawd && engine2.live.doing.persistent;
+        const sleeping = engine2.live.doing.act === "sleep";
         return {
           parts: engine2.draw(void 0, true),
           room: engine2.room,
           unread,
-          haloFrame: showHalo ? haloFrame(engine2.steps, engine2.still) : void 0
+          sleeping,
+          haloFrame: showHalo ? haloFrame(engine2.steps, engine2.still, sleeping) : void 0
         };
       });
       const hash2 = JSON.stringify(pictures);
@@ -17671,9 +17704,9 @@
     return el;
   }
   var row = () => add(parent, "div", "", "row");
-  function button(to, text, click, active) {
+  function button(to, text, click, active2) {
     const b = add(to, "button", text);
-    if (active !== void 0) b.setAttribute("aria-pressed", String(active));
+    if (active2 !== void 0) b.setAttribute("aria-pressed", String(active2));
     b.onclick = click;
     return b;
   }
@@ -17692,15 +17725,15 @@
   }
   function wear(everyone) {
     prefs.everyone = art.everyoneFrom(everyone);
-    const active = art.wearsAt(prefs.table, Date.now()).span;
-    if (active) plan({ is: "dressed", byHand: { id: active.entry.id, day: active.day, everyone: prefs.everyone } });
+    const active2 = art.wearsAt(prefs.table, Date.now()).span;
+    if (active2) plan({ is: "dressed", byHand: { id: active2.entry.id, day: active2.day, everyone: prefs.everyone } });
     else {
       save();
       panel(true);
     }
   }
-  function tile(to, title, look, click, active) {
-    const b = button(to, "", click, active);
+  function tile(to, title, look, click, active2) {
+    const b = button(to, "", click, active2);
     b.className = "tile";
     const c = add(b, "canvas");
     draw(c, art.frame("idle", 0, 0, void 0, void 0, 0, void 0, false, { outfit: look }), 54, 36, -9, -12);
