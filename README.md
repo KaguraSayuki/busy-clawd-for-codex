@@ -1,29 +1,69 @@
-# Busy Codex · Clawd for macOS
+<p align="center">
+  <img src="docs/looks.gif" width="100%" alt="Busy Codex · 戴着莫比乌斯光环的 Clawd 在键盘上敲代码，四只小助手分坐两边">
+</p>
 
-在 Mac 上，每个并行的 Codex 对话都有一只 Clawd。小助手会带着自己的电脑加入，完成后离开。还有未读回复时，主角会带着红点等你回来。
+<p align="center">
+  <strong>每个对话一只小章鱼。忙完了，就带着红点等你回来。</strong>
+</p>
 
-![Persistent Clawd 执行、思考与定时打盹时的三种状态](docs/clawd-states.png)
+<p align="center">
+  <a href="#install">安装桌面版</a> · <a href="#pets">下载独立宠物</a> · <a href="DESKTOP.zh-CN.md">中文设置指南</a> · <a href="ADVANCED.md">English guide</a>
+</p>
 
-This macOS fork of [RishiGitH/busy-codex](https://github.com/RishiGitH/busy-codex) uses [Busy Clawd](https://github.com/samyin999/busy-clawd) for the desktop overlay. Each active conversation gets a companion. In Persistent mode, the halo sits below the thought bubble and turns silver during a timed wait. The seven original cloud pets are still available separately.
+Busy Codex 把本地 Codex 对话里的活动画在输入框上沿。你在一个项目里看代码，另一个项目还在跑测试，两只 Clawd 就各忙各的。有人叫来子代理，小助手会搬着电脑加入。全部看完后，只留一只待机。
 
-[中文安装与设置](DESKTOP.zh-CN.md) · [Install the plugin](#install-the-codex-plugin) · [Mac controls](ADVANCED.md#mac-controls) · [Privacy](ADVANCED.md#how-live-activity-works)
+![Clawd 从思考到执行命令、改代码、协同和完成的桌面浮窗演示](docs/response.gif)
 
-## Install the Codex plugin
+**想换个角色？** 在 Mac 上右键点小章鱼，打开 **设置 → 衣柜 → 角色**，可以在 **Clawd、经典蓝云、晚霞橙云** 之间随时切换。主角和小助手还能分别换装。[看看衣柜](docs/wardrobe.png)
 
-Use Git and the Codex CLI to install the desktop build from this fork.
+### 看懂它在忙什么
+
+| 看到的动作 | 对话的状态 |
+| --- | --- |
+| 多只主角各自工作 | 多个本地对话并行。想只看一组，可以右键锁定当前会话。 |
+| 小助手坐在电脑前 | 子代理正在工作。每组最多显示五只，自动给中间的计时框留位置。 |
+| 紫色莫比乌斯环 | Clawd 正在运行 Persistent 任务。思考时，气泡从光环上方冒出来。 |
+| 银灰色光环和 Z | Persistent 进入至少 5 秒的定时等待。点一下会挥手，计时照常继续。 |
+| 红点 | 对话已完成，还有未读回复。打开对应对话、回执更新后，红点才会消失。 |
+
+![Persistent 模式下的执行、思考和定时打盹](docs/clawd-states.png)
+
+右键菜单提供 **1×、1.5×、2×、3× 和 4×**。输入框放得下时保持所选大小，空间不足才一起缩小。切到其他应用时浮窗会收起。
+
+<a name="install"></a>
+## 安装桌面版
+
+想看并行对话、子代理和 Persistent 光环，安装这个插件。如果只想养一只小章鱼，可以直接跳到 [Pets](#pets)。
+
+准备好 Git 和 Codex CLI，在终端执行以下命令。Mac 版已包含 Apple Silicon 和 Intel 两种构建。
 
 ```sh
 codex plugin marketplace add KaguraSayuki/busy-codex
 codex plugin add busy-codex@busy-pets
 ```
 
-This fork shares the `busy-pets` marketplace name with the original. If you already have it, check the source with `codex plugin marketplace list` before updating. Once it points to this fork, use `codex plugin marketplace upgrade busy-pets` and run the second command again.
+1. 打开 **设置 → Hooks**（Settings → Hooks），也可以在 CLI 中输入 `/hooks`。
+2. 在 Busy Codex 下查看 [SessionStart 和 UserPromptSubmit](plugins/busy-codex/hooks/hooks.json)。了解[本地数据的使用范围](DESKTOP.zh-CN.md#数据范围)后，由你决定是否信任这两条命令。
+3. 回到本地 Codex 对话，发送一条消息。想试试小助手，可以让 Codex 派两个子代理分别读项目说明和测试目录。
 
-1. Open **Settings → Hooks** or type `/hooks` in the CLI. Check **SessionStart** and **UserPromptSubmit** under `busy-codex@busy-pets`. Review the [local session reader](ADVANCED.md#how-live-activity-works) before trusting the hooks.
-2. Send a prompt in a local chat to start the crew. If the hooks are missing, reopen the app after your current work finishes. An update may require another review.
-3. On Mac, right-click Clawd to change its size or choose a character. The default view shows concurrent conversations and keeps unread replies visible. See the [desktop guide](DESKTOP.zh-CN.md) for precise placement and permissions.
+插件读取近期本机会话日志。Mac 并行模式还会只读查询本机的已读回执。日志可能含有提示词、源码和命令输出，动画在本机处理。可选的辅助功能权限用于定位输入框。云端独有的会话可能无法显示。
 
-You can also paste this request into a local Codex chat.
+<details>
+<summary>已有 busy-pets 市场，怎样更新？</summary>
+
+本项目和原项目使用相同的市场名。先运行 `codex plugin marketplace list` 核对来源，确认指向 `KaguraSayuki/busy-codex` 后再更新。
+
+```sh
+codex plugin marketplace upgrade busy-pets
+codex plugin add busy-codex@busy-pets
+```
+
+更新后如果显示 `modified`，请重新查看两条钩子。[定位、权限和卸载说明](DESKTOP.zh-CN.md)
+
+</details>
+
+<details>
+<summary>也可以让本地 Codex 帮忙安装</summary>
 
 ```text
 Install the Busy Codex live crew from KaguraSayuki/busy-codex using the Codex CLI.
@@ -32,105 +72,34 @@ Leave my pets and hook approvals unchanged.
 Show me where to review both hooks.
 ```
 
-**Try two helpers** in a project.
-
-```text
-Use two subagents in parallel. Have one review this project’s README and the other
-inspect its tests. Summarize what they find without editing files.
-```
-
-Right-click the Mac companion to change **Motion** settings or **Quit Busy Codex**. Disable both hooks to prevent future launches.
-
-<details>
-<summary><strong>System requirements and privacy</strong></summary>
-
-| Where you work | What opens automatically |
-| --- | --- |
-| Mac with the desktop app | A companion at the upper-right edge of the frontmost Codex composer. Optional Accessibility tracks the input bounds. Includes Apple Silicon and Intel builds. |
-| Windows or graphical Linux | A live view in the default browser. Requires Node.js 20+ on PATH and a desktop browser. Linux uses `xdg-open`. |
-| Mac where the native host can’t start | The companion stays hidden. An explicit browser mode is available separately. |
-
-The crew reads recent local Codex session logs and keeps animation state on your machine. Cloud-only chats, headless systems and workspaces that block [plugin hooks](https://learn.chatgpt.com/docs/hooks#plugin-bundled-hooks) can’t start it. [Troubleshooting, privacy and removal](ADVANCED.md#automatic-startup)
-
 </details>
 
-## Pick a look
+Windows 和图形化 Linux 使用浏览器里的小云，需要 Node.js 20+。终端版也保留小云。输入框贴靠、并行主角、三种角色切换和光环属于 macOS 浮窗。[其他平台与开发说明](ADVANCED.md)
 
-[![Seven animated pets, from the Classic cloud to Santa and an astronaut with a tiny passenger](docs/looks.gif)](https://rishigith.github.io/busy-codex/)
+## Pets
 
-[Classic](https://rishigith.github.io/busy-codex/#classic) · [Sprout](https://rishigith.github.io/busy-codex/#sprout) · [Wizard](https://rishigith.github.io/busy-codex/#wizard) · [Crown](https://rishigith.github.io/busy-codex/#crown) · [Headphones](https://rishigith.github.io/busy-codex/#headphones) · [Santa](https://rishigith.github.io/busy-codex/#santa) · [Space](https://rishigith.github.io/busy-codex/#space)
+<img align="right" width="144" src="docs/pet.gif" alt="Clawd 挥手、敲键盘、翻书和跳跃的原生宠物预览">
 
-Choose a name above, then click **Add pet to Codex**. Each pet has nine animations and works without hooks or session access. [Pet setup help](#add-a-native-pet)
+**[下载 Busy Codex Clawd（ZIP）](https://raw.githubusercontent.com/KaguraSayuki/busy-codex/main/docs/pets/busy-codex-clawd.zip)**
 
-## Meet the crews
+独立宠物默认提供 Clawd，包含 9 组动作、57 帧。它可以单独使用，无需开启 Hooks，也不会读取会话日志。桌面浮窗和 Pets 可以分别选择角色。
 
-![Classic cloud at work with three helpers](docs/demos/Busy-Codex-Classic.gif)
+解压后把 `busy-codex-clawd` 文件夹放进 `~/.codex/pets/`。在 **设置 → Pets** 刷新，选中 **Busy Codex Clawd**，输入 `/pet` 显示。使用自定义目录时改放到 `$CODEX_HOME/pets/`，Windows 默认目录是 `%USERPROFILE%\.codex\pets\`。
 
-This demo features the original **Classic** cloud. Right-click the Mac cloud and open **Settings → Crews** to try all 22 teams. The demos show scripted turns above an illustrated composer.
+已有插件时，也可以直接对 Codex 说「帮我用 Busy Codex 安装 Clawd」。从源码安装时，在仓库根目录执行以下命令。
 
-| [Santa’s workshop ↗](docs/demos/Busy-Codex-Santa.gif) | [Space mission ↗](docs/demos/Busy-Codex-Space.gif) |
-| :---: | :---: |
-| ![Santa and his helpers at their laptops](docs/demos/Busy-Codex-Santa.gif) | ![An astronaut and a tiny space crew](docs/demos/Busy-Codex-Space.gif) |
-
-## Add a native pet
-
-You can keep your current native pet while using the live crew. [Pet settings and supported clients](https://learn.chatgpt.com/docs/pets)
-
-With the plugin installed, you can also ask for a pet by name.
-
-```text
-Use the Busy Codex plugin to add the Classic pet.
+```sh
+sh plugins/busy-codex/skills/busy-codex/scripts/install.sh
 ```
 
-Replace `Classic` with any look above. Refresh **Settings → Pets**, select it and type `/pet` to show it. In a supported Codex CLI session, type `/pets`.
+还可以下载七种小云，和 Clawd 一起保留，在 Pets 中切换。
 
-**If Add pet to Codex doesn't open**, paste this request into a local Codex chat. The [gallery](https://rishigith.github.io/busy-codex/) can also copy a prompt for any other look.
+[经典](https://raw.githubusercontent.com/KaguraSayuki/busy-codex/main/docs/pets/busy-codex.zip) · [嫩芽](https://raw.githubusercontent.com/KaguraSayuki/busy-codex/main/docs/pets/busy-codex-sprout.zip) · [巫师](https://raw.githubusercontent.com/KaguraSayuki/busy-codex/main/docs/pets/busy-codex-wizard.zip) · [皇冠](https://raw.githubusercontent.com/KaguraSayuki/busy-codex/main/docs/pets/busy-codex-crown.zip) · [耳机](https://raw.githubusercontent.com/KaguraSayuki/busy-codex/main/docs/pets/busy-codex-headphones.zip) · [圣诞](https://raw.githubusercontent.com/KaguraSayuki/busy-codex/main/docs/pets/busy-codex-santa.zip) · [太空](https://raw.githubusercontent.com/KaguraSayuki/busy-codex/main/docs/pets/busy-codex-space.zip)
 
-```text
-Add Busy Codex to my local pet picker from https://rishigith.github.io/busy-codex/pets/busy-codex.zip.
-Copy only pet.json and spritesheet.webp into a new busy-codex folder in my Codex pets directory.
-Keep my existing pets and settings unchanged.
-```
+## 来源与许可
 
-<details>
-<summary><strong>Install from a ZIP or use the Codex CLI pet picker</strong></summary>
+[KaguraSayuki](https://github.com/KaguraSayuki) 在 [RishiGitH / Busy Codex](https://github.com/RishiGitH/busy-codex) 的基础上继续开发并独立维护本项目。这个版本加入了 macOS 输入框贴靠、并行对话与未读提醒、Persistent 光环和定时打盹，并将 Clawd 带到独立 Pets。
 
-Download [Classic](docs/pets/busy-codex.zip), [Space](docs/pets/busy-codex-space.zip) or your preferred ZIP under **Copy a pet prompt or download the ZIP** in the gallery. Unzip it and move the folder containing `pet.json` and `spritesheet.webp` into the appropriate pets directory.
+Clawd 的像素造型、动作和衣柜来自 [samyin999 / Busy Clawd](https://github.com/samyin999/busy-clawd)。感谢 [azidancorp](https://github.com/azidancorp/busy-clawd) 的终端改进和 [sgvirtzman-ux](https://github.com/sgvirtzman-ux/busy-clawd) 的动作贡献。小云角色与原版安装页由 RishiGitH 提供。
 
-| System | Pets directory |
-| --- | --- |
-| macOS and Linux | `~/.codex/pets/` |
-| Windows | `%USERPROFILE%\.codex\pets\` |
-| Custom Codex home | `$CODEX_HOME/pets/` |
-
-Create the pets directory if necessary. Refresh **Settings → Pets** and choose your new pet. In a supported Codex CLI session, type `/pets`. To remove a manually installed pet, switch to another pet and delete only the folder you added.
-
-</details>
-
-## More live animations
-
-<table>
-<tr>
-<td align="center" width="33%"><img src="docs/command.gif" alt="Typing on a giant keyboard"><br><b>Run commands</b></td>
-<td align="center" width="33%"><img src="docs/edit.gif" alt="Removing a red line and adding a green line"><br><b>Edit code</b></td>
-<td align="center" width="33%"><img src="docs/read.gif" alt="Scanning a document"><br><b>Read files</b></td>
-</tr>
-<tr>
-<td align="center"><img src="docs/web.gif" alt="Scrolling a page"><br><b>Browse the web</b></td>
-<td align="center"><img src="docs/compact.gif" alt="Compressing the conversation"><br><b>Compact context</b></td>
-<td align="center"><img src="docs/reply.gif" alt="Filling in a page"><br><b>Write a reply</b></td>
-</tr>
-<tr>
-<td align="center"><img src="docs/idle.gif" alt="A butterfly visits"><br><b>Wait for you</b></td>
-<td align="center"><img src="docs/sleep.gif" alt="Sleeping"><br><b>Take a nap</b></td>
-<td align="center"><img src="docs/done.gif" alt="Jumping with sparks"><br><b>Celebrate</b></td>
-</tr>
-</table>
-
-[Explore the wardrobe, crew settings and terminal controls →](ADVANCED.md)
-
-## Credits
-
-The macOS desktop edition is a fork of [Busy Codex by RishiGitH](https://github.com/RishiGitH/busy-codex). Its Clawd artwork and motion come from [samyin999/busy-clawd](https://github.com/samyin999/busy-clawd), with [source notes](vendor/busy-clawd/README.md) and the [original MIT license](vendor/busy-clawd/LICENSE).
-
-Adapted from [samyin999/busy-clawd](https://github.com/samyin999/busy-clawd/tree/1b24a4048997bb7916dde8b11c4fc29436404312) under the [MIT license](LICENSE), including terminal work credited upstream to [azidancorp](https://github.com/azidancorp/busy-clawd) and motion contributions by [sgvirtzman-ux](https://github.com/sgvirtzman-ux/busy-clawd). The blue cloud mascot and pixel artwork are custom to this port. OpenAI and Codex names and marks belong to OpenAI. This project is independent and has no official endorsement.
+本项目按 [MIT 许可证](LICENSE) 发布，保留[原始渲染器的许可](vendor/busy-clawd/LICENSE)和[来源记录](vendor/busy-clawd/README.md)。这是独立社区项目，与 OpenAI 和 Anthropic 无官方关联。

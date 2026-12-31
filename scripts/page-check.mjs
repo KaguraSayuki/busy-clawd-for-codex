@@ -8,12 +8,16 @@ const browser=await chromium.launch({channel:'chrome',headless:true})
 try{
   const page=await browser.newPage({viewport:{width:1280,height:860}})
   const errors=[]
+  const source='https://raw.githubusercontent.com/KaguraSayuki/busy-codex/main/docs/'
   page.on('pageerror',e=>errors.push(e.message))
   page.on('console',e=>{if(e.type()==='error')errors.push(e.text())})
   await page.goto(process.argv[2]||pathToFileURL('docs/index.html').href)
   const capture=async name=>{if(process.argv[3])await page.screenshot({path:process.argv[3]+'/'+name+'.png',fullPage:true})}
-  await page.waitForFunction(()=>document.querySelectorAll('.look canvas').length===7,{},{timeout:3500})
+  await page.waitForFunction(()=>document.querySelectorAll('.look canvas').length===8,{},{timeout:3500})
   await page.evaluate(()=>Promise.all([...document.querySelectorAll(".look")].map(button=>{const img=new Image();img.src="pets/"+button.textContent.toLowerCase()+".webp";return img.decode()})))
+  assert.equal(await page.locator('.look[aria-pressed=true]').textContent(),'Clawd')
+  assert.equal(await page.locator('#pet-name').textContent(),'Busy Codex Clawd')
+  assert.equal(await page.locator('#pet-icon').getAttribute('src'),'clawd.png')
   await capture('page')
   await page.locator('#play').click()
   for(const button of await page.locator('.look').all()){
@@ -24,15 +28,23 @@ try{
     assert.equal(url.protocol,'codex:')
     assert.equal(url.host,'pets')
     assert.equal(url.searchParams.get('spriteVersionNumber'),'1')
-    assert.ok((await page.locator('#request').textContent()).includes(new URL(await page.locator('#zip').getAttribute('href'),'https://rishigith.github.io/busy-codex/').href))
+    assert.ok((await page.locator('#request').textContent()).includes(new URL(await page.locator('#zip').getAttribute('href'),source).href))
     assert.equal(url.pathname,'/install')
-    assert.equal(url.searchParams.get('imageUrl'),'https://rishigith.github.io/busy-codex/pets/'+slug+'.webp')
+    assert.equal(url.searchParams.get('imageUrl'),source+'pets/'+slug+'.webp')
     assert.equal(url.searchParams.get('name'),'Busy Codex'+(slug==='classic'?'':' '+await button.textContent()))
     assert.equal(await page.locator('#zip').getAttribute('href'),'pets/busy-codex'+(slug==='classic'?'':'-'+slug)+'.zip')
     assert.equal(await page.locator('.look[aria-pressed=true]').count(),1)
     const snapshot=await page.locator('#picture').screenshot()
     const {channels}=await sharp(snapshot).stats()
     assert.ok(channels[0].min<80 && channels[2].max>210)
+    if(slug==='clawd'){
+      assert.ok(url.searchParams.get('description').includes('Clawd'))
+      // Read the captured preview. Local file URLs do not share a canvas origin.
+      const rgb=await sharp(snapshot).removeAlpha().raw().toBuffer()
+      let orange=0
+      for(let i=0;i<rgb.length;i+=3)if(rgb[i]===217&&rgb[i+1]===119&&rgb[i+2]===87)orange++
+      assert.ok(orange>1000,'the default preview must show Clawd')
+    }
   }
   const poses=new Set()
   for(let i=0;i<9;i++){
@@ -104,5 +116,5 @@ try{
   assert.equal(await page.locator('.plugin .open-crew').getAttribute('href'),draft.href)
   assert.deepEqual(errors,[])
   console.log('Live crew setup, fixed prompt, marketplace link and fallback passed.')
-  console.log('Seven installer links and ZIP links, pet previews, all nine states, responsive layout and reduced motion passed.')
+  console.log('Eight installer links and ZIP links, pet previews, all nine states, responsive layout and reduced motion passed.')
 }finally{await browser.close()}

@@ -3,6 +3,9 @@ import {join} from 'node:path'
 import {deflateRawSync, crc32} from 'node:zlib'
 import sharp from 'sharp'
 
+// Keep the MIT notices in the ZIP comment so installing still takes just two files.
+const license=readFileSync('LICENSE')
+
 // Make a deterministic two-file archive for each native pet. An ordinary ZIP
 // with a single top-level directory works in Finder and Windows Explorer.
 function zip(folder,items) {
@@ -34,7 +37,8 @@ function zip(folder,items) {
   end.writeUInt16LE(items.length,10)
   end.writeUInt32LE(index.length,12)
   end.writeUInt32LE(offset,16)
-  return Buffer.concat([...payload,index,end])
+  end.writeUInt16LE(license.length,20)
+  return Buffer.concat([...payload,index,end,license])
 }
 const base='plugins/busy-codex/skills/busy-codex/assets'
 for(const folder of readdirSync(base)){
@@ -42,6 +46,7 @@ for(const folder of readdirSync(base)){
   const files=['pet.json','spritesheet.webp'].map(file=>({file,data:readFileSync(join(base,folder,file))}))
   writeFileSync('docs/pets/'+folder+'.zip',zip(folder,files))
 }
-await sharp('pet/spritesheet.webp').extract({left:0,top:34,width:192,height:174}).extend({top:9,bottom:9,background:'#00000000'}).png().toFile('plugins/busy-codex/assets/cloud.png')
+await sharp('src/mark.svg',{density:432}).resize(192,192,{kernel:'nearest'})
+  .png().toFile('plugins/busy-codex/assets/clawd.png')
 copyFileSync('src/mark.svg','docs/mark.svg')
-copyFileSync('plugins/busy-codex/assets/cloud.png','docs/cloud.png')
+copyFileSync('plugins/busy-codex/assets/clawd.png','docs/clawd.png')

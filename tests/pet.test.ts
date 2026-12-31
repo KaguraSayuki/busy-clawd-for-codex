@@ -1,10 +1,14 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { mkdtempSync, readdirSync, rmSync, writeFileSync, readFileSync } from 'node:fs'
 import { inflateRawSync } from 'node:zlib'
 import sharp from 'sharp'
 
-for(const slug of ['classic','sprout','wizard','crown','headphones','santa','space']){
+const styles=['clawd','classic','sprout','wizard','crown','headphones','santa','space']
+for(const slug of styles){
   test(slug+' has 57 animated frames and matches the plugin, website and archive',async()=>{
     const id=slug==='classic'?'busy-codex':'busy-codex-'+slug
     const base='plugins/busy-codex/skills/busy-codex/assets/'+id+'/'
@@ -14,11 +18,17 @@ for(const slug of ['classic','sprout','wizard','crown','headphones','santa','spa
     assert.equal(manifest.spritesheetPath,'spritesheet.webp')
     const bytes=readFileSync(base+manifest.spritesheetPath)
     assert.deepEqual(bytes,readFileSync('docs/pets/'+slug+'.webp'))
-    if(slug==='classic'){
+    if(slug==='clawd'){
       assert.deepEqual(json,readFileSync('pet/pet.json'))
       assert.deepEqual(bytes,readFileSync('pet/spritesheet.webp'))
     }
     const archive=readFileSync('docs/pets/'+id+'.zip')
+    const license=readFileSync('LICENSE')
+    const end=archive.length-license.length-22
+    assert.equal(archive.readUInt32LE(end),0x06054b50)
+    assert.equal(archive.readUInt16LE(end+10),2)
+    assert.equal(archive.readUInt16LE(end+20),license.length)
+    assert.deepEqual(archive.subarray(end+22),license)
     let offset=0
     for(const [filename,content] of [['pet.json',json],['spritesheet.webp',bytes]] as const){
       assert.equal(archive.readUInt32LE(offset),0x04034b50)
@@ -56,7 +66,7 @@ for(const slug of ['classic','sprout','wizard','crown','headphones','santa','spa
 }
 
 test('gallery and companion GIFs loop with explicit timings for every frame',async()=>{
-  for(const [name,duration] of Object.entries({pet:5280,looks:5760,agents:5400,response:17200})){
+  for(const [name,duration] of Object.entries({pet:5280,looks:4000,agents:5400,response:17200})){
     const {pages,delay,loop}=await sharp('docs/'+name+'.gif',{animated:true}).metadata()
     assert.equal(loop,0)
     assert.ok(pages && pages>1)
@@ -67,26 +77,55 @@ test('gallery and companion GIFs loop with explicit timings for every frame',asy
   }
 })
 
-test('the README shows the Mac preview, fork install commands and original cloud demos',async()=>{
-  const readme=readFileSync('README.md','utf8')
-  const visible=readme.replace(/<details>[\s\S]*?<\/details>/g,'')
-  const intro=visible.split('## Install the Codex plugin')[0]
-  assert.match(intro,/!\[.*?\]\(docs\/clawd-states\.png\)/)
-  const preview=await sharp('docs/clawd-states.png').metadata()
-  assert.deepEqual([preview.width,preview.height],[1200,344])
-  assert.ok(intro.includes('https://github.com/RishiGitH/busy-codex'))
-  assert.ok(intro.includes('https://github.com/samyin999/busy-clawd'))
-  assert.ok(visible.includes('](docs/demos/Busy-Codex-Classic.gif)'))
-  const gallery=visible.split('## Pick a look')[1]
-  assert.ok(gallery && gallery.includes('(docs/looks.gif)'))
-  for(const look of ['classic','sprout','wizard','crown','headphones','santa','space']){
-    assert.ok(gallery.includes('https://rishigith.github.io/busy-codex/#'+look))
+test('Clawd is the default and the seven existing cloud IDs remain available', {skip:process.platform==='win32'},()=>{
+  const dir=mkdtempSync(join(tmpdir(),'busy-codex-pets-'))
+  const install=(...args:string[])=>spawnSync('/bin/sh',
+    ['plugins/busy-codex/skills/busy-codex/scripts/install.sh',...args],
+    {env:{...process.env,CODEX_HOME:dir},encoding:'utf8'})
+  const pets=join(dir,'pets')
+  const target=join(pets,'busy-codex-clawd')
+  try {
+    const first=install()
+    assert.equal(first.status,0)
+    assert.match(first.stdout,/choose Busy Codex Clawd\./)
+    assert.deepEqual(readdirSync(pets),['busy-codex-clawd'])
+    assert.deepEqual(readdirSync(target).sort(),['pet.json','spritesheet.webp'])
+    for(const file of readdirSync(target))assert.deepEqual(readFileSync(join(target,file)),readFileSync('pet/'+file))
+    assert.match(install('clawd').stdout,/Already installed/)
+    for(const style of styles.slice(1))assert.equal(install(style).status,0)
+    assert.equal(readdirSync(pets).length,8)
+    assert.equal(JSON.parse(readFileSync(join(pets,'busy-codex','pet.json'),'utf8')).id,'busy-codex')
+    writeFileSync(join(target,'pet.json'),'local edits')
+    assert.equal(install().status,1)
+    assert.equal(readFileSync(join(target,'pet.json'),'utf8'),'local edits')
+    assert.equal(install('unknown').status,2)
+  } finally { rmSync(dir,{recursive:true,force:true}) }
+})
+
+test('the public guide presents Clawd, links all pet downloads and credits both sources',async()=>{
+  const guide=readFileSync('README.md','utf8')
+  assert.ok(guide.includes('docs/looks.gif'))
+  assert.ok(guide.includes('docs/clawd-states.png'))
+  assert.ok(guide.includes('设置 → 衣柜 → 角色'))
+  for(const ref of ['RishiGitH/busy-codex','samyin999/busy-clawd'])assert.ok(guide.includes('https://github.com/'+ref))
+  for(const style of styles){
+    const id=style==='classic'?'busy-codex':'busy-codex-'+style
+    assert.ok(guide.includes('docs/pets/'+id+'.zip'))
   }
-  assert.ok(visible.includes('codex plugin marketplace add KaguraSayuki/busy-codex\ncodex plugin add busy-codex@busy-pets'))
-  assert.ok(visible.includes('Use the Busy Codex plugin to add the Classic pet.'))
+  assert.ok(guide.includes('codex plugin marketplace add KaguraSayuki/busy-codex\ncodex plugin add busy-codex@busy-pets'))
+  for(const [file,w,h] of [['looks.gif',1200,480],['social.png',1280,640],['clawd-states.png',1200,344]] as const){
+    const {width,height}=await sharp('docs/'+file).metadata()
+    assert.deepEqual([width,height],[w,h])
+  }
+  const license=readFileSync('LICENSE','utf8')
+  assert.equal(license,readFileSync('plugins/busy-codex/LICENSE','utf8'))
+  assert.ok(license.includes('Copyright (c) 2026 samyin999'))
+  assert.ok(license.includes('Copyright (c) 2026 KaguraSayuki'))
+})
+
+test('optional original cloud demos keep their timing',async()=>{
   for(const variant of ['Classic','Santa','Space']){
     const path='docs/demos/Busy-Codex-'+variant+'.gif'
-    assert.ok(visible.includes(']('+path+')'))
     const {width,height,loop,pages,delay}=await sharp(path).metadata()
     assert.deepEqual([width,height,loop,pages],[1200,460,0,549])
     assert.equal(delay?.reduce((sum,ms)=>sum+ms,0),36600)

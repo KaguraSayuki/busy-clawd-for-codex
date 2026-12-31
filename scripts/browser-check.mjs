@@ -35,9 +35,44 @@ try{
   await page.locator('.tile').nth(3).click()
   await page.getByLabel('Dress',{exact:true}).selectOption({index:0})
   await page.waitForTimeout(2800)
-  if(process.argv[3])await page.screenshot({path:process.argv[3]})
+  if(process.argv[3] && process.argv[3]!=='-')await page.screenshot({path:process.argv[3]})
   await page.setViewportSize({width:375,height:667})
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true)
   assert.deepEqual(errors,[])
   console.log('Preview, wardrobe, crew, favorites, schedule, motion, preferences and mobile width passed')
+  // Open the shipped settings view against a local, synthetic Mac bridge.
+  // The native-only selector must update both the saved choice and the art.
+  const mac=await browser.newPage({viewport:{width:660,height:540},deviceScaleFactor:2,colorScheme:'dark',reducedMotion:'reduce'})
+  mac.on('pageerror',e=>errors.push(e.message))
+  await mac.addInitScript(()=>{
+    window.webkit={messageHandlers:{busy:{postMessage:msg=>{
+      if(msg.prefs)window.savedCharacter=JSON.parse(msg.prefs).character
+    }}}}
+  })
+  await mac.goto(pathToFileURL('plugins/busy-codex/runtime/index.html').href)
+  const character=mac.getByLabel('角色',{exact:true})
+  const desk=()=>mac.evaluate(()=>{
+    window.showSettings(true)
+    window.resizeCrew({width:308,height:128,gap:0,zoom:2})
+    window.updateDoing({act:'command',task:'command',computer:1,helpers:[1,2],born:2,persistent:true},true)
+  })
+  await desk()
+  assert.equal(await character.inputValue(),'Clawd')
+  assert.deepEqual(await character.locator('option').allTextContents(),['Clawd','经典蓝云','晚霞橙云'])
+  for(const [label,id] of [['经典蓝云','cloud'],['晚霞橙云','peach'],['Clawd','clawd']]){
+    await character.selectOption({label})
+    await desk()
+    assert.equal(await mac.evaluate(()=>window.savedCharacter),id)
+    assert.equal(await character.inputValue(),label)
+    const rgb=await mac.locator('#actor').evaluate(c=>{
+      const data=c.getContext('2d').getImageData(0,0,c.width,c.height).data
+      const colors=new Set()
+      for(let i=0;i<data.length;i+=4)if(data[i+3])colors.add((data[i]<<16)+(data[i+1]<<8)+data[i+2])
+      return [...colors]
+    })
+    assert.ok(rgb.includes({cloud:0x819fff,peach:0xfa9867,clawd:0xd97757}[id]),label)
+  }
+  if(process.argv[4])await mac.screenshot({path:process.argv[4],omitBackground:true})
+  assert.deepEqual(errors,[])
+  console.log('Mac wardrobe switched between Clawd, Blue cloud and Peach cloud with distinct rendered colours.')
 }finally{await browser.close()}

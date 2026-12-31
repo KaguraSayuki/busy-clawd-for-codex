@@ -1,6 +1,6 @@
 # Busy Codex 桌面版
 
-[KaguraSayuki/busy-codex](https://github.com/KaguraSayuki/busy-codex) 是 [RishiGitH/busy-codex](https://github.com/RishiGitH/busy-codex/tree/08566a3b12ee3c02e2a2d64c59982eae51b27b0a) 的 macOS 桌面版分支，使用 [samyin999 的 Busy Clawd](vendor/busy-clawd/README.md) 绘制橙色 Clawd。网页预览、终端和单独安装的原生 Pets 继续使用小云。
+[KaguraSayuki/busy-codex](https://github.com/KaguraSayuki/busy-codex) 由 KaguraSayuki 在 [RishiGitH/busy-codex](https://github.com/RishiGitH/busy-codex/tree/08566a3b12ee3c02e2a2d64c59982eae51b27b0a) 的基础上继续开发，使用 [samyin999 的 Busy Clawd](vendor/busy-clawd/README.md) 绘制橙色 Clawd。Mac 浮窗和[独立 Pets](README.md#pets) 默认使用 Clawd。原先的七款小云都可以单独安装。终端和实时浏览器视图继续使用小云。
 
 ![Clawd 在执行、思考和定时打盹时的状态](docs/clawd-states.png)
 
@@ -13,7 +13,7 @@ codex plugin marketplace add KaguraSayuki/busy-codex
 codex plugin add busy-codex@busy-pets
 ```
 
-本分支与原项目共用 `busy-pets` 市场名。已经添加过这个市场的用户可以先运行 `codex plugin marketplace list`，确认来源指向本分支。安装后请先了解[插件读取哪些本地数据](#数据范围)，再决定是否信任启动钩子。
+本仓库与原项目共用 `busy-pets` 市场名。已经添加过这个市场的用户可以先运行 `codex plugin marketplace list`，确认来源指向本仓库。安装后请先了解[插件读取哪些本地数据](#数据范围)，再决定是否信任启动钩子。
 
 ## 使用
 

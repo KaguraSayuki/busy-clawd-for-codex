@@ -19,7 +19,7 @@
     let start=0
     for(const letter of 'Busy Codex'){
       if(letter===' '){start+=2;continue}
-      pen.fillStyle=shadow?'#f3f8ff':(start<27?'#17244c':'#3858da')
+      pen.fillStyle=shadow?'#fff8ef':(start<27?'#17244c':'#b94725')
       const rows=glyphs[letter]
       rows.forEach((line,y)=>[...line].forEach((v,x)=>{if(v==='1')pen.fillRect(start+x,y+Number(shadow),1,1)}))
       start+=rows[0].length+1

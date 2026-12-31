@@ -1,9 +1,14 @@
 // Render the same rectangular sprites the WebKit and terminal hosts receive.
 import sharp from 'sharp'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { frame } from '../src/art/scenes'
-import { body, eyes, drawnBy, paint, promptMark, r, type Part } from '../src/art/pixels'
-import { him, IDLES } from '../src/art/idles'
+import * as clawd from '../src/clawd'
+import * as cloud from '../src/cloud'
+import { frame, COMPUTER } from '../vendor/busy-clawd/hooks/scenes'
+import { LEFT, drawnBy as clawdDrawnBy, paint as clawdPaint } from '../vendor/busy-clawd/hooks/pixels'
+import { him as clawdHim, IDLES } from '../vendor/busy-clawd/hooks/idles'
+import { dress as dressClawd } from '../vendor/busy-clawd/hooks/wardrobe'
+import { body, eyes, drawnBy as cloudDrawnBy, paint as cloudPaint, promptMark, r, type Part } from '../src/art/pixels'
+import { him as cloudHim } from '../src/art/idles'
 import { CREWS } from '../src/art/crews'
 import { dress } from '../src/art/wardrobe'
 import { Engine, idle, labels } from '../src/engine'
@@ -47,9 +52,22 @@ function passenger(i:number, floor:number){
 }
 
 // Codex local pet atlas. All positions are relative to a common center and floor.
-function pose(row:number,i:number,look:Look){
+const book=IDLES.find(item=>item.id==='book')!
+const laptop=COMPUTER.turns.findIndex(item=>item.id==='behind')
+function pose(row:number,i:number,look:Look,isClawd:boolean){
+  const him=isClawd?clawdHim:cloudHim
+  const paint=isClawd?clawdPaint:cloudPaint
+  const drawnBy=isClawd?clawdDrawnBy:cloudDrawnBy
+  if(isClawd && row===7){
+    // Keep the laptop from the desktop scene. The separate monitor is
+    // outside the square native pet cell. Align the desk centre at x=24.
+    return frame('command',i*2,laptop)
+      .filter(([x])=>x<LEFT+42)
+      .map(([x,y,w,h,c]):Part=>[x-LEFT+2,y,w,h,c])
+  }
   const t=i*Math.PI/4, side=row===1?1:-1
-  dress(look)
+  if(isClawd)dressClawd()
+  else dress(look)
   paint.isBlinking=false
   return drawnBy(()=>{
     if(row===0)him({look:i===4?'shut':'open',ex:[0,0,2,2,0,0][i],squash:[0,-1,-1,0,1,0][i],right:i===2?1:0,left:i===3?1:0})
@@ -91,6 +109,7 @@ function pose(row:number,i:number,look:Look){
         r(x,y+2,4,1,'#4964f5')
       }
     }
+    if(row===8 && isClawd)return book.draw([26,30,34,36,38,41][i],0)
     if(row===8){
       body(12,27,16,false)
       eyes(16+[-2,-1,1,2,1,-2][i],32,'open',14)
@@ -108,7 +127,7 @@ function pose(row:number,i:number,look:Look){
   })
 }
 const looks:Record<string,Look>={
-  classic:{}, sprout:{hat:'sprout'}, wizard:{hat:'wizard'},
+  clawd:{}, classic:{}, sprout:{hat:'sprout'}, wizard:{hat:'wizard'},
   headphones:{hat:'headphones'}, crown:{hat:'crown'}, santa:CREWS.workshop.him, space:CREWS.space.him
 }
 const counts=[6,8,8,4,5,8,6,6,6]
@@ -120,7 +139,16 @@ for(const [slug,look] of Object.entries(looks)){
   const displayName=slug==='classic'?'Busy Codex':'Busy Codex '+slug[0].toUpperCase()+slug.slice(1)
   const dir=plugin+'/'+id
   mkdirSync(dir,{recursive:true})
-  const frames=counts.map((count,row)=>Array.from({length:count},(_,i)=>pose(row,i,look)))
+  const frames=counts.map((count,row)=>Array.from({length:count},(_,i)=>pose(row,i,look,slug==='clawd')))
+  if(slug==='clawd'){
+    // Export the exact neutral pose, including the face, for the app bar.
+    const boxes=frames[0][0].map(([x,y,w,h,ink])=>
+      `  <rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${ink}"/>`)
+    writeFileSync('src/mark.svg',[
+      '<svg viewBox="8 22 32 32" xmlns="http://www.w3.org/2000/svg" shape-rendering="crispEdges">',
+      ...boxes, '</svg>', ''
+    ].join('\n'))
+  }
   // Use a common baseline and scale on all nine rows, even with tall headwear.
   const parts=frames.flat(2)
   const span=Math.max(...parts.map(([x,,w])=>Math.max(24-x,x+w-24)))
@@ -131,8 +159,8 @@ for(const [slug,look] of Object.entries(looks)){
     }
   }
   const bytes=await sharp(atlas,{raw:{width:1536,height:1872,channels:4}}).webp({lossless:true}).toBuffer()
-  const manifest={id,displayName,description:'A blue pixel cloud that codes, checks its work and waves hello.',spritesheetPath:'spritesheet.webp'}
-  for(const path of [dir,...(slug==='classic'?['pet']:[])]){
+  const manifest={id,displayName,description:slug==='clawd'?'An orange pixel Clawd who types, waves and turns the pages of a little book.':'A blue pixel cloud that codes, checks its work and waves hello.',spritesheetPath:'spritesheet.webp'}
+  for(const path of [dir,...(slug==='clawd'?['pet']:[])]){
     writeFileSync(path+'/spritesheet.webp',bytes)
     writeFileSync(path+'/pet.json',JSON.stringify(manifest,null,2)+'\n')
   }
@@ -174,14 +202,15 @@ async function base(label:string){
     <path stroke="#bec3d1" stroke-width="2" stroke-linecap="round" d="M46 184h16m-8-8v16"/>
     <circle cx="822" cy="179" r="17" fill="#e1e7fe"/>
     <path stroke="#16171b" fill="none" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" d="M822 186v-14m-6 6 6-6 6 6"/>
-    ${mark.replace('<svg ','<svg x="36" y="71" width="30" height="30" ')}
+    ${mark.replace('<svg ','<svg x="36" y="70" width="32" height="32" ')}
   </svg>`
   const raw=await sharp(Buffer.from(svg)).ensureAlpha().raw().toBuffer()
   backgrounds.set(label,raw)
   return Buffer.from(raw)
 }
 const movie:Buffer[]=[]
-const engine=new Engine(undefined,{'message/call':false},false)
+const desktopArt=clawd as unknown as typeof cloud
+const engine=new Engine(undefined,{'message/call':false},false,desktopArt)
 for(const [event,steps] of [
   [{act:'ponder'},55],[{act:'command',task:'command'},72],[{act:'code',task:'code'},66],
   [{act:'team',helpers:[1,2,3],born:3},65],
@@ -206,7 +235,7 @@ for(const name of ['command','edit','idle','crew','agents','compact','read','web
   const n=name==='idle'?IDLES[which].lasts:name==='done'?25:name==='crew'?84:54
   const group=name==='agents'
   const width=group?608:320, height=196
-  const team=new Engine(CREWS.space,{'message/call':false},false)
+  const team=new Engine(clawd.CREWS.space,{'message/call':false},false,desktopArt)
   if(group)team.update({...idle,act:'team',helpers:[1,2,3],born:3})
   for(let i=0;i<n;i++){
     const b=Buffer.alloc(width*height*4,Buffer.from([23,26,35,255]))
@@ -214,7 +243,7 @@ for(const name of ['command','edit','idle','crew','agents','compact','read','web
     if(group&&i===38)team.update({...idle,act:'done',cut:[{id:2,how:'failed'}]})
     if(group)for(let j=0;j<3;j++)team.advance()
     const parts=group?team.draw():frame(scene as Parameters<typeof frame>[0],i,name==='command'?1:name==='reply'?4:0,undefined,undefined,0,
-      name==='idle'?{which,t:i}:undefined,false,name==='crew'?{outfit:Object.values(CREWS)[Math.floor(i/12)].him}:{})
+      name==='idle'?{which,t:i}:undefined,false,name==='crew'?{outfit:Object.values(clawd.CREWS)[Math.floor(i/12)].him}:{})
     const center=['crew','done','compact'].includes(name)?36:['sleep','idle'].includes(name)?43:name==='command'?54:name==='reply'?54:58
     blit(b,width,parts,group?2.75:3.5,group?width-18-team.width*2.75:width/2-center*3.5,group?46:8)
     frames.push(b)

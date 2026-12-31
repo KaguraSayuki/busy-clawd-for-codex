@@ -1,6 +1,7 @@
 (() => {
   const $=id=>document.getElementById(id)
-  const styles=['classic','sprout','wizard','crown','headphones','santa','space']
+  const source='https://raw.githubusercontent.com/KaguraSayuki/busy-codex/main/docs/pets/'
+  const styles=['clawd','classic','sprout','wizard','crown','headphones','santa','space']
   const states=['Idle','Running right','Running left','Waving','Jumping','Blocked','Waiting','Working','Reviewing']
   const frames=[6,8,8,4,5,8,6,6,6]
   const delays=[290,105,105,180,145,160,230,160,185]
@@ -33,14 +34,16 @@
     active=option
     const {slug}=option
     const name='Busy Codex'+(slug==='classic'?'':' '+title(slug))
-    const asset='https://rishigith.github.io/busy-codex/pets/'+slug+'.webp'
+    const asset=source+slug+'.webp'
     const id='busy-codex'+(slug==='classic'?'':'-'+slug)
     for(const o of options)o.button.setAttribute('aria-pressed',String(o===option))
-    $('install').href='codex://pets/install?name='+encodeURIComponent(name)+'&imageUrl='+encodeURIComponent(asset)+'&spriteVersionNumber=1&description='+encodeURIComponent('A little blue cloud that codes, checks its work and waves hello.')
+    $('install').href='codex://pets/install?name='+encodeURIComponent(name)+'&imageUrl='+encodeURIComponent(asset)+'&spriteVersionNumber=1&description='+encodeURIComponent(slug==='clawd'?'An orange pixel Clawd who types, waves and turns the pages of a little book.':'A blue pixel cloud that codes, checks its work and waves hello.')
     $('zip').href='pets/'+id+'.zip'
     $('zip').textContent='Download '+title(slug)+' (.zip)'
-    $('request').textContent='Add '+name+' to my local Codex pet picker from https://rishigith.github.io/busy-codex/pets/'+id+'.zip. Copy only pet.json and spritesheet.webp into a new '+id+' folder under my Codex pets directory. Keep existing pets and settings unchanged.'
+    $('request').textContent='Add '+name+' to my local Codex pet picker from '+source+id+'.zip. Copy only pet.json and spritesheet.webp into a new '+id+' folder under my Codex pets directory. Keep existing pets and settings unchanged.'
     $('pet-name').textContent=name
+    $('pet-icon').src=slug==='clawd'?'clawd.png':'cloud.png'
+    $('pet').setAttribute('aria-label','Say hello to '+title(slug))
     $('prompt').textContent='Use the Busy Codex plugin to add the '+title(slug)+' pet.'
     $('how').hidden=true
     frame=0;cycle=0

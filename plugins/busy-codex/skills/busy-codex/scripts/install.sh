@@ -1,10 +1,11 @@
 #!/bin/sh
 # Only copy the two bundled files into a new directory. No hooks or startup changes.
 set -eu
-case "${1:-classic}" in
+look="${1:-clawd}"
+case "$look" in
   classic) id=busy-codex ;;
-  sprout|wizard|headphones|crown|santa|space) id="busy-codex-$1" ;;
-  *) echo "Choose classic, sprout, wizard, headphones, crown, santa or space." >&2; exit 2 ;;
+  clawd|sprout|wizard|headphones|crown|santa|space) id="busy-codex-$look" ;;
+  *) echo "Choose clawd, classic, sprout, wizard, headphones, crown, santa or space." >&2; exit 2 ;;
 esac
 source_dir=$(CDPATH='' cd -P "$(dirname "$0")/../assets/$id" && pwd)
 dest="${CODEX_HOME:-$HOME/.codex}/pets/$id"
@@ -20,4 +21,5 @@ fi
 mkdir -p "$(dirname "$dest")"
 mkdir "$dest"
 cp "$source_dir/spritesheet.webp" "$source_dir/pet.json" "$dest/"
-printf 'Installed %s. Refresh Settings > Pets, then choose the cloud.\n' "$dest"
+display_name=$(sed -n 's/^[[:space:]]*"displayName":[[:space:]]*"\([^"]*\)".*/\1/p' "$source_dir/pet.json")
+printf 'Installed %s. Refresh Settings > Pets, then choose %s.\n' "$dest" "${display_name:-$id}"
