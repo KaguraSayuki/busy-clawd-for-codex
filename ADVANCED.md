@@ -83,7 +83,9 @@ The terminal uses the original cloud. Try `--crew classic`, `--crew workshop` or
 </tr>
 </table>
 
-The Mac overlay uses local read receipts. Once all replies are read and all work is done, one idle Clawd remains. With the halo enabled, a Persistent timer of at least five seconds turns the halo silver. A new message can wake Clawd early.
+On Mac, Clawd can celebrate with an unread dot. The dot stays until you read or archive the chat. Restarting restores unread dots without replaying old celebrations. Once all replies are read and all work is done, one idle Clawd remains.
+
+With the halo enabled, a Persistent timer of at least five seconds turns the halo silver. A new message can wake Clawd early.
 
 <details>
 <summary><b>Helpers, messages and background commands</b></summary>
@@ -102,11 +104,13 @@ The Mac overlay uses local read receipts. Once all replies are read and all work
 <tr>
 <td align="center"><img src="docs/actions/failed.gif" alt="Helper failed" width="100%"><br><b>Helper failed</b><br>A red cross and a puff of smoke appear before the lid closes.</td>
 <td align="center"><img src="docs/actions/stopped.gif" alt="Helper stopped" width="100%"><br><b>Helper stopped</b><br>The screen goes dark and the helper closes the laptop.</td>
-<td align="center"><img src="docs/actions/background.gif" alt="Side job" width="100%"><br><b>Side job</b><br>A small panel shows a job still running.</td>
+<td align="center"><img src="docs/actions/background.gif" alt="Side job" width="100%"><br><b>Side job</b><br>The small terminal shows a green check for success or a red X for failure.</td>
 </tr>
 </table>
 
 Up to five helpers can sit beside each main character. Bars grow with time and fill when a helper finishes. They do not measure percentage complete.
+
+Letters appear when the client records an incoming agent notification. A helper can finish without sending one. When a command returns a trackable background process ID, the small terminal appears beside Clawd while standing. Concurrent jobs share it and only earn a check if they all succeed. New activity can interrupt a short animation.
 
 </details>
 
@@ -126,7 +130,7 @@ Up to five helpers can sit beside each main character. Bars grow with time and f
 </tr>
 </table>
 
-The last three are alternative animations for the same limit. Check the client for the exact reason and reset time.
+The last three are alternative animations for the same limit. To include the optional bar scene, enable **At the bar** under **Settings → Motion → Out of usage**. Check the client for the exact reason and reset time.
 
 </details>
 

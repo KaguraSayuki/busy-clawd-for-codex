@@ -100,6 +100,11 @@ try{
   record('private-nap','response_item',{type:'function_call_output',call_id:'private-clock'})
   await until(s=>s?.mains===3 && s.sleeping===0 && s.halos===3)
   record('private-nap','event_msg',{type:'turn_aborted'})
+  // Let the watcher read the abort and a foreground change together. The
+  // other chat must not instantly push the paused desk out of the overlay.
+  record('desk','event_msg',{type:'user_message'})
+  record('desk','event_msg',{type:'patch_apply_begin'})
+  await until(s=>s?.act==='code' && s.mains===3 && s.halos===3)
   await until(s=>s?.mains===2 && s.halos===2)
   for (const id of ['desk','other']) {
     const turn='private-turn-'+id
@@ -108,6 +113,7 @@ try{
     record(id,'event_msg',{type:'task_complete',turn_id:turn})
     await until(s=>s?.mains===2 && s.halos===2 && s.unread===(id==='desk'?1:2))
   }
+  await until(s=>s?.act==='done' && s.unread===2)
   await stop()
   await trigger('UserPromptSubmit')
   const next=await until(s=>s?.display==='overlay'&&s.mains===2&&s.unread===2&&s.halos===2)

@@ -40,10 +40,10 @@ async function clip(name:string,samples:Sample[],frames=42){
     const pictures=samples.map(({actor,at,unread}):Picture=>{
       at?.(i,actor)
       const parts=tick(actor)
-      const {scene,doing}=actor.live
+      const {doing}=actor.live
       const sleeping=doing.act==='sleep'
       return {parts,room:actor.room,unread,sleeping,
-        resting:scene==='idle'||scene==='sleep'?scene:undefined,
+        resting:actor.resting,
         haloFrame:doing.persistent?haloFrame(actor.steps,false,sleeping):undefined}
     })
     shots.push(layered?compose(pictures,{width:228,height:64,zoom:1,gap:0}).parts:pictures[0].parts)

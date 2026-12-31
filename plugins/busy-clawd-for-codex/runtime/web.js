@@ -7108,9 +7108,16 @@
     still = false;
     silly;
     spent;
+    afterShell;
     update(doing) {
       const { COMPUTER: COMPUTER3, SILLY: SILLY3, SPENT: SPENT3, hear: hear3, tickedOf: tickedOf3, pickPlace: pickPlace3, pick: pick5 } = this.art;
       const { chosen, doing: previous } = this.live;
+      this.afterShell = void 0;
+      const terminal = doing.shell === "running" || this.live.ended || this.live.leftOn || doing.shell && previous.shell === "running";
+      if (doing.act === "think" && terminal && !doing.helpers.length && !this.live.show && !this.live.post.waiting.length && !doing.mail?.some((m) => m.id > this.live.post.seen)) {
+        if (doing.shell !== "running") this.afterShell = doing;
+        doing = { ...doing, act: "idle" };
+      }
       const allowed = tickedOf3(COMPUTER3, chosen);
       const computer3 = COMPUTER3.turns.indexOf(allowed[doing.computer % allowed.length] ?? allowed[0]);
       if (previous.act !== doing.act || this.silly === void 0) {
@@ -7118,6 +7125,12 @@
       }
       if (doing.spent && !previous.spent) this.spent = pick5(SPENT3, chosen, this.spent)?.id;
       hear3(this.live, { ...doing, computer: computer3, silly: this.silly, spent: doing.spent && { ...doing.spent, how: this.spent ?? doing.spent.how } });
+    }
+    get resting() {
+      const { scene: scene2, doing, leftOn: leftOn3, ended } = this.live;
+      if (scene2 !== "idle" && scene2 !== "sleep") return;
+      if (doing.act === "sleep") return "sleep";
+      return leftOn3 || ended || doing.shell === "running" ? "terminal" : scene2;
     }
     get room() {
       const helpers = this.live.helpers;
@@ -7139,6 +7152,7 @@
       deliver3(live2, this.room, still);
       move3(live2, this.room, still);
       step3(live2, still);
+      if (this.afterShell && !live2.leftOn && !live2.ended) this.update(this.afterShell);
       if (live2.doing.act === "sleep" && live2.wanted === "idle" && !live2.isLookingUp) live2.wanted = "sleep";
     }
     draw(terminal, separate = false) {
@@ -7462,7 +7476,7 @@
   // src/stage.ts
   function main(picture6, desk) {
     const base = picture6.room * HELPER_WIDTH;
-    if (picture6.resting) return { desk, helper: 0, start: base + 8, units: picture6.resting === "sleep" ? WIDTH - 8 : 48 };
+    if (picture6.resting) return { desk, helper: 0, start: base + 8, units: picture6.resting === "idle" ? 48 : WIDTH - 8 };
     let first = WIDTH, last2 = 0;
     for (const [x, , w] of picture6.parts) {
       if (x + w <= base) continue;
@@ -17617,8 +17631,7 @@
         engine2.advance();
         const showHalo = prefs.halo && art === clawd && engine2.live.doing.persistent;
         const sleeping = engine2.live.doing.act === "sleep";
-        const { scene: scene3 } = engine2.live;
-        const resting2 = art === clawd && (scene3 === "idle" || scene3 === "sleep") ? sleeping ? "sleep" : scene3 : void 0;
+        const resting2 = art === clawd ? engine2.resting : void 0;
         return {
           parts: engine2.draw(void 0, true),
           room: engine2.room,

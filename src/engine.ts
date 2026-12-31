@@ -1,4 +1,5 @@
 import type { Act, Doing, Everyone, OwnWork } from './types'
+import type { Picture } from './stage'
 import * as cloud from './cloud'
 import { WIDTH, HELPER_WIDTH, PER_COLUMN, PER_ROW } from './art/pixels'
 import type { Chosen } from './art/repertoire'
@@ -35,6 +36,7 @@ export class Engine {
   still = false
   private silly?: number
   private spent?: string
+  private afterShell?: Doing
   constructor(everyone:Everyone=cloud.NOBODY, choices:Chosen={}, arrive=true, readonly art=cloud) {
     const {begin,nextArrival}=art
     this.live=begin(idle,everyone,arrive?nextArrival(undefined,choices):undefined,5,choices,Date.now())
@@ -42,6 +44,19 @@ export class Engine {
   update(doing:Doing) {
     const {COMPUTER,SILLY,SPENT,hear,tickedOf,pickPlace,pick}=this.art
     const {chosen,doing:previous}=this.live
+    // The auxiliary terminal only fits next to a standing character. Use
+    // that pose between jobs, never in place of foreground work or a letter.
+    // The renderer can still have a recent result queued after the watcher
+    // clears its signal. Finish showing it, then return to thinking.
+    this.afterShell=undefined
+    const terminal=doing.shell==='running' || this.live.ended || this.live.leftOn ||
+      (doing.shell && previous.shell==='running')
+    if (doing.act==='think' && terminal && !doing.helpers.length && !this.live.show &&
+        !this.live.post.waiting.length &&
+        !doing.mail?.some(m=>m.id>this.live.post.seen)) {
+      if (doing.shell!=='running') this.afterShell=doing
+      doing={...doing,act:'idle'}
+    }
     const allowed=tickedOf(COMPUTER,chosen)
     const computer=COMPUTER.turns.indexOf(allowed[doing.computer%allowed.length] ?? allowed[0])
     if (previous.act!==doing.act || this.silly===undefined) {
@@ -49,6 +64,14 @@ export class Engine {
     }
     if (doing.spent && !previous.spent) this.spent=pick(SPENT,chosen,this.spent)?.id
     hear(this.live,{...doing,computer,silly:this.silly,spent:doing.spent && {...doing.spent,how:this.spent??doing.spent.how}})
+  }
+  get resting(): Picture['resting'] {
+    const {scene,doing,leftOn,ended}=this.live
+    if (scene!=='idle' && scene!=='sleep') return
+    // A wave during a nap keeps its seat. The side terminal needs the full
+    // desk from the moment a job starts until the last pixel slides away.
+    if (doing.act==='sleep') return 'sleep'
+    return leftOn || ended || doing.shell==='running' ? 'terminal' : scene
   }
   get room(){
     // After a helper leaves, keep the old width until its neighbors finish walking.
@@ -70,6 +93,7 @@ export class Engine {
     deliver(live,this.room,still)
     move(live,this.room,still)
     step(live,still)
+    if (this.afterShell && !live.leftOn && !live.ended) this.update(this.afterShell)
     // A tap wakes the character to wave, never the underlying timer.
     if (live.doing.act==='sleep' && live.wanted==='idle' && !live.isLookingUp) live.wanted='sleep'
   }

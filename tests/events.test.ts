@@ -7,6 +7,10 @@ import { watch, type WatchOptions } from '../src/events'
 import { persistentReader, receiptReader } from '../src/receipts'
 import { DatabaseSync } from 'node:sqlite'
 import type { Doing } from '../src/types'
+import { Engine } from '../src/engine'
+import { compose } from '../src/stage'
+import * as clawd from '../src/clawd'
+import type * as cloud from '../src/cloud'
 
 function fixture(t: TestContext) {
   const home = mkdtempSync(join(tmpdir(), 'busy-clawd-for-codex-'))
@@ -243,6 +247,58 @@ test('parallel seats keep their actions, helpers and identity across replies, un
   assert.doesNotMatch(JSON.stringify(frames),/alpha|beta|follow-up|hidden|turn-/)
 })
 
+test('publication does not suppress a live celebration or replay it on an unread restart', t=>{
+  const {start,run,tick,event}=fixture(t)
+  const markers=new Map<string,{published:string;unread:boolean}>()
+  const options={parallel:()=>true,receipts:()=>markers}
+  start('root')
+  start('other')
+  event('task_started',{turn_id:'end'})
+  event('web_search_begin')
+  const stop=run(options)
+  const seat=tick().desks!.find(d=>d.act==='web')!.seat
+  const play=playback(tick)
+  play(2800,seat)
+  event('task_complete',{turn_id:'end'})
+  markers.set('root',{published:'end',unread:true})
+  const reply=tick().desks!.find(d=>d.seat===seat)!
+  assert.equal(reply.unread,true)
+  assert.equal(reply.act,'done')
+  assert.ok(play(3150,seat).has('celebrate'))
+  assert.equal(tick(1800).desks!.find(d=>d.seat===seat)?.act,'idle')
+  stop()
+  run(options)
+  assert.equal(tick().desks!.find(d=>d.unread)?.act,'idle')
+  markers.clear()
+  assert.equal(tick().desks!.length,1)
+  event('task_complete',{turn_id:'read'},'other')
+  markers.set('other',{published:'read',unread:false})
+  assert.equal(tick().desks![0].act,'done')
+  assert.deepEqual(tick(4800).desks,[])
+})
+
+test('a neighboring live desk does not hide a pause, error or optional usage-limit scene',t=>{
+  const {start,run,event,tick,append,line}=fixture(t)
+  start('root')
+  start('other')
+  run({parallel:()=>true})
+  for (const [kind,scene] of [['turn_aborted','pause'],['error','lost'],['slump','nap'],['nightcap','spent'],['bar','bar']]) {
+    event('task_started')
+    append('root',line('turn_context',{effort:'persistent'}))
+    event('web_search_begin')
+    const seat=tick().desks!.find(d=>d.act==='web')!.seat
+    const play=playback(tick,{'spent/*':false,['spent/'+kind]:true})
+    play(3000,seat)
+    const limit=['slump','nightcap','bar'].includes(kind)
+    if (limit) event('error',{codex_error_info:'usage_limit'})
+    else event(kind)
+    event('task_complete')
+    assert.ok(tick().desks!.find(d=>d.seat===seat)?.persistent)
+    assert.ok(play(limit?8500:3200,seat).has(scene),scene)
+    assert.equal(tick(limit?4400:2000).desks!.length,1)
+  }
+})
+
 test('local read receipts survive a restart and a missing database, never revive old, archived or child threads',t=>{
   const {home,start,event,run,tick}=fixture(t)
   const path=join(home,'state_5.sqlite')
@@ -328,6 +384,171 @@ test('incremental tail only emits work categories, and handles incomplete or mal
   stop()
   event('task_started')
   assert.equal(tick().act, 'idle')
+})
+
+// Drive the real actor at frame rate between watcher polls. Seeing a category
+// in the log alone does not prove its animation can reach the screen.
+function playback(tick: (ms:number)=>Doing, choices = {}) {
+  const art = clawd as unknown as typeof cloud
+  const actor = new Engine(art.NOBODY, choices, false, art)
+  let last: Doing | undefined
+  return (ms:number, seat?:number) => {
+    const seen = new Set<string>()
+    for (let elapsed=0; elapsed<ms; elapsed+=33) {
+      const frame = tick(33)
+      const d = seat === undefined ? frame : frame.desks?.find(s=>s.seat===seat)
+      if (!d) continue
+      if (d !== last) actor.update(d)
+      last = d
+      actor.advance()
+      const {scene,show,leftOn,cheer} = actor.live
+      const picture={parts:actor.draw(undefined,true),room:actor.room,resting:actor.resting}
+      const {parts}=compose([picture],{width:736,height:96,gap:180,zoom:1.5})
+      if (!parts.length) continue
+      seen.add(scene)
+      if (show?.isGetting) seen.add('letter')
+      // Check after layout and clipping. The idle seat used to cut the entire
+      // panel off, even though the engine had already drawn its check or X.
+      if (leftOn) {
+        const ink=leftOn.how==='failed'?'#c8323c':'#5fd38a'
+        if (parts.some(p=>p[4]===ink)) seen.add('terminal-' + leftOn.how)
+      }
+      if (scene==='done' && cheer!==undefined) seen.add('celebrate')
+    }
+    return seen
+  }
+}
+
+test('desktop notification metadata delivers a letter, quoted user text and restored history do not', t=>{
+  const {start,run,append,line,tick,frames,event}=fixture(t)
+  start('root')
+  const stop=run()
+  const play=playback(tick)
+  const msg={type:'message',role:'user',content:[{type:'input_text',text:'<subagent_notification>private-note</subagent_notification>'}]}
+  append('root',line('response_item',msg))
+  event('item_completed',{item:{type:'CommandExecution',status:'completed'}})
+  assert.ok(!play(3000).has('letter'))
+  append('root',line('response_item',{...msg,internal_chat_message_metadata_passthrough:{
+    content_item_kinds:['multi_agent.subagent_notification']}}))
+  assert.ok(play(1750).has('letter'))
+  assert.deepEqual(tick().mail,[{id:1,way:'in'}])
+  assert.doesNotMatch(JSON.stringify(frames),/private-note|subagent_notification/)
+  stop()
+  run()
+  assert.deepEqual(tick().mail,[])
+})
+
+test('desktop browser calls and short file reads survive a same-poll reasoning update', t=>{
+  const {start,run,append,line,tick,event}=fixture(t)
+  start('root')
+  run()
+  const response=(p:object)=>append('root',line('response_item',p))
+  response({type:'function_call',name:'js',namespace:'mcp__cua_repl'})
+  assert.equal(tick().act,'web')
+  event('item_completed',{item:{type:'McpToolCall',server:'cua_repl',tool:'js'}})
+  response({type:'reasoning'})
+  assert.equal(tick().act,'web')
+  response({type:'function_call',name:'send_message_to_user_async'})
+  assert.equal(tick().act,'reply')
+  response({type:'custom_tool_call',name:'exec',input:'await tools.web__run({})'})
+  assert.equal(tick().act,'web')
+  event('item_completed',{item:{type:'CommandExecution',parsed_cmd:[{type:'read'}]}})
+  event('item_completed',{item:{type:'Reasoning'}})
+  assert.equal(tick().act,'read')
+  assert.equal(tick(2000).act,'think')
+  event('context_compacted')
+  event('agent_reasoning')
+  assert.equal(tick().act,'compact')
+  event('agent_message')
+  assert.equal(tick().act,'reply')
+})
+
+test('the small terminal follows yielded processes across foreground work and reports the whole batch', t=>{
+  const {start,run,append,line,tick,event,frames}=fixture(t)
+  start('root')
+  run()
+  const play=playback(tick)
+  const yieldTo=(output:unknown,name='exec')=>append('root',
+    line('response_item',{type:'custom_tool_call',call_id:'private-call',name})+
+    line('response_item',{type:'custom_tool_call_output',call_id:'private-call',output}))
+  const finish=(process_id:string,exit_code:number)=>event('item_completed',
+    {item:{type:'CommandExecution',process_id,exit_code,status:'completed'}})
+  const block={type:'input_text',text:'{"session":80179}'}
+  yieldTo([block],'apply_patch')
+  assert.equal(tick().shell,undefined)
+  yieldTo('prefix {"session":80179}')
+  assert.equal(tick().shell,undefined)
+  event('exec_command_begin')
+  assert.equal(tick().shell,undefined)
+  event('exec_command_end')
+  assert.equal(tick().shell,undefined)
+  yieldTo([{type:'input_text',text:'private-output'},block,block])
+  assert.ok(play(4400).has('terminal-running'))
+  finish('80179',0)
+  // A poll response can carry the same handle just after its exit record.
+  yieldTo([block],'wait')
+  assert.equal(tick().shell,'completed')
+  assert.ok(play(1750).has('terminal-completed'))
+  assert.equal(tick(5700).shell,undefined)
+  yieldTo([block])
+  yieldTo('{"session_id":60945}')
+  finish('unrelated',0)
+  assert.equal(tick().shell,'running')
+  event('web_search_begin')
+  finish('80179',1)
+  assert.equal(tick().act,'web')
+  assert.equal(tick().shell,'running')
+  event('web_search_end')
+  assert.ok(play(5100).has('terminal-running'))
+  // The last job can finish while Clawd is sitting at a foreground command.
+  event('exec_command_begin')
+  play(2500)
+  event('exec_command_end')
+  finish('60945',0)
+  assert.ok(play(5400).has('terminal-failed'))
+  assert.doesNotMatch(JSON.stringify(frames),/private-|80179|60945|unrelated/)
+})
+
+test('a result queued during a reply waits for a free moment and gives the desk back', t=>{
+  const {start,run,append,line,tick,event}=fixture(t)
+  start('root')
+  run()
+  const play=playback(tick)
+  append('root',line('response_item',{type:'custom_tool_call',name:'exec',call_id:'job'})+
+    line('response_item',{type:'custom_tool_call_output',call_id:'job',output:'{"session":31236}'}))
+  assert.ok(play(4200).has('terminal-running'))
+  event('agent_message')
+  play(2400)
+  event('item_completed',{item:{type:'CommandExecution',process_id:'31236',status:'completed'}})
+  const busy=play(6100)
+  assert.ok(busy.has('reply') && !busy.has('terminal-completed'))
+  assert.equal(tick().shell,undefined)
+  event('agent_reasoning')
+  assert.ok(play(3400).has('terminal-completed'))
+  assert.ok(play(2800).has('think'))
+})
+
+test('unmatched and late results do not mark a job successful or revive an interrupted turn', t=>{
+  const {start,run,append,line,tick,event}=fixture(t)
+  start('root')
+  run()
+  const call=line('response_item',{type:'function_call',name:'exec_command',call_id:'job'})
+  const result=line('response_item',{type:'function_call_output',call_id:'job',output:'{"session_id":43837}'})
+  append('root',result)
+  assert.equal(tick().shell,undefined)
+  append('root',call+result)
+  assert.equal(tick().shell,'running')
+  event('item_completed',{item:{type:'CommandExecution',process_id:43837,status:'cancelled'}})
+  assert.equal(tick().shell,'stopped')
+  event('task_started')
+  append('root',call+result)
+  assert.equal(tick().shell,'running')
+  assert.equal(tick(121000).shell,undefined)
+  append('root',call+result)
+  event('turn_aborted')
+  event('item_completed',{item:{type:'CommandExecution',process_id:'43837',status:'completed'}})
+  assert.equal(tick().act,'pause')
+  assert.equal(tick().shell,undefined)
 })
 
 test('matches nested agents, incoming and outgoing mail, failed helpers and internal reviews', t => {

@@ -19,6 +19,8 @@ var TAIL = 512 * 1024;
 var MAX_ACTIVE = 48;
 var SPAWN_GRACE = 3e4;
 var HELPER_FRESH = 12e4;
+var FINISH_MS = 4400;
+var SHELL_RESULT_MS = 5500;
 var fields = (value) => value && typeof value === "object" ? value : {};
 var str = (value) => typeof value === "string" ? value : "";
 var parse = (line) => {
@@ -28,12 +30,32 @@ var parse = (line) => {
     return {};
   }
 };
-function tool(name) {
-  if (/web_search|web_run|web_fetch|browser|image_query|literature_search|cua_repl/.test(name)) return "web";
+function tool(name, namespace) {
+  if (/cua_repl/.test(str(namespace)) || /web[_.]+(search|run|fetch)|browser|image_query|literature_search|cua_repl/.test(name)) return "web";
+  if (name === "send_message_to_user_async") return "reply";
   if (/agent|send_message|send_input/.test(name)) return "team";
   if (/apply_patch|edit_file|write_file|create_file|FileChange/.test(name)) return "code";
   if (/read|search|list_|get_|find_|view_|grep|glob|ImageView/.test(name)) return "read";
   return "command";
+}
+function subagentNotice(p) {
+  const kinds = fields(p.internal_chat_message_metadata_passthrough).content_item_kinds;
+  return Array.isArray(kinds) && kinds.includes("multi_agent.subagent_notification");
+}
+function yieldedJobs(output) {
+  const jobs = [];
+  const parts = Array.isArray(output) ? output.slice(-16) : [output];
+  for (const part of parts) {
+    const text = typeof part === "string" ? part : fields(part).type === "input_text" ? str(fields(part).text) : "";
+    if (!text || text.length > 16384 || !text.trimStart().startsWith("{")) continue;
+    const result = parse(text);
+    const id = result.session_id ?? result.session;
+    if (typeof id !== "number" || !Number.isSafeInteger(id) || id <= 0) continue;
+    if (Object.keys(result).length === 1 || result.session_id && typeof result.wall_time_seconds === "number" && typeof result.output === "string") {
+      jobs.push(String(id));
+    }
+  }
+  return jobs;
 }
 function clockSleep(p, at, now) {
   if (p.type !== "function_call" || p.namespace !== "clock" || p.name !== "sleep") return;
@@ -73,16 +95,22 @@ function consume(t, record, now, nextMail) {
     return;
   }
   t.latest = Math.max(t.latest, time);
+  const clearCalls = () => {
+    t.openCalls.clear();
+    delete t.question;
+    delete t.foreground;
+    delete t.jobs;
+    delete t.closedJobs;
+    delete t.shell;
+    delete t.shellUntil;
+  };
   const show = (act, duration = 0) => {
     delete t.sleep;
     t.activity = time;
     t.act = act;
     t.until = duration ? time + duration : 0;
     t.active = !["idle", "pause", "done", "lost", "spent"].includes(act);
-    if (!t.active) {
-      t.openCalls.clear();
-      delete t.question;
-    }
+    if (!t.active) clearCalls();
     if (t.active) {
       delete t.cut;
       delete t.spent;
@@ -96,6 +124,32 @@ function consume(t, record, now, nextMail) {
   const work = (act, finished = false) => {
     if (act !== "team") t.task = act;
     show(act, finished ? 1800 : 0);
+  };
+  const reasoning = () => {
+    if (t.until > time && (t.act === "compact" || t.act === t.task)) return;
+    show(t.task ? "think" : "ponder");
+  };
+  const finishCommand = (item) => {
+    const pid = typeof item.process_id === "number" ? String(item.process_id) : str(item.process_id);
+    if (t.active && /^\d{1,16}$/.test(pid)) {
+      t.closedJobs ??= /* @__PURE__ */ new Map();
+      if ((t.closedJobs.get(pid) ?? 0) > time) return true;
+      if (t.closedJobs.size >= 64) t.closedJobs.delete(t.closedJobs.keys().next().value);
+      t.closedJobs.set(pid, time + SHELL_RESULT_MS);
+    }
+    if (!t.jobs?.delete(pid)) {
+      delete t.foreground;
+      return !t.active && t.act !== "idle";
+    }
+    t.activity = time;
+    const status2 = str(item.status).toLowerCase();
+    const result = /cancel|abort|stop|interrupt/.test(status2) ? "stopped" : /fail|error|declin/.test(status2) || typeof item.exit_code === "number" && item.exit_code !== 0 ? "failed" : item.exit_code === 0 || status2 === "completed" || status2 === "succeeded" ? "completed" : "stopped";
+    if (result === "failed" || !t.shell || t.shell === "completed") t.shell = result;
+    if (!t.jobs.size) {
+      delete t.jobs;
+      t.shellUntil = time + SHELL_RESULT_MS;
+    }
+    return true;
   };
   const agent = (id, status2) => {
     status2 = status2.toLowerCase();
@@ -117,12 +171,19 @@ function consume(t, record, now, nextMail) {
       case "message":
         if (p.role === "assistant") work("reply");
         else if (p.role === "user") {
+          if (subagentNotice(p)) {
+            if (t.active) {
+              send("in");
+              if (t.act === "ponder") show("think");
+            }
+            break;
+          }
           if (t.question && Array.isArray(p.content) && p.content.some((part) => str(fields(part).text).startsWith("<send_user_message_question_reply>"))) delete t.question;
           if (!t.active) show("ponder");
         }
         break;
       case "reasoning":
-        show(t.task ? "think" : "ponder");
+        reasoning();
         break;
       case "agent_message":
         send("in");
@@ -133,20 +194,36 @@ function consume(t, record, now, nextMail) {
       case "function_call":
       case "custom_tool_call": {
         const id = str(p.call_id);
-        if (id && t.openCalls.size < 128) t.openCalls.add(id);
         const name = str(p.name);
+        if (id && t.openCalls.size < 128) t.openCalls.set(id, ["exec", "wait", "exec_command", "write_stdin"].includes(name));
         if (name === "request_user_input_async") t.question = "async";
         else if (name === "request_user_input" && id) t.question = id;
         const nested = name === "exec" ? /\btools\.([\w]+)/.exec(str(p.input))?.[1] : void 0;
-        work(tool(nested ?? name));
+        work(tool(nested ?? name, p.namespace));
         break;
       }
       case "function_call_output":
-      case "custom_tool_call_output":
-        if (t.question && t.question !== "async" && t.question === str(p.call_id)) delete t.question;
-        if (t.openCalls.delete(str(p.call_id)) && t.active) t.activity = time;
+      case "custom_tool_call_output": {
+        const id = str(p.call_id);
+        if (t.question && t.question !== "async" && t.question === id) delete t.question;
+        const exec = t.openCalls.get(id);
+        if (t.openCalls.delete(id) && t.active) t.activity = time;
+        if (exec && t.active) {
+          const jobs = yieldedJobs(p.output).filter((job) => (t.closedJobs?.get(job) ?? 0) <= time);
+          if (jobs.length) {
+            if (!t.jobs) {
+              t.jobs = /* @__PURE__ */ new Map();
+              delete t.shell;
+              delete t.shellUntil;
+            }
+            for (const job of jobs) if (t.jobs.size < 64 || t.jobs.has(job)) t.jobs.set(job, time);
+            delete t.foreground;
+            if (t.act === "command" && !t.openCalls.size) show("think");
+          }
+        }
         if (t.active && t.act !== "compact") t.until = time + 1800;
         break;
+      }
     }
     return;
   }
@@ -160,14 +237,12 @@ function consume(t, record, now, nextMail) {
       t.task = null;
       t.computer = (t.computer + 1) % 5;
       t.mail = [];
-      t.openCalls.clear();
-      delete t.question;
+      clearCalls();
       for (const [id, agent2] of t.agents) {
         if (agent2.active) t.agents.delete(id);
         else delete agent2.cut;
       }
       delete t.compacted;
-      delete t.shell;
       show("ponder");
       break;
     case "user_message":
@@ -179,12 +254,12 @@ function consume(t, record, now, nextMail) {
       work("reply");
       break;
     case "agent_reasoning":
-      show(t.task ? "think" : "ponder");
+      reasoning();
       break;
     case "task_complete":
     case "turn_complete":
       t.turnID = str(p.turn_id) || t.turnID;
-      if (!t.spent && !t.cut) show("done", 4400);
+      if (!t.spent && !t.cut) show("done", FINISH_MS);
       break;
     case "turn_aborted":
       t.cut = "stopped";
@@ -214,12 +289,11 @@ function consume(t, record, now, nextMail) {
       break;
     }
     case "exec_command_begin":
-      t.shell = "running";
+      t.foreground = true;
       work("command");
       break;
     case "exec_command_end":
-      t.shell = "completed";
-      work("command", true);
+      if (!finishCommand(p)) work("command", true);
       break;
     case "patch_apply_begin":
       work("code");
@@ -234,7 +308,7 @@ function consume(t, record, now, nextMail) {
       work("web", true);
       break;
     case "mcp_tool_call_begin":
-      work(tool(str(fields(p.invocation).tool)));
+      work(tool(str(fields(p.invocation).tool), fields(p.invocation).server));
       break;
     case "collab_agent_spawn_end":
       agent(str(p.new_agent_id), str(p.status) || "started");
@@ -256,7 +330,7 @@ function consume(t, record, now, nextMail) {
           show("ponder");
           break;
         case "Reasoning":
-          if (t.active && t.act !== "compact") show(t.task ? "think" : "ponder");
+          if (t.active) reasoning();
           break;
         case "Extension":
           if (str(item.kind).startsWith("web.")) work("web", done);
@@ -297,8 +371,9 @@ function consume(t, record, now, nextMail) {
         case "CommandExecution": {
           const parts = Array.isArray(item.parsed_cmd) ? item.parsed_cmd : [];
           const read = parts.length > 0 && parts.every((c) => ["read", "search", "list_files"].includes(str(fields(c).type)));
-          if (item.status === "in_progress" || item.status === "inProgress") t.shell = "running";
-          else if (t.shell === "running") t.shell = item.status === "failed" ? "failed" : "completed";
+          if (!done || item.status === "in_progress" || item.status === "inProgress") {
+            t.foreground = true;
+          } else if (finishCommand(item)) break;
           work(read ? "read" : "command", done);
           break;
         }
@@ -312,7 +387,7 @@ function consume(t, record, now, nextMail) {
           work("read", done);
           break;
         case "McpToolCall":
-          work(tool(str(item.tool)), done);
+          work(tool(str(item.tool), item.server), done);
           break;
         case "ContextCompaction":
           t.compacted = done;
@@ -340,7 +415,7 @@ function discover(dir, since, depth = 0, out = []) {
   return out;
 }
 function pending(t) {
-  return t.active && (!!t.sleep || t.openCalls.size > 0 || t.shell === "running");
+  return t.active && (!!t.sleep || t.openCalls.size > 0 || !!t.foreground || !!t.jobs);
 }
 function fresh(t, now, limit) {
   if (t.sleep) return t.active && now < t.sleep.until;
@@ -394,7 +469,7 @@ function update(path, previous, now, nextMail, limit) {
         task: null,
         computer: 0,
         until: 0,
-        openCalls: /* @__PURE__ */ new Set(),
+        openCalls: /* @__PURE__ */ new Map(),
         agents: /* @__PURE__ */ new Map(),
         mail: []
       };
@@ -515,6 +590,24 @@ function watch(options, emit) {
           tracks.delete(path);
           continue;
         }
+        if (t.closedJobs) {
+          for (const [id, until] of t.closedJobs) if (now >= until) t.closedJobs.delete(id);
+          if (!t.closedJobs.size) delete t.closedJobs;
+        }
+        if (t.jobs) {
+          for (const [id, since] of t.jobs) if (now - since > limit) {
+            t.jobs.delete(id);
+            if (t.shell !== "failed") t.shell = "stopped";
+          }
+          if (!t.jobs.size) {
+            delete t.jobs;
+            delete t.shell;
+          }
+        }
+        if (t.shellUntil && now >= t.shellUntil) {
+          delete t.shell;
+          delete t.shellUntil;
+        }
         if (t.sleep && !persistent(t.id, t)) {
           if (now - t.latest > STALE) {
             tracks.delete(path);
@@ -555,7 +648,7 @@ function watch(options, emit) {
       }
       if (helpers.length && (act === "think" || act === "ponder" || act === "idle" || act === "done")) act = "team";
       const notes = root.mail.map(({ id, way, target }) => ({ id, way, ...target && { to: number(target) } }));
-      const isPersistent = (rank || act === "done") && persistent(root.id, root);
+      const isPersistent = (rank || act !== "idle") && persistent(root.id, root);
       if (isPersistent && root.sleep && now < root.sleep.until) act = "sleep";
       return {
         act,
@@ -568,7 +661,7 @@ function watch(options, emit) {
         tiny,
         mail: notes,
         isCompacted: root.compacted,
-        shell: root.shell,
+        shell: root.jobs ? "running" : root.shell,
         spent: act === "spent" ? root.spent : void 0,
         ...root.question && { question: true }
       };
@@ -577,23 +670,24 @@ function watch(options, emit) {
     if (options.parallel?.()) {
       const receipts = options.receipts?.(now);
       const desks = /* @__PURE__ */ new Map();
-      const add = (id, state, unread = false) => {
-        if (!seats.has(id)) seats.set(id, ++nextSeat);
-        desks.set(id, { ...state, seat: seats.get(id), ...unread && { unread: true } });
+      const add = (id, state, unread, fromWork) => {
+        const seat = seats.get(id)?.seat ?? ++nextSeat;
+        seats.set(id, { seat, fromWork });
+        desks.set(id, { ...state, seat, ...unread && { unread: true } });
       };
       for (const group of ranked) {
         const { root, rank } = group;
         const receipt = receipts?.get(root.id);
-        const published = !!root.turnID && receipt?.published === root.turnID;
-        if (rank || seats.has(root.id) && root.act === "done" && root.until > now && !published && !receipt?.unread) {
-          add(root.id, group === selected ? doing : activity(group));
+        const ending = !root.active && seats.get(root.id)?.fromWork && root.until > now && now - root.activity < (root.act === "spent" ? 12e3 : FINISH_MS);
+        if (rank || ending) {
+          add(root.id, group === selected ? doing : activity(group), !rank && !!receipt?.unread, true);
         }
       }
       for (const [id, receipt] of receipts ?? []) {
         if (!receipt.unread || desks.has(id) || options.session && id !== options.session) continue;
         if (options.cwd && !ranked.some((c) => c.root.id === id)) continue;
         const root = ranked.find((c) => c.root.id === id)?.root;
-        add(id, { ...idle(), ...persistent(id, root, receipt.published) && { persistent: true } }, true);
+        add(id, { ...idle(), ...persistent(id, root, receipt.published) && { persistent: true } }, true, false);
       }
       for (const id of seats.keys()) if (!desks.has(id)) seats.delete(id);
       if (!pinned) doing.desks = [...desks.values()].sort((a, b) => a.seat - b.seat);

@@ -23,6 +23,9 @@ const MAX_ACTIVE = 48
 // doing real work stays visible longer, even while its parent is quiet.
 const SPAWN_GRACE = 30_000
 const HELPER_FRESH = 120_000
+const FINISH_MS = 4400
+// Allow for the foreground pose, getting up, then raising the small screen.
+const SHELL_RESULT_MS = 5500
 
 // Only use a log's structural fields. In particular, never pass through messages,
 // arguments, outputs, paths, tool names, model reasoning, IDs or account data.
@@ -33,12 +36,40 @@ const parse = (line: string): Fields => {
   try { return fields(JSON.parse(line)) } catch { return {} }
 }
 
-function tool(name: string): OwnWork | 'team' {
-  if (/web_search|web_run|web_fetch|browser|image_query|literature_search|cua_repl/.test(name)) return 'web'
+function tool(name: string, namespace?: unknown): OwnWork | 'team' {
+  if (/cua_repl/.test(str(namespace)) || /web[_.]+(search|run|fetch)|browser|image_query|literature_search|cua_repl/.test(name)) return 'web'
+  if (name === 'send_message_to_user_async') return 'reply'
   if (/agent|send_message|send_input/.test(name)) return 'team'
   if (/apply_patch|edit_file|write_file|create_file|FileChange/.test(name)) return 'code'
   if (/read|search|list_|get_|find_|view_|grep|glob|ImageView/.test(name)) return 'read'
   return 'command'
+}
+
+// New desktop logs mark incoming mail on the user-shaped message. A person
+// quoting a notification in their prompt must not generate a letter.
+function subagentNotice(p: Fields) {
+  const kinds = fields(p.internal_chat_message_metadata_passthrough).content_item_kinds
+  return Array.isArray(kinds) && kinds.includes('multi_agent.subagent_notification')
+}
+
+// An exec wrapper can yield before CommandExecution finishes. Accept only
+// structured result blocks for known calls, never search arbitrary terminal
+// text for digits. These local process handles never reach the renderer.
+function yieldedJobs(output: unknown): string[] {
+  const jobs: string[] = []
+  const parts = Array.isArray(output) ? output.slice(-16) : [output]
+  for (const part of parts) {
+    const text = typeof part === 'string' ? part : fields(part).type === 'input_text' ? str(fields(part).text) : ''
+    if (!text || text.length > 16384 || !text.trimStart().startsWith('{')) continue
+    const result = parse(text)
+    const id = result.session_id ?? result.session
+    if (typeof id !== 'number' || !Number.isSafeInteger(id) || id <= 0) continue
+    if (Object.keys(result).length === 1 ||
+        (result.session_id && typeof result.wall_time_seconds === 'number' && typeof result.output === 'string')) {
+      jobs.push(String(id))
+    }
+  }
+  return jobs
 }
 
 type Agent = { active: boolean; at: number; cut?: Cut }
@@ -46,8 +77,12 @@ type Track = {
   id: string; parent: string; cwd: string; offset: number; size: number; inode: number; mtime: number; latest: number
   activity: number; turn: number; prompted?: number; nested: boolean
   active: boolean; act: Act; task: OwnWork | null; computer: number; until: number
-  shell?: Shell; spent?: Spent; cut?: Cut; compacted?: boolean
-  openCalls: Set<string>
+  foreground?: boolean; spent?: Spent; cut?: Cut; compacted?: boolean
+  openCalls: Map<string, boolean>
+  jobs?: Map<string, number>
+  closedJobs?: Map<string, number>
+  shell?: Exclude<Shell, 'running'>
+  shellUntil?: number
   question?: string
   turnID?: string
   persistent?: boolean
@@ -99,13 +134,22 @@ function consume(t: Track, record: Fields, now: number, nextMail: () => number) 
     return
   }
   t.latest = Math.max(t.latest, time)
+  const clearCalls = () => {
+    t.openCalls.clear()
+    delete t.question
+    delete t.foreground
+    delete t.jobs
+    delete t.closedJobs
+    delete t.shell
+    delete t.shellUntil
+  }
   const show = (act: Act, duration = 0) => {
     delete t.sleep
     t.activity = time
     t.act = act
     t.until = duration ? time + duration : 0
     t.active = !['idle', 'pause', 'done', 'lost', 'spent'].includes(act)
-    if (!t.active) { t.openCalls.clear(); delete t.question }
+    if (!t.active) clearCalls()
     if (t.active) {
       delete t.cut
       delete t.spent
@@ -119,6 +163,41 @@ function consume(t: Track, record: Fields, now: number, nextMail: () => number) 
   const work = (act: OwnWork | 'team', finished = false) => {
     if (act !== 'team') t.task = act
     show(act, finished ? 1800 : 0)
+  }
+  const reasoning = () => {
+    // Reasoning often shares one disk flush with a tool result. Keep its
+    // short display window, but let new work or an ending preempt it.
+    if (t.until > time && (t.act === 'compact' || t.act === t.task)) return
+    show(t.task ? 'think' : 'ponder')
+  }
+  const finishCommand = (item: Fields) => {
+    const pid = typeof item.process_id === 'number' ? String(item.process_id) : str(item.process_id)
+    // The final poll can yield the same handle just after the exit record.
+    // Keep a short, bounded memory of exits so it cannot restart the job.
+    if (t.active && /^\d{1,16}$/.test(pid)) {
+      t.closedJobs ??= new Map()
+      if ((t.closedJobs.get(pid) ?? 0) > time) return true
+      if (t.closedJobs.size >= 64) t.closedJobs.delete(t.closedJobs.keys().next().value!)
+      t.closedJobs.set(pid, time + SHELL_RESULT_MS)
+    }
+    if (!t.jobs?.delete(pid)) {
+      delete t.foreground
+      // A late exit must not revive a turn after a stop or an error.
+      return !t.active && t.act !== 'idle'
+    }
+    t.activity = time
+    const status = str(item.status).toLowerCase()
+    const result = /cancel|abort|stop|interrupt/.test(status) ? 'stopped'
+      : /fail|error|declin/.test(status) || (typeof item.exit_code === 'number' && item.exit_code !== 0) ? 'failed'
+      : item.exit_code === 0 || status === 'completed' || status === 'succeeded' ? 'completed' : 'stopped'
+    // One miniature terminal represents the whole batch. Only show a green
+    // check when every tracked command succeeded, regardless of exit order.
+    if (result === 'failed' || !t.shell || t.shell === 'completed') t.shell = result
+    if (!t.jobs.size) {
+      delete t.jobs
+      t.shellUntil = time + SHELL_RESULT_MS
+    }
+    return true
   }
   const agent = (id: string, status: string) => {
     status = status.toLowerCase()
@@ -140,32 +219,55 @@ function consume(t: Track, record: Fields, now: number, nextMail: () => number) 
       case 'message':
         if (p.role === 'assistant') work('reply')
         else if (p.role === 'user') {
+          if (subagentNotice(p)) {
+            if (t.active) {
+              send('in')
+              if (t.act === 'ponder') show('think')
+            }
+            break
+          }
           if (t.question && Array.isArray(p.content) && p.content.some(part =>
             str(fields(part).text).startsWith('<send_user_message_question_reply>'))) delete t.question
           if (!t.active) show('ponder')
         }
         break
-      case 'reasoning': show(t.task ? 'think' : 'ponder'); break
+      case 'reasoning': reasoning(); break
       case 'agent_message': send('in'); break
       case 'web_search_call': work('web', true); break
       case 'function_call':
       case 'custom_tool_call': {
         // Desktop can wrap a named tool inside the generic functions.exec tool.
         const id = str(p.call_id)
-        if (id && t.openCalls.size < 128) t.openCalls.add(id)
         const name = str(p.name)
+        if (id && t.openCalls.size < 128) t.openCalls.set(id, ['exec','wait','exec_command','write_stdin'].includes(name))
         if (name === 'request_user_input_async') t.question = 'async'
         else if (name === 'request_user_input' && id) t.question = id
         const nested = name === 'exec' ? /\btools\.([\w]+)/.exec(str(p.input))?.[1] : undefined
-        work(tool(nested ?? name))
+        work(tool(nested ?? name, p.namespace))
         break
       }
       case 'function_call_output':
-      case 'custom_tool_call_output':
-        if (t.question && t.question !== 'async' && t.question === str(p.call_id)) delete t.question
-        if (t.openCalls.delete(str(p.call_id)) && t.active) t.activity = time
+      case 'custom_tool_call_output': {
+        const id = str(p.call_id)
+        if (t.question && t.question !== 'async' && t.question === id) delete t.question
+        const exec = t.openCalls.get(id)
+        if (t.openCalls.delete(id) && t.active) t.activity = time
+        if (exec && t.active) {
+          const jobs = yieldedJobs(p.output).filter(job => (t.closedJobs?.get(job) ?? 0) <= time)
+          if (jobs.length) {
+            if (!t.jobs) {
+              t.jobs = new Map()
+              delete t.shell
+              delete t.shellUntil
+            }
+            for (const job of jobs) if (t.jobs.size < 64 || t.jobs.has(job)) t.jobs.set(job, time)
+            delete t.foreground
+            if (t.act === 'command' && !t.openCalls.size) show('think')
+          }
+        }
         if (t.active && t.act !== 'compact') t.until = time + 1800
         break
+      }
     }
     return
   }
@@ -179,8 +281,7 @@ function consume(t: Track, record: Fields, now: number, nextMail: () => number) 
       t.task = null
       t.computer = (t.computer + 1) % 5
       t.mail = []
-      t.openCalls.clear()
-      delete t.question
+      clearCalls()
       // A prompt supersedes provisional spawns, but an explicit close still
       // overrides an older, unfinished tool record in the child's file.
       for (const [id, agent] of t.agents) {
@@ -188,16 +289,15 @@ function consume(t: Track, record: Fields, now: number, nextMail: () => number) 
         else delete agent.cut
       }
       delete t.compacted
-      delete t.shell
       show('ponder')
       break
     case 'user_message': delete t.question; t.prompted = time; show('ponder'); break
     case 'agent_message': work('reply'); break
-    case 'agent_reasoning': show(t.task ? 'think' : 'ponder'); break
+    case 'agent_reasoning': reasoning(); break
     case 'task_complete':
     case 'turn_complete':
       t.turnID = str(p.turn_id) || t.turnID
-      if (!t.spent && !t.cut) show('done', 4400)
+      if (!t.spent && !t.cut) show('done', FINISH_MS)
       break
     case 'turn_aborted':
       t.cut = 'stopped'
@@ -226,13 +326,13 @@ function consume(t: Track, record: Fields, now: number, nextMail: () => number) 
       }
       break
     }
-    case 'exec_command_begin': t.shell = 'running'; work('command'); break
-    case 'exec_command_end': t.shell = 'completed'; work('command', true); break
+    case 'exec_command_begin': t.foreground = true; work('command'); break
+    case 'exec_command_end': if (!finishCommand(p)) work('command', true); break
     case 'patch_apply_begin': work('code'); break
     case 'patch_apply_end': work('code', true); break
     case 'web_search_begin': work('web'); break
     case 'web_search_end': work('web', true); break
-    case 'mcp_tool_call_begin': work(tool(str(fields(p.invocation).tool))); break
+    case 'mcp_tool_call_begin': work(tool(str(fields(p.invocation).tool), fields(p.invocation).server)); break
     case 'collab_agent_spawn_end': agent(str(p.new_agent_id), str(p.status) || 'started'); break
     case 'collab_close_end': agent(str(p.receiver_thread_id), 'closed'); break
     case 'collab_waiting_end':
@@ -249,7 +349,7 @@ function consume(t: Track, record: Fields, now: number, nextMail: () => number) 
           show('ponder')
           break
         case 'Reasoning':
-          if (t.active && t.act !== 'compact') show(t.task ? 'think' : 'ponder')
+          if (t.active) reasoning()
           break
         case 'Extension':
           if (str(item.kind).startsWith('web.')) work('web', done)
@@ -293,15 +393,16 @@ function consume(t: Track, record: Fields, now: number, nextMail: () => number) 
         case 'CommandExecution': {
           const parts = Array.isArray(item.parsed_cmd) ? item.parsed_cmd : []
           const read = parts.length > 0 && parts.every(c => ['read', 'search', 'list_files'].includes(str(fields(c).type)))
-          if (item.status === 'in_progress' || item.status === 'inProgress') t.shell = 'running'
-          else if (t.shell === 'running') t.shell = item.status === 'failed' ? 'failed' : 'completed'
+          if (!done || item.status === 'in_progress' || item.status === 'inProgress') {
+            t.foreground = true
+          } else if (finishCommand(item)) break
           work(read ? 'read' : 'command', done)
           break
         }
         case 'WebSearch': work('web', done); break
         case 'FileChange': work('code', done); break
         case 'ImageView': work('read', done); break
-        case 'McpToolCall': work(tool(str(item.tool)), done); break
+        case 'McpToolCall': work(tool(str(item.tool), item.server), done); break
         case 'ContextCompaction': t.compacted = done; show('compact', 3000); break
         case 'AgentMessage': work('reply'); break
       }
@@ -326,7 +427,7 @@ function discover(dir: string, since: number, depth = 0, out: [string, number][]
 }
 
 function pending(t: Track) {
-  return t.active && (!!t.sleep || t.openCalls.size > 0 || t.shell === 'running')
+  return t.active && (!!t.sleep || t.openCalls.size > 0 || !!t.foreground || !!t.jobs)
 }
 function fresh(t: Track, now: number, limit: number) {
   if (t.sleep) return t.active && now < t.sleep.until
@@ -369,7 +470,7 @@ function update(path: string, previous: Track | undefined, now: number, nextMail
       const id = str(m.id) || str(m.session_id)
       if (!id) return
       t = { id, parent, nested: Number(spawn.depth) > 1, turn: 0, activity: 0, cwd: str(m.cwd), offset: end + 1, size, inode, mtime, latest: 0, active: false, act: 'idle',
-        task: null, computer: 0, until: 0, openCalls: new Set(), agents: new Map(), mail: [] }
+        task: null, computer: 0, until: 0, openCalls: new Map(), agents: new Map(), mail: [] }
     }
     t.mtime = mtime
     t.size = size
@@ -389,7 +490,7 @@ function update(path: string, previous: Track | undefined, now: number, nextMail
 }
 
 type Root = Pick<Track, 'id' | 'cwd' | 'latest' | 'mtime' | 'turn' | 'prompted' | 'activity' | 'agents' | 'mail' | 'active' | 'act' |
-  'until' | 'task' | 'question' | 'computer' | 'compacted' | 'shell' | 'spent' | 'turnID' | 'persistent' | 'sleep'>
+  'until' | 'task' | 'question' | 'computer' | 'compacted' | 'jobs' | 'shell' | 'spent' | 'turnID' | 'persistent' | 'sleep'>
 
 // Resolve a close or failure before ranking sessions. Otherwise a finished agent
 // can keep its parent selected when another chat still has real work to show.
@@ -458,7 +559,7 @@ export function watch(options: WatchOptions, emit: (doing: Doing) => void): () =
   let pinned = ''
   const tracks = new Map<string, Track>()
   const ids = new Map<string, number>()
-  const seats = new Map<string, number>()
+  const seats = new Map<string, {seat: number; fromWork: boolean}>()
   let nextSeat = 0
   let born = 0, mail = 0, lastScan = 0, previous = '', current = ''
   const nextMail = () => ++mail
@@ -497,6 +598,18 @@ export function watch(options: WatchOptions, emit: (doing: Doing) => void): () =
       try {
         const t = update(path, tracks.get(path), now, nextMail, limit)
         if (!t) { tracks.delete(path); continue }
+        if (t.closedJobs) {
+          for (const [id, until] of t.closedJobs) if (now >= until) t.closedJobs.delete(id)
+          if (!t.closedJobs.size) delete t.closedJobs
+        }
+        if (t.jobs) {
+          for (const [id, since] of t.jobs) if (now - since > limit) {
+            t.jobs.delete(id)
+            if (t.shell !== 'failed') t.shell = 'stopped'
+          }
+          if (!t.jobs.size) { delete t.jobs; delete t.shell }
+        }
+        if (t.shellUntil && now >= t.shellUntil) { delete t.shell; delete t.shellUntil }
         if (t.sleep && !persistent(t.id,t)) {
           // Missing/ordinary modes cannot resurrect an old desk.
           if (now-t.latest>STALE) { tracks.delete(path); continue }
@@ -534,30 +647,33 @@ export function watch(options: WatchOptions, emit: (doing: Doing) => void): () =
       }
       if (helpers.length && (act === 'think' || act === 'ponder' || act === 'idle' || act === 'done')) act = 'team'
       const notes = root.mail.map(({ id, way, target }) => ({ id, way, ...(target && { to: number(target) }) }))
-      const isPersistent = (rank || act === 'done') && persistent(root.id, root)
+      const isPersistent = (rank || act !== 'idle') && persistent(root.id, root)
       if (isPersistent && root.sleep && now < root.sleep.until) act='sleep'
       return { act, task: act === 'idle' || act === 'sleep' ? null : root.task, computer: root.computer, born,
         ...(isPersistent && {persistent:true}),
         helpers: helpers.sort((a, b) => a - b), cut, tiny, mail: notes, isCompacted: root.compacted,
-        shell: root.shell, spent: act === 'spent' ? root.spent : undefined,
+        shell: root.jobs ? 'running' : root.shell, spent: act === 'spent' ? root.spent : undefined,
         ...(root.question && {question:true}) }
     }
     const doing = selected ? activity(selected) : idle()
     if (options.parallel?.()) {
       const receipts = options.receipts?.(now)
       const desks = new Map<string, Desk>()
-      const add = (id: string, state: Doing, unread = false) => {
-        if (!seats.has(id)) seats.set(id, ++nextSeat)
-        desks.set(id, {...state, seat:seats.get(id)!, ...(unread && {unread:true})})
+      const add = (id: string, state: Doing, unread: boolean, fromWork: boolean) => {
+        const seat = seats.get(id)?.seat ?? ++nextSeat
+        seats.set(id, {seat, fromWork})
+        desks.set(id, {...state, seat, ...(unread && {unread:true})})
       }
       for (const group of ranked) {
         const {root, rank} = group
         const receipt = receipts?.get(root.id)
-        const published = !!root.turnID && receipt?.published === root.turnID
-        // A running follow-up owns the same seat as its previous unread turn.
-        // Keep the normal finish pose while publication is catching up.
-        if (rank || (seats.has(root.id) && root.act === 'done' && root.until > now && !published && !receipt?.unread)) {
-          add(root.id, group === selected ? doing : activity(group))
+        // Keep the last pose on a desk we actually saw working, independently
+        // of how quickly a read receipt arrives. Never replay restored replies.
+        // The longest optional usage-limit scene needs time to set the table.
+        const ending = !root.active && seats.get(root.id)?.fromWork && root.until > now &&
+          now - root.activity < (root.act === 'spent' ? 12_000 : FINISH_MS)
+        if (rank || ending) {
+          add(root.id, group === selected ? doing : activity(group), !rank && !!receipt?.unread, true)
         }
       }
       // Receipts outlive the short JSONL discovery window. A successful read
@@ -566,7 +682,7 @@ export function watch(options: WatchOptions, emit: (doing: Doing) => void): () =
         if (!receipt.unread || desks.has(id) || (options.session && id !== options.session)) continue
         if (options.cwd && !ranked.some(c => c.root.id === id)) continue
         const root = ranked.find(c => c.root.id === id)?.root
-        add(id, {...idle(), ...(persistent(id, root, receipt.published) && {persistent:true})}, true)
+        add(id, {...idle(), ...(persistent(id, root, receipt.published) && {persistent:true})}, true, false)
       }
       for (const id of seats.keys()) if (!desks.has(id)) seats.delete(id)
       if (!pinned) doing.desks = [...desks.values()].sort((a,b) => a.seat - b.seat)

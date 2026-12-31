@@ -7,7 +7,7 @@ export type ScreenAct = OwnWork | 'team' | 'stuck'
 export type Act = 'idle' | 'sleep' | 'ponder' | 'think' | 'pause' | 'lost' | 'spent' | 'compact' | 'done' | ScreenAct
 /** How an agent ended that didn't finish: something went wrong, or it was stopped. */
 export type Cut = 'failed' | 'stopped'
-/** The commands he left running in the background, as one: still going, or how the last of them ended. */
+/** The active batch of background commands, or its combined result once all have ended. */
 export type Shell = 'running' | 'completed' | Cut
 /** A message: to the agent of his own that has this number, or else a letter to or from another session. */
 export type Mail = { id: number; way: 'out' | 'in'; to?: number }

@@ -284,6 +284,23 @@ private final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandle
                     if (x>=916) right=true;
                 }
                 if (!dot || !left || !right) return false;
+                // Inspect the left desk on the final canvas. A standing Clawd
+                // used to crop off the entire terminal after painting it.
+                const terminal = (shell, frames) => {
+                    const side = {...unread, unread:false, act:'think', task:'command', shell};
+                    const batch = {...doing, desks:[doing.desks[0],side]};
+                    for (let i=0;i<frames;i++) window.updateDoing(batch,true);
+                    const data = actor.getContext('2d').getImageData(0,0,310,actor.height).data;
+                    const colors = new Set();
+                    for (let p=0;p<data.length;p+=4) if (data[p+3])
+                        colors.add((data[p]<<16) | (data[p+1]<<8) | data[p+2]);
+                    return colors;
+                };
+                if (!terminal('running',90).has(0x5fd38a)) return false;
+                if (!terminal('failed',12).has(0xc8323c)) return false;
+                terminal('running',60);
+                const success = terminal('completed',12);
+                if (!success.has(0x5fd38a) || success.has(0xc8323c)) return false;
                 return ok && document.body.classList.contains('floating');
             })()
             """) { [weak self] result, error in

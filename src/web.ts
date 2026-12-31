@@ -115,9 +115,7 @@ function render(){
       engine.advance()
       const showHalo=prefs.halo && art===clawd && engine.live.doing.persistent
       const sleeping=engine.live.doing.act==='sleep'
-      const {scene}=engine.live
-      // A tap wakes a sleeping Clawd to wave without changing its seat.
-      const resting=art===clawd && (scene==='idle' || scene==='sleep') ? (sleeping ? 'sleep' : scene) : undefined
+      const resting=art===clawd ? engine.resting : undefined
       return {parts:engine.draw(undefined,true),room:engine.room,unread,sleeping,resting,
         haloFrame:showHalo ? haloFrame(engine.steps,engine.still,sleeping) : undefined}
     })

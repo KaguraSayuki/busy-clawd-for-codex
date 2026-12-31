@@ -3,7 +3,7 @@ import { haloLayer } from './halo'
 
 /** All coordinates outside the source artwork are in local panel points. */
 export type Viewport = {width:number; height:number; gap:number; zoom:number}
-export type Picture = {parts:readonly Part[]; room:number; unread?:boolean; haloFrame?:number; sleeping?:boolean; resting?:'idle'|'sleep'}
+export type Picture = {parts:readonly Part[]; room:number; unread?:boolean; haloFrame?:number; sleeping?:boolean; resting?:'idle'|'sleep'|'terminal'}
 type Slot = {desk:number; helper:number; start:number; units:number}
 export type Place = Slot & {x:number; side:'left'|'right'}
 export type Layout = {places:Place[]; scale:number; y:number}
@@ -14,7 +14,7 @@ function main(picture:Picture, desk:number):Slot {
   const base = picture.room * HELPER_WIDTH
   // Keep the standing and sleeping seats at their normal widths. Coffee,
   // fluttering wings or a rising Z must not push another desk sideways.
-  if (picture.resting) return {desk,helper:0,start:base+8,units:picture.resting==='sleep' ? WIDTH-8 : 48}
+  if (picture.resting) return {desk,helper:0,start:base+8,units:picture.resting==='idle' ? 48 : WIDTH-8}
   let first = WIDTH, last = 0
   for (const [x,,w] of picture.parts) {
     if (x+w <= base) continue
