@@ -1,0 +1,34 @@
+{
+  "name": "busy-clawd-for-codex",
+  "version": "2.0.1-desktop.8",
+  "description": "Busy Clawd for Codex follows local conversations on Mac. Choose Clawd or one of seven clouds as a standalone pet.",
+  "author": {
+    "name": "KaguraSayuki, based on Busy Codex by RishiGitH and Busy Clawd by samyin999"
+  },
+  "homepage": "https://github.com/KaguraSayuki/busy-clawd-for-codex#readme",
+  "repository": "https://github.com/KaguraSayuki/busy-clawd-for-codex",
+  "license": "MIT",
+  "keywords": [
+    "codex",
+    "pets",
+    "pixel-art"
+  ],
+  "skills": "./skills/",
+  "onboardingSkill": "./skills/busy-clawd-for-codex/SKILL.md",
+  "interface": {
+    "displayName": "Busy Clawd for Codex",
+    "shortDescription": "跟随本地 Codex 工作的像素小队",
+    "longDescription": "本地桌面版读取近期 Codex 会话记录。Mac 版可为每个并行对话显示一只主 Clawd 和最多五位助手，按本地已读回执保留未读主角。在设置中审核两条启动钩子后即可自动运行。浮窗只在 Codex 前台窗口显示。右键可设置大小、锁定会话或打开衣柜。",
+    "developerName": "KaguraSayuki",
+    "category": "Productivity",
+    "brandColor": "#D97757",
+    "composerIcon": "./assets/clawd.png",
+    "logo": "./assets/clawd.png",
+    "defaultPrompt": [
+      "How do I enable the live Busy Clawd for Codex crew?",
+      "Use the Busy Clawd for Codex plugin to add the Clawd pet.",
+      "Show me Clawd and the seven cloud pets"
+    ]
+  },
+  "hooks": "./hooks/hooks.json"
+}

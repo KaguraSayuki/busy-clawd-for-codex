@@ -40,13 +40,13 @@ function zip(folder,items) {
   end.writeUInt16LE(license.length,20)
   return Buffer.concat([...payload,index,end,license])
 }
-const base='plugins/busy-codex/skills/busy-codex/assets'
+const base='plugins/busy-clawd-for-codex/skills/busy-clawd-for-codex/assets'
 for(const folder of readdirSync(base)){
-  if(!folder.startsWith('busy-codex'))continue
+  if(!folder.startsWith('busy-clawd-for-codex'))continue
   const files=['pet.json','spritesheet.webp'].map(file=>({file,data:readFileSync(join(base,folder,file))}))
   writeFileSync('docs/pets/'+folder+'.zip',zip(folder,files))
 }
 await sharp('src/mark.svg',{density:432}).resize(192,192,{kernel:'nearest'})
-  .png().toFile('plugins/busy-codex/assets/clawd.png')
+  .png().toFile('plugins/busy-clawd-for-codex/assets/clawd.png')
 copyFileSync('src/mark.svg','docs/mark.svg')
-copyFileSync('plugins/busy-codex/assets/clawd.png','docs/clawd.png')
+copyFileSync('plugins/busy-clawd-for-codex/assets/clawd.png','docs/clawd.png')

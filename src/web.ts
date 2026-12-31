@@ -33,13 +33,13 @@ if(native){
 }
 const live=document.body.hasAttribute('data-live') && location.hostname==='127.0.0.1'
 const post=(value:object)=>window.webkit?.messageHandlers.busy.postMessage(value)
-const key='busy-codex'
+const key='busy-clawd-for-codex'
 function readPrefs(){
   try {return JSON.parse(window.busyPrefs??localStorage.getItem(key)??'{}')??{}}
   catch{return {}}
 }
 const raw=readPrefs()
-// The uploaded renderer also understands additional Claude-specific states.
+// The Clawd renderer also understands additional Claude-specific states.
 // Both drivers own their mutable drawing state and share the Codex event subset.
 const clawd = original as unknown as typeof cloud
 const characters=['Clawd','Blue cloud','Peach cloud']
@@ -47,7 +47,7 @@ const initial=native ? (['cloud','peach'].includes(raw.character) ? raw.characte
 let art=initial==='clawd'?clawd:cloud
 const prefs={
   character:initial as 'clawd'|'cloud'|'peach',
-  everyone:art.everyoneFrom(raw.everyone??art.NOBODY), stars:art.favouritesFrom(raw.stars),
+  everyone:art.everyoneFrom(raw.everyone??(native?art.NOBODY:cloud.CREWS.classic)), stars:art.favouritesFrom(raw.stars),
   limit:Number.isInteger(raw.limit)&&raw.limit>=0&&raw.limit<=5?raw.limit:5,
   parallel:raw.parallel!==false,
   halo:raw.halo!==false,

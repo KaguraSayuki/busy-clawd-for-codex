@@ -1,4 +1,0 @@
-interface:
-  display_name: "Busy Codex"
-  short_description: "Install a pixel cloud in your Codex pet picker"
-  default_prompt: "Use $busy-codex to add the Classic pet to my local picker."

@@ -1,6 +1,6 @@
 (() => {
   const $=id=>document.getElementById(id)
-  const source='https://raw.githubusercontent.com/KaguraSayuki/busy-codex/main/docs/pets/'
+  const source='https://raw.githubusercontent.com/KaguraSayuki/busy-clawd-for-codex/main/docs/pets/'
   const styles=['clawd','classic','sprout','wizard','crown','headphones','santa','space']
   const states=['Idle','Running right','Running left','Waving','Jumping','Blocked','Waiting','Working','Reviewing']
   const frames=[6,8,8,4,5,8,6,6,6]
@@ -33,9 +33,9 @@
   function select(option){
     active=option
     const {slug}=option
-    const name='Busy Codex'+(slug==='classic'?'':' '+title(slug))
+    const name='Busy Clawd for Codex'+(slug==='clawd'?'':' · '+title(slug))
     const asset=source+slug+'.webp'
-    const id='busy-codex'+(slug==='classic'?'':'-'+slug)
+    const id='busy-clawd-for-codex'+(slug==='clawd'?'':'-'+slug)
     for(const o of options)o.button.setAttribute('aria-pressed',String(o===option))
     $('install').href='codex://pets/install?name='+encodeURIComponent(name)+'&imageUrl='+encodeURIComponent(asset)+'&spriteVersionNumber=1&description='+encodeURIComponent(slug==='clawd'?'An orange pixel Clawd who types, waves and turns the pages of a little book.':'A blue pixel cloud that codes, checks its work and waves hello.')
     $('zip').href='pets/'+id+'.zip'
@@ -44,7 +44,7 @@
     $('pet-name').textContent=name
     $('pet-icon').src=slug==='clawd'?'clawd.png':'cloud.png'
     $('pet').setAttribute('aria-label','Say hello to '+title(slug))
-    $('prompt').textContent='Use the Busy Codex plugin to add the '+title(slug)+' pet.'
+    $('prompt').textContent='Use the Busy Clawd for Codex plugin to add the '+title(slug)+' pet.'
     $('how').hidden=true
     frame=0;cycle=0
     refresh()

@@ -7,7 +7,7 @@ await build({entryPoints:['src/cli.ts'],platform:'node',bundle:true,format:'esm'
 chmodSync('dist/cli.mjs',0o755)
 
 // Check in the self-contained runtime so a plugin install never runs npm.
-const runtime='plugins/busy-codex/runtime/'
+const runtime='plugins/busy-clawd-for-codex/runtime/'
 mkdirSync(runtime,{recursive:true})
 for (const file of ['index.html','style.css','mark.svg','web.js']) copyFileSync('dist/'+file,runtime+file)
 await build({entryPoints:['src/plugin.ts'],platform:'node',bundle:true,format:'esm',target:'node20',outfile:runtime+'live.mjs'})

@@ -1,15 +1,15 @@
 {
-  "name": "busy-codex",
-  "version": "2.0.1-desktop.7",
-  "description": "A pixel companion that acts out local Codex sessions on your desktop and in the terminal.",
+  "name": "busy-clawd-for-codex",
+  "version": "2.0.1-desktop.8",
+  "description": "Busy Clawd for Codex brings a pixel companion to each local Mac chat, with standalone pets and a terminal view.",
   "license": "MIT",
   "type": "module",
-  "repository": "github:KaguraSayuki/busy-codex",
+  "repository": "github:KaguraSayuki/busy-clawd-for-codex",
   "engines": {
     "node": ">=22.12.0"
   },
   "bin": {
-    "busy-codex": "dist/cli.mjs"
+    "busy-clawd-for-codex": "dist/cli.mjs"
   },
   "scripts": {
     "build": "node scripts/build.mjs",

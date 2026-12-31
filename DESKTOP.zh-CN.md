@@ -1,6 +1,6 @@
-# Busy Codex 桌面版
+# Busy Clawd for Codex 桌面版
 
-[KaguraSayuki/busy-codex](https://github.com/KaguraSayuki/busy-codex) 由 KaguraSayuki 在 [RishiGitH/busy-codex](https://github.com/RishiGitH/busy-codex/tree/08566a3b12ee3c02e2a2d64c59982eae51b27b0a) 的基础上继续开发，使用 [samyin999 的 Busy Clawd](vendor/busy-clawd/README.md) 绘制橙色 Clawd。Mac 浮窗和[独立 Pets](README.md#pets) 默认使用 Clawd。原先的七款小云都可以单独安装。终端和实时浏览器视图继续使用小云。
+[KaguraSayuki/busy-clawd-for-codex](https://github.com/KaguraSayuki/busy-clawd-for-codex) 由 KaguraSayuki 在 [RishiGitH/busy-codex](https://github.com/RishiGitH/busy-codex/tree/08566a3b12ee3c02e2a2d64c59982eae51b27b0a) 的基础上继续开发，使用 [samyin999 的 Busy Clawd](vendor/busy-clawd/README.md) 绘制橙色 Clawd。Mac 浮窗和[独立 Pets](README.md#pets) 默认使用 Clawd。原先的七款小云都可以单独安装。终端和实时浏览器视图继续使用小云。
 
 ![Clawd 在执行、思考和定时打盹时的状态](docs/clawd-states.png)
 
@@ -9,19 +9,19 @@
 安装 Git 和 Codex CLI 后，在终端运行以下两条命令。仓库已包含适用于 Apple Silicon 和 Intel 的 macOS 程序，无需自行编译。
 
 ```sh
-codex plugin marketplace add KaguraSayuki/busy-codex
-codex plugin add busy-codex@busy-pets
+codex plugin marketplace add KaguraSayuki/busy-clawd-for-codex
+codex plugin add busy-clawd-for-codex@clawd-pets
 ```
 
-本仓库与原项目共用 `busy-pets` 市场名。已经添加过这个市场的用户可以先运行 `codex plugin marketplace list`，确认来源指向本仓库。安装后请先了解[插件读取哪些本地数据](#数据范围)，再决定是否信任启动钩子。
+已经添加过 `clawd-pets` 市场时，可以先运行 `codex plugin marketplace list`，确认来源指向本仓库。安装后请先了解[插件读取哪些本地数据](#数据范围)，再决定是否信任启动钩子。
 
 ## 使用
 
-首次安装后，在 ChatGPT Desktop 的「设置 → Hooks」或 Codex CLI 的 `/hooks` 中查看 `busy-codex@busy-pets` 的两条命令。确认信任后，新的本地会话或下一次提交消息会启动浮窗。启动器丢弃钩子输入，在本机读取近期会话记录。若已有实例，启动器会复用它。
+首次安装后，在 ChatGPT Desktop 的「设置 → Hooks」或 Codex CLI 的 `/hooks` 中查看 `busy-clawd-for-codex@clawd-pets` 的两条命令。确认信任后，新的本地会话或下一次提交消息会启动浮窗。启动器丢弃钩子输入，在本机读取近期会话记录。若已有实例，启动器会复用它。
 
 桌宠沿输入框上沿排列。主 Clawd 默认靠右，多个主角从两端向内排列。Persistent 的计时框出现时，小助手会利用它两侧的空位，框中央仍可点按。已完成的对话向上滚动时，如果右侧能放下所有桌宠，「回到底部」箭头出现和消失都不会让桌宠换边。问答卡展开时，桌宠升到卡片上方。点按 Clawd 或小助手可以挥手，右键或点按 macOS 菜单栏的终端图标打开菜单。
 
-**首次使用实时定位**时，macOS 27.3 及以上可在桌宠菜单中选择「仅请求 ChatGPT 定位权限…」。在 System Settings → Privacy & Security → System & App Protection Override 中，为 Busy Codex 选择 ChatGPT。可用「在访达中显示 Busy Codex」找到当前运行的应用。旧系统可在「授权辅助功能…」后前往系统设置的「隐私与安全性 → 辅助功能」。授权由你手动完成，无需录屏权限。更新后若系统要求确认，请选择当前版本的 Busy Codex.app。
+**首次使用实时定位**时，macOS 27.3 及以上可在桌宠菜单中选择「仅请求 ChatGPT 定位权限…」。在 System Settings → Privacy & Security → System & App Protection Override 中，为 Busy Clawd for Codex 选择 ChatGPT。可用「在访达中显示 Busy Clawd for Codex」找到当前运行的应用。旧系统可在「授权辅助功能…」后前往系统设置的「隐私与安全性 → 辅助功能」。授权由你手动完成，无需录屏权限。更新后若系统要求确认，请选择当前版本的 Busy Clawd for Codex.app。
 
 - **设置 → 衣柜 → 角色** 可以在 Clawd、经典蓝云和晚霞橙云之间切换。Clawd 有 59 顶帽子、55 套服装、38 件配饰和 23 套团队装扮。可分别装扮主角与五位小助手。**动作** 里可以调节助手数量。
 - **每个并行对话一只主 Clawd** 默认开启，可在右键菜单或「设置 → 动作」切换。每个正在工作的本地对话对应一只主角，分别展示各自的动作和小助手。同一对话继续追问会沿用原来的主角。已完成但未读的对话保留一只带红点的主角，读掉该对话后才撤下。所有工作结束且全部已读后保留一只待机。关闭开关后回到单一会话模式。
@@ -32,7 +32,7 @@ codex plugin add busy-codex@busy-pets
 - **实时跟随输入框** 优先跟踪整个输入框，包含编辑区、附件和底栏。菜单显示「实时贴靠」表示当前有实测边界。输入法或页面重排导致暂时失去控件时，菜单显示「保持上次实测位置」。输入框边界恢复后自动跟上。切换前台窗口或桌面时会清除旧窗口的测量结果。
 - **等待授权** 表示系统尚未允许读取控件边界。首次定位时若没有可用边界，菜单显示「未找到输入框」。这两种情况和手动关闭实时跟随时均采用窗口估算。此时可用「估算布局 · 右侧分栏」近似对半分栏，或用「估算布局 · 双排输入框」适配展开状态。非标准分栏、缩放、多行文本或不同高度的卡片仍可能偏移。
 - **显示范围** 限于当前空间里位于前台的 Codex 窗口。切走、切换桌面或最小化时会收起，并保留菜单栏入口。
-- **退出 Busy Codex** 后，当前会话的后续消息不会重新启动它。下次新建会话时恢复。想要长期停用，可禁用两条钩子并退出浮窗。
+- **退出 Busy Clawd for Codex** 后，当前会话的后续消息不会重新启动它。下次新建会话时恢复。想要长期停用，可禁用两条钩子并退出浮窗。
 
 ## 数据范围
 
@@ -58,7 +58,7 @@ npm run check
 npm test
 node scripts/plugin-check.mjs
 codex plugin marketplace add "$PWD"
-codex plugin add busy-codex@busy-pets
+codex plugin add busy-clawd-for-codex@clawd-pets
 ```
 
-即使启动命令与目录不变，更新绘制代码后客户端也可能把钩子标为 `modified`。请按提示重新审核。卸载时先退出悬浮窗，再运行 `codex plugin remove busy-codex@busy-pets`。需要同时移除本地市场时再运行 `codex plugin marketplace remove busy-pets`。上述命令保留本地开发仓库。
+即使启动命令与目录不变，更新绘制代码后客户端也可能把钩子标为 `modified`。请按提示重新审核。卸载时先退出悬浮窗，再运行 `codex plugin remove busy-clawd-for-codex@clawd-pets`。需要同时移除本地市场时再运行 `codex plugin marketplace remove clawd-pets`。上述命令保留本地开发仓库。

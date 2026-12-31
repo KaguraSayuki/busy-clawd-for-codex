@@ -9,7 +9,7 @@ import { DatabaseSync } from 'node:sqlite'
 import type { Doing } from '../src/types'
 
 function fixture(t: TestContext) {
-  const home = mkdtempSync(join(tmpdir(), 'busy-codex-'))
+  const home = mkdtempSync(join(tmpdir(), 'busy-clawd-for-codex-'))
   const dir = join(home, 'sessions', '2025', '01', '04')
   const frames: Doing[] = []
   mkdirSync(dir, { recursive: true })

@@ -4,7 +4,7 @@ import {existsSync, readFileSync, statSync} from 'node:fs'
 import {resolve} from 'node:path'
 import {spawnSync} from 'node:child_process'
 
-const root=resolve('plugins/busy-codex')
+const root=resolve('plugins/busy-clawd-for-codex')
 const json=(file:string)=>JSON.parse(readFileSync(file,'utf8'))
 
 test('the marketplace installs a single compatible manifest and two nonblocking hooks',()=>{
@@ -14,6 +14,16 @@ test('the marketplace installs a single compatible manifest and two nonblocking 
   assert.equal(existsSync(root+'/plugin.json'),false)
   const plugin=json(root+'/.codex-plugin/plugin.json')
   assert.equal(plugin.name,entry.name)
+  assert.equal(plugin.name,'busy-clawd-for-codex')
+  assert.equal(plugin.interface.displayName,'Busy Clawd for Codex')
+  assert.equal(json('.agents/plugins/marketplace.json').name,'clawd-pets')
+  assert.equal(plugin.repository,'https://github.com/KaguraSayuki/'+plugin.name)
+  assert.ok(existsSync(resolve(root,plugin.onboardingSkill)))
+  assert.ok(existsSync(resolve(root,plugin.interface.logo)))
+  assert.equal(json('pet/pet.json').id,plugin.name)
+  assert.equal(json('pet/pet.json').displayName,plugin.interface.displayName)
+  assert.equal(json('package.json').name,plugin.name)
+  assert.ok(json('package.json').bin[plugin.name])
   assert.equal(plugin.version,json('package.json').version)
   const hooks=json(resolve(root,plugin.hooks)).hooks
   assert.deepEqual(Object.keys(hooks),['SessionStart','UserPromptSubmit'])
@@ -26,13 +36,13 @@ test('the marketplace installs a single compatible manifest and two nonblocking 
     assert.ok(command.timeout<=5)
   }
   const guide=readFileSync('README.md','utf8')
-  for(const term of ['SessionStart','UserPromptSubmit','Settings → Hooks','codex plugin marketplace upgrade busy-pets'])assert.ok(guide.includes(term))
+  for(const term of ['SessionStart','UserPromptSubmit','Settings → Hooks','codex plugin marketplace upgrade clawd-pets'])assert.ok(guide.includes(term))
 })
 test('the plugin ships the renderer, watcher and both Mac slices without package installation',()=>{
-  for(const name of ['index.html','style.css','web.js','mark.svg','live.mjs','Busy Codex.app/Contents/Info.plist']){
+  for(const name of ['index.html','style.css','web.js','mark.svg','live.mjs','Busy Clawd for Codex.app/Contents/Info.plist']){
     assert.ok(statSync(root+'/runtime/'+name).size>0)
   }
-  const host=readFileSync(root+'/runtime/Busy Codex.app/Contents/MacOS/BusyCodex')
+  const host=readFileSync(root+'/runtime/Busy Clawd for Codex.app/Contents/MacOS/BusyClawdForCodex')
   assert.equal(host.readUInt32BE(0),0xcafebabe)
   assert.equal(host.readUInt32BE(4),2)
   assert.deepEqual([host.readUInt32BE(8),host.readUInt32BE(28)].sort(),[0x1000007,0x100000c].sort())

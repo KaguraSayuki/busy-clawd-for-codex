@@ -11,13 +11,13 @@ import { CREWS } from './art/crews'
 import { terminal } from './terminal'
 import type { Doing } from './types'
 
-const help=`Busy Codex · animated companion for local Codex sessions
+const help=`Busy Clawd for Codex · animated companion for local Codex sessions
 
-busy-codex [desktop|terminal|install-pet|preview] [options]
+busy-clawd-for-codex [desktop|terminal|install-pet|preview] [options]
 
   desktop       Floating macOS companion (default on Mac, needs swiftc)
   terminal      Six rows in a separate terminal pane (default elsewhere)
-  install-pet   Add the native Busy Codex pet to CODEX_HOME/pets
+  install-pet   Add the native Busy Clawd for Codex pet to CODEX_HOME/pets
   preview       Open the offline wardrobe demo in your browser
 
   --demo        Run a simulated turn without reading any Codex sessions
@@ -47,11 +47,11 @@ function main(){
   if(cmd==='install-pet'){
     const dir=join(v.home||process.env.CODEX_HOME||join(homedir(),'.codex'),'pets')
     mkdirSync(dir,{recursive:true})
-    const target=join(dir,'busy-codex')
+    const target=join(dir,'busy-clawd-for-codex')
     if(existsSync(target))throw Error('Already present. Keeping existing pet at '+target)
     mkdirSync(target)
     for(const file of ['spritesheet.webp','pet.json'])copyFileSync(join(root,'pet',file),join(target,file),constants.COPYFILE_EXCL)
-    console.log('Installed '+target+'\nOpen your Codex pet picker and choose Busy Codex.')
+    console.log('Installed '+target+'\nOpen your Codex pet picker and choose Busy Clawd for Codex.')
     return
   }
   const html=join(dist,'index.html')
@@ -71,8 +71,8 @@ function main(){
   }
   if(cmd!=='desktop')throw Error(help)
   if(process.platform!=='darwin')throw Error('Desktop requires macOS. Try terminal or install-pet.')
-  const sources=['BusyCodex.swift','Composer.swift'].map(name=>join(root,'native',name))
-  const host=join(dist,'BusyCodex')
+  const sources=['BusyClawdForCodex.swift','Composer.swift'].map(name=>join(root,'native',name))
+  const host=join(dist,'BusyClawdForCodex')
   if(!existsSync(host)||sources.some(source=>statSync(host).mtimeMs<statSync(source).mtimeMs)){
     console.error('Building the macOS companion…')
     const result=spawnSync('swiftc',['-O',...sources,'-o',host],{stdio:'inherit'})

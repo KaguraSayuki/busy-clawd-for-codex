@@ -9,7 +9,7 @@ let server
 try {
   let state={...idle,act:'team',helpers:[1,2,3],born:3}
   const url=await new Promise((ok,fail)=>{
-    server=serveCrew(resolve('plugins/busy-codex/runtime'),()=>state,ok,()=>fail(Error('Local server stopped')))
+    server=serveCrew(resolve('plugins/busy-clawd-for-codex/runtime'),()=>state,ok,()=>fail(Error('Local server stopped')))
   })
   const page=await browser.newPage({viewport:{width:840,height:710}})
   const errors=[]
@@ -29,7 +29,7 @@ try {
   state={...idle,act:'code',task:'code'}
   await waitFor('Editing',0)
   assert.deepEqual(await (await fetch(new URL('state',url))).json(),state)
-  for(const path of ['/state','../state','live.mjs','BusyCodex','../hooks/hooks.json','%2e%2e%2foutside']){
+  for(const path of ['/state','../state','live.mjs','BusyClawdForCodex','../hooks/hooks.json','%2e%2e%2foutside']){
     assert.equal((await fetch(new URL(path,url))).status,404)
   }
   assert.equal((await fetch(new URL('state',url),{method:'POST'})).status,404)

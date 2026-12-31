@@ -1,0 +1,4 @@
+interface:
+  display_name: "Busy Clawd for Codex"
+  short_description: "Follow local chats or add Clawd to your pet picker"
+  default_prompt: "Use $busy-clawd-for-codex to add the Clawd pet to my local picker."

@@ -131,12 +131,12 @@ const looks:Record<string,Look>={
   headphones:{hat:'headphones'}, crown:{hat:'crown'}, santa:CREWS.workshop.him, space:CREWS.space.him
 }
 const counts=[6,8,8,4,5,8,6,6,6]
-const plugin='plugins/busy-codex/skills/busy-codex/assets'
+const plugin='plugins/busy-clawd-for-codex/skills/busy-clawd-for-codex/assets'
 mkdirSync('docs/pets',{recursive:true})
 for(const [slug,look] of Object.entries(looks)){
   const atlas=Buffer.alloc(1536*1872*4)
-  const id=slug==='classic'?'busy-codex':'busy-codex-'+slug
-  const displayName=slug==='classic'?'Busy Codex':'Busy Codex '+slug[0].toUpperCase()+slug.slice(1)
+  const id=slug==='clawd'?'busy-clawd-for-codex':'busy-clawd-for-codex-'+slug
+  const displayName=slug==='clawd'?'Busy Clawd for Codex':'Busy Clawd for Codex · '+slug[0].toUpperCase()+slug.slice(1)
   const dir=plugin+'/'+id
   mkdirSync(dir,{recursive:true})
   const frames=counts.map((count,row)=>Array.from({length:count},(_,i)=>pose(row,i,look,slug==='clawd')))

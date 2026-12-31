@@ -1,10 +1,10 @@
 {
-  "name": "busy-pets",
-  "interface": { "displayName": "Busy Pets" },
+  "name": "clawd-pets",
+  "interface": { "displayName": "Clawd Pets" },
   "plugins": [
     {
-      "name": "busy-codex",
-      "source": { "source": "local", "path": "./plugins/busy-codex" },
+      "name": "busy-clawd-for-codex",
+      "source": { "source": "local", "path": "./plugins/busy-clawd-for-codex" },
       "policy": { "installation": "AVAILABLE", "authentication": "ON_INSTALL" },
       "category": "Productivity"
     }

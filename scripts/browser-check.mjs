@@ -49,7 +49,7 @@ try{
       if(msg.prefs)window.savedCharacter=JSON.parse(msg.prefs).character
     }}}}
   })
-  await mac.goto(pathToFileURL('plugins/busy-codex/runtime/index.html').href)
+  await mac.goto(pathToFileURL('plugins/busy-clawd-for-codex/runtime/index.html').href)
   const character=mac.getByLabel('角色',{exact:true})
   const desk=()=>mac.evaluate(()=>{
     window.showSettings(true)

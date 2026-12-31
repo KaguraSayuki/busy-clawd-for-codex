@@ -7,26 +7,43 @@
     s: ['00000','00000','01111','11000','01110','00011','11110'],
     y: ['000000','000000','110011','110011','110011','110011','011111','000011','111110'],
     C: ['011110','110011','110000','110000','110000','110011','011110'],
+    l: ['1110','0110','0110','0110','0110','0110','0011'],
+    a: ['000000','000000','011110','000011','011111','110011','011111'],
+    w: ['00000000','00000000','11000011','11011011','11011011','11011011','01111110'],
+    f: ['00111','01100','11111','01100','01100','01100','01100'],
+    r: ['00000','00000','11011','11100','11000','11000','11000'],
     o: ['000000','000000','011110','110011','110011','110011','011110'],
     d: ['000011','000011','011111','110011','110011','110011','011111'],
     e: ['000000','000000','011110','110011','111111','110000','011111'],
     x: ['000000','000000','110011','011110','001100','011110','110011']
   }
   const wordmark=document.getElementById('wordmark')
-  wordmark.width=63;wordmark.height=10
-  const pen=wordmark.getContext('2d')
-  for (const shadow of [true,false]){
-    let start=0
-    for(const letter of 'Busy Codex'){
-      if(letter===' '){start+=2;continue}
-      pen.fillStyle=shadow?'#fff8ef':(start<27?'#17244c':'#b94725')
+  const label=document.querySelector('h1 span')
+  const words=label.textContent.trim().split(' ')
+  const letters=[]
+  let advance=0
+  for(const word of words){
+    const ink=word==='Clawd'?'#b94725':word==='for'?'#5c5182':'#17244c'
+    for(const letter of word){
       const rows=glyphs[letter]
+      letters.push({rows,ink,start:advance})
+      advance+=rows[0].length+1
+    }
+    advance+=3
+  }
+  wordmark.width=advance-4
+  wordmark.height=10
+  wordmark.style.setProperty('--units',wordmark.width)
+  const pen=wordmark.getContext('2d')
+  for(const shadow of [true,false]){
+    for(const {rows,ink,start} of letters){
+      pen.fillStyle=shadow?'#fff8ef':ink
       rows.forEach((line,y)=>[...line].forEach((v,x)=>{if(v==='1')pen.fillRect(start+x,y+Number(shadow),1,1)}))
-      start+=rows[0].length+1
     }
   }
+  label.parentElement.setAttribute('aria-label',label.textContent)
+  label.hidden=true
   wordmark.hidden=false
-  document.querySelector('h1 span').hidden=true
   const land=document.getElementById('land')
   function draw(){
     const mobile=land.offsetWidth<680

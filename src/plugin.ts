@@ -13,7 +13,7 @@ import type { Doing } from './types'
 const file = fileURLToPath(import.meta.url)
 const runtime = dirname(file)
 const home = resolve(process.env.CODEX_HOME || join(homedir(), '.codex'))
-const data = resolve(process.env.PLUGIN_DATA || join(home, 'busy-codex'))
+const data = resolve(process.env.PLUGIN_DATA || join(home, 'busy-clawd-for-codex'))
 const lock = join(data, 'crew.pid')
 const status = join(data, 'crew.json')
 const paused = join(data, 'paused')
@@ -94,7 +94,7 @@ function worker() {
         (!state.desks?.length && state.act!=='sleep' && Date.now()-latest > 30*60_000)) exit()
   },5_000)
   let pinned = false, parallel = false
-  const overlay = os === 'darwin' && process.env.BUSY_CODEX_DISPLAY !== 'browser'
+  const overlay = os === 'darwin' && process.env.BUSY_CLAWD_FOR_CODEX_DISPLAY !== 'browser'
   watch({home, pinCurrent:() => pinned, pendingMs:30 * 60_000,
     persistent:overlay ? persistentReader(home) : undefined,
     parallel:() => parallel, receipts:receiptReader(home,data)}, d => {
@@ -119,7 +119,7 @@ function worker() {
   if (!overlay) return browser()
   // LaunchServices gives the helper its own Accessibility identity. Exchange
   // the same JSON over a private, single-use Unix socket. No TCP listener.
-  const channel = mkdtempSync('/private/tmp/busy-codex.')
+  const channel = mkdtempSync('/private/tmp/busy-clawd-for-codex.')
   const address = join(channel,'crew')
   const cleanup = () => {
     remove(address)
@@ -155,8 +155,8 @@ function worker() {
   const timeout = setTimeout(exit,15_000)
   server.on('error',exit)
   server.listen(address, () => {
-    const args = ['-g','-n',join(runtime,'Busy Codex.app'),'--args','--plugin-bridge',address]
-    if (process.env.BUSY_CODEX_TEST === '1') args.push('--test')
+    const args = ['-g','-n',join(runtime,'Busy Clawd for Codex.app'),'--args','--plugin-bridge',address]
+    if (process.env.BUSY_CLAWD_FOR_CODEX_TEST === '1') args.push('--test')
     const launcher = spawn('/usr/bin/open',args,{stdio:'ignore'})
     launcher.on('error',exit)
     launcher.on('exit',code=>{ if(code && !connected) exit() })

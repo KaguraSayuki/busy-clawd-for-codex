@@ -123,12 +123,12 @@ async function* movie({outfit,desk}){
   }
 }
 
-const temp=mkdtempSync(join(tmpdir(),'busy-codex-'))
+const temp=mkdtempSync(join(tmpdir(),'busy-clawd-for-codex-'))
 mkdirSync(output,{recursive:true})
 try{
   for(const [theme,config] of Object.entries(themes)){
     const master=join(temp,'frames.mkv'), palette=join(temp,'palette.png')
-    const target=join(output,'Busy-Codex-'+theme)
+    const target=join(output,'Cloud-'+theme)
     const ff=spawn('ffmpeg',['-v','error','-y','-f','rawvideo','-s:v',width+'x'+height,
       '-pix_fmt','rgb24','-framerate',String(fps),'-i','pipe:0','-c:v','libx264rgb',
       '-preset','veryfast','-crf','0',master],{stdio:['pipe','ignore','inherit']})

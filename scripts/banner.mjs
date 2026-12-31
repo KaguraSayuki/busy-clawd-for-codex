@@ -33,13 +33,12 @@ try{
   await page.addStyleTag({content:`
     .sky{height:100vh}
     .scene,header,.picker,footer,.plugin{display:none}
-    #wordmark{width:567px}
-    h1{padding-top:48px}
+    #wordmark{width:calc(var(--units) * 8px)}
+    h1{padding-top:58px}
     .lead{font-size:25px;font-weight:500;margin-top:14px;color:#34304b}
     #team{position:absolute;inset:0}
     @media(min-height:600px){
-      h1{padding-top:110px}
-      #wordmark{width:693px}
+      h1{padding-top:116px}
       .lead{font-size:29px;margin-top:20px}
     }
   `})

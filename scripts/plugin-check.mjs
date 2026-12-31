@@ -10,7 +10,7 @@ import {promisify} from 'node:util'
 import {DatabaseSync} from 'node:sqlite'
 
 assert.equal(process.platform,'darwin','Run the native integration test on macOS')
-const temp=mkdtempSync(join(tmpdir(),'Busy Codex test '))
+const temp=mkdtempSync(join(tmpdir(),'Busy Clawd for Codex test '))
 const root=join(temp,'test plugin')
 const sessions=join(temp,'sessions')
 const data=join(temp,'plugin data')
@@ -33,14 +33,14 @@ const stop=async()=>{
   await until(s=>!s&&!existsSync(lock))
 }
 try{
-  cpSync('plugins/busy-codex',root,{recursive:true})
+  cpSync('plugins/busy-clawd-for-codex',root,{recursive:true})
   mkdirSync(sessions)
   mkdirSync(data)
   const {hooks}=JSON.parse(readFileSync(join(root,'hooks/hooks.json')))
   const trigger=async event=>{
     const {command}=hooks[event][0].hooks[0]
     const result=promisify(execFile)('/bin/sh',['-c',command],{cwd:temp,timeout:4500,
-      env:{HOME:temp,PATH:'/usr/bin:/bin',PLUGIN_DATA:data,PLUGIN_ROOT:root,CODEX_HOME:temp,BUSY_CODEX_TEST:'1'}})
+      env:{HOME:temp,PATH:'/usr/bin:/bin',PLUGIN_DATA:data,PLUGIN_ROOT:root,CODEX_HOME:temp,BUSY_CLAWD_FOR_CODEX_TEST:'1'}})
     result.child.stdin.end(JSON.stringify({prompt:'PRIVATE TEST PROMPT'}))
     const {stdout,stderr}=await result
     assert.equal(stdout+stderr,'')
