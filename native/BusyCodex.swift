@@ -194,6 +194,9 @@ private final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandle
         let pending = doing["question"] as? Bool == true
         if question != pending {
             question = pending
+            // A probe started before the reply must not restore the old card.
+            epoch += 1
+            measured?.card = nil
             if !isolated { updateAnchor() }
         }
         guard loaded else { return }
@@ -377,10 +380,10 @@ private final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandle
         guard !settings, trusted, precise, !probing else { return }
         if probe == nil { probe = ComposerProbe(pid: target.pid) }
         guard let probe else { return }
-        let generation = epoch, previous = measured?.box, split = sidePanel
+        let generation = epoch, previous = measured?.box, split = sidePanel, pending = question
         probing = true
         probeQueue.async { [weak self] in
-            let result = probe.measure(window: target.frame, previous: previous, split: split)
+            let result = probe.measure(window: target.frame, previous: previous, split: split, question: pending)
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 self.probing = false
