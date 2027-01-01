@@ -1,6 +1,6 @@
 {
   "name": "busy-clawd-for-codex",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "description": "Busy Clawd for Codex brings a pixel companion to each local Mac or Windows chat, with standalone pets and a terminal view.",
   "license": "MIT",
   "type": "module",
