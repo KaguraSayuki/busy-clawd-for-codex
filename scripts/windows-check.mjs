@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict'
 import {spawn} from 'node:child_process'
 import {once} from 'node:events'
-import {existsSync,mkdirSync,mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs'
+import {existsSync,mkdirSync,mkdtempSync,readFileSync,writeFileSync} from 'node:fs'
+import {rm} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join,resolve} from 'node:path'
 import frames from './windows-frames.cjs'
@@ -66,6 +67,9 @@ try{
   const timeout=setTimeout(()=>worker.kill(),9000)
   const [code]=await closed
   clearTimeout(timeout)
-  rmSync(home,{recursive:true,force:true,maxRetries:20,retryDelay:100})
+  // On Windows with Node 24.12, rmSync can silently leave a Unicode path.
+  // Keep testing such paths and verify that both Electron profiles are gone.
+  await rm(home,{recursive:true,maxRetries:20,retryDelay:100})
+  assert.ok(!existsSync(home),'Test profile was not removed: '+home)
   assert.equal(code,0)
 }
