@@ -6,7 +6,7 @@
 
 ## 安装桌面版
 
-**Windows 直接启动**　安装 Node.js 22.12 或更高版本（含 npm），双击仓库根目录的 [Busy Clawd for Codex.cmd](Busy%20Clawd%20for%20Codex.cmd)。第一次运行会安装 Electron 和 Koffi。桌宠使用 Windows 自带的 .NET Framework 编译定位助手，保存在 `%APPDATA%\Busy Clawd for Codex`。无需运行下方插件命令。
+**Windows 直接启动**　安装 Node.js 22.12 或更高版本（含 npm），解压[桌面版 ZIP](https://github.com/KaguraSayuki/busy-clawd-for-codex/releases/latest/download/busy-clawd-for-codex-desktop.zip)，双击解压目录里的 [Busy Clawd for Codex.cmd](Busy%20Clawd%20for%20Codex.cmd)。第一次运行会安装 Electron 和 Koffi。桌宠使用 Windows 自带的 .NET Framework 编译定位助手，保存在 `%APPDATA%\Busy Clawd for Codex`。无需运行下方插件命令。
 
 **插件自动启动**　安装 Git 和 Codex CLI 后，在终端运行以下两条命令。仓库已包含适用于 Apple Silicon 和 Intel 的 macOS 程序，无需自行编译。
 

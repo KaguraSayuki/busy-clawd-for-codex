@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <a href="#install">安装桌面版</a> · <a href="#actions">动作图鉴</a> · <a href="#pets">下载独立宠物</a> · <a href="DESKTOP.zh-CN.md">中文设置指南</a> · <a href="ADVANCED.md">English guide</a>
+  <a href="https://github.com/KaguraSayuki/busy-clawd-for-codex/releases/latest">下载正式版</a> · <a href="#install">安装桌面版</a> · <a href="#actions">动作图鉴</a> · <a href="#pets">下载独立宠物</a> · <a href="DESKTOP.zh-CN.md">中文设置指南</a> · <a href="ADVANCED.md">English guide</a>
 </p>
 
 装上 **Busy Clawd for Codex**，Clawd 就会坐在 Mac 或 Windows 的 Codex 输入框上沿。一个对话在读代码，另一个在跑测试，两只 Clawd 就各忙各的。叫来子代理时，小助手也会搬着电脑加入。等你读完所有回复，桌边就留下一只待机的 Clawd。
@@ -139,7 +139,7 @@
 
 ### Windows 浮窗
 
-安装 Node.js 22.12 或更高版本（含 npm），下载并解压本仓库或用 Git 克隆。双击根目录的 **[Busy Clawd for Codex.cmd](Busy%20Clawd%20for%20Codex.cmd)**。首次启动会通过 npm 和 Electron 官方下载源安装本地运行依赖，之后直接启动。无需手动编译、修改客户端或启用 Hooks。
+安装 Node.js 22.12 或更高版本（含 npm），下载并完整解压[桌面版 ZIP](https://github.com/KaguraSayuki/busy-clawd-for-codex/releases/latest/download/busy-clawd-for-codex-desktop.zip)，也可以用 Git 克隆本仓库。双击根目录的 **[Busy Clawd for Codex.cmd](Busy%20Clawd%20for%20Codex.cmd)**。首次启动会通过 npm 和 Electron 官方下载源安装本地运行依赖，之后直接启动。无需手动编译、修改客户端或启用 Hooks。
 
 - 回到 Codex 窗口即可看到 Clawd。支持旧版 Codex.exe 和新版 OpenAI.Codex 包中的 ChatGPT.exe。切到其他应用会自动隐藏。
 - 默认开启 **实时跟随输入框**。右键桌宠或系统托盘图标，看到「输入框上沿 · 实时贴靠」即已测得输入框外框。可在同一菜单选择 **大小 1×、1.5×、2×、3× 或 4×**，重启后保留选择。单击托盘图标可打开设置与衣柜。
