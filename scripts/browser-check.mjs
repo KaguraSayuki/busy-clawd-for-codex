@@ -72,6 +72,27 @@ try{
     })
     assert.ok(rgb.includes({cloud:0x819fff,peach:0xfa9867,clawd:0xd97757}[id]),label)
   }
+  const poses=await mac.evaluate(()=>{
+    window.showSettings(false)
+    const c=document.getElementById('actor')
+    const visible=rgb=>{
+      const data=c.getContext('2d').getImageData(0,0,c.width,c.height).data
+      for(let i=0;i<data.length;i+=4)
+        if(data[i+3] && ((data[i]<<16)+(data[i+1]<<8)+data[i+2])===rgb)return true
+      return false
+    }
+    const state={act:'command',task:'command',persistent:true,computer:2,helpers:[],born:0}
+    const step=(d,n)=>{ for(let i=0;i<n;i++)window.updateDoing(d) }
+    step({...state,reactions:[{kind:'oops',mini:false,id:1}]},46)
+    const miss=visible(0xf65b53)&&visible(0xbd97ed)
+    step({...state,act:'compact',isCompacted:false},41)
+    const fold=visible(0xfff8e6)&&!visible(0xf65b53)
+    step({...state,act:'compact',isCompacted:true,reactions:[{kind:'summary',mini:false,id:2}]},44)
+    const summary=visible(0xfff8e6)&&visible(0xbd97ed)
+    return {miss,fold,summary}
+  })
+  assert.deepEqual(poses,{miss:true,fold:true,summary:true})
+  await desk()
   if(process.argv[4])await mac.screenshot({path:process.argv[4],omitBackground:true})
   assert.deepEqual(errors,[])
   console.log('Mac wardrobe switched between Clawd, Blue cloud and Peach cloud with distinct rendered colours.')

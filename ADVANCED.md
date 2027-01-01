@@ -13,24 +13,26 @@ codex plugin marketplace add KaguraSayuki/busy-clawd-for-codex
 codex plugin add busy-clawd-for-codex@clawd-pets
 ```
 
-Review **SessionStart** and **UserPromptSubmit** under **Settings → Hooks** or `/hooks`. If you trust them, send a message in a local chat. Right-click the desktop companion and open **Settings → Wardrobe → Character** (设置 → 衣柜 → 角色) to switch between Clawd, Blue cloud and Peach cloud.
+Review **SessionStart**, **UserPromptSubmit**, **PreCompact** and **PostCompact** under **Settings → Hooks** or `/hooks`. If you trust them, send a message in a local chat. Right-click the desktop companion and open **Settings → Wardrobe → Character** (设置 → 衣柜 → 角色) to switch between Clawd, Blue cloud and Peach cloud.
 
 For a standalone pet without hooks, [download Clawd](https://raw.githubusercontent.com/KaguraSayuki/busy-clawd-for-codex/main/docs/pets/busy-clawd-for-codex.zip). Extract the `busy-clawd-for-codex` folder under `~/.codex/pets/` or `$CODEX_HOME/pets/`. Refresh **Settings → Pets**, choose **Busy Clawd for Codex** and use `/pet`. [Seven cloud pets](README.md#pets) remain available.
 
 ## Automatic startup
 
-The plugin includes [two command hooks](plugins/busy-clawd-for-codex/hooks/hooks.json). Each one starts a short check in the background. They discard the hook input, including any prompt text. The first check starts one local watcher per plugin data directory. Further checks reuse that watcher. There is no login item, shell configuration or scheduled job.
+The plugin includes [four asynchronous hooks](plugins/busy-clawd-for-codex/hooks/hooks.json). SessionStart and UserPromptSubmit discard their input and start or reuse one watcher per plugin data directory. PreCompact and PostCompact signal that watcher when a manual or automatic compaction starts or ends. Neither launches another window. There is no login item, shell configuration or scheduled job.
 
-- **Nothing appeared?** Open **Settings → Hooks** or `/hooks`. Both Busy Clawd for Codex entries should be enabled and trusted. After a CLI install, you may need to reopen the desktop app. Send a message in a fresh local chat. Command hooks need a supported local client and a workspace that permits them.
+- **Nothing appeared?** Open **Settings → Hooks** or `/hooks`. Check that the two startup entries are enabled and trusted. After a CLI install, you may need to reopen the desktop app. Send a message in a fresh local chat. Command hooks need a supported local client and a workspace that permits them.
 - **Only one companion?** The native pet picker and gallery install only a single pet. To see the crew, install the plugin, review the hooks and ask Codex to use subagents. Under **Motion**, check the agent limit and reduced motion. The crew follows work recorded on this machine, including local persistent chats. Look for little laptops on either side of the central progress indicator. A helper with a recent open tool call stays visible across parent turns. When it finishes, it leaves even if the main chat keeps working.
 - **Mac** uses a bundled, ad hoc signed universal WebKit host built from [Swift source](native/BusyClawdForCodex.swift). It is not Apple-notarized. If macOS blocks launch, leave the security settings in place. The plugin stays hidden if the host cannot start. Set `BUSY_CLAWD_FOR_CODEX_DISPLAY=browser` in the launching environment to opt into the local browser view.
 - **Windows** requires Node.js 22.12+ and npm for the overlay. Double-click **Busy Clawd for Codex.cmd** in the checkout. It installs the locked Electron and Koffi dependencies on first use, then starts the bundled worker. For automatic startup run `npm run setup` in the installed plugin’s `runtime/windows` directory. Without those dependencies the hooks open the local browser. Set `BUSY_CLAWD_FOR_CODEX_DISPLAY=browser` to force browser mode. The overlay uses Windows UI Automation to measure the composer and keeps the baseline aligned at fractional display scales. It builds the helper with the system .NET Framework compiler on first use. Use the tray icon for settings or to quit.
 - **Linux** uses the local browser with Node.js 20+ and a graphical session with `xdg-open`.
 - **Parallel conversations on Mac and Windows** get separate main companions by default. The right-click menu and Motion settings share this option. Pinning takes priority. The desktop watcher checks local read receipts in `state_5.sqlite` in read-only mode. Unread companions stay until read or archived. See the [desktop guide](DESKTOP.zh-CN.md) for details.
-- **Persistent Clawd** wears a floating Möbius halo on both desktop platforms. Toggle it in Motion. A timed `clock.sleep` of at least five seconds puts that companion to sleep. Its violet halo turns gray and glows more slowly until the wait ends. It stays visible through the wait, up to twelve hours. Tapping to wave does not interrupt the timer. The desktop watcher falls back to the local thread’s reasoning effort if the latest log tail lacks the turn context.
-- **Pause or remove** with **Quit Busy Clawd for Codex** in the desktop menu or close the browser view. A closed tab times out after about two minutes. Quit pauses prompt launches until a new session. The watcher stops after 30 minutes without state changes unless it still has active or unread parallel desks or a pending Persistent sleep. To prevent future launches disable both hooks, or run `codex plugin remove busy-clawd-for-codex@clawd-pets`. Quit any open crew as well. Your native pets stay installed.
+- **Persistent Clawd** wears a floating Möbius halo on both desktop platforms. Toggle it in Motion. A timed `clock.sleep` of at least five seconds puts that companion to sleep. Its violet halo turns gray and floats more slowly until the wait ends. It stays visible through the wait, up to twelve hours. Tapping to wave does not interrupt the timer. The desktop watcher falls back to the local thread’s reasoning effort if the latest log tail lacks the turn context.
+- **Pause or remove** with **Quit Busy Clawd for Codex** in the desktop menu or close the browser view. A closed tab times out after about two minutes. Quit pauses prompt launches until a new session. The watcher stops after 30 minutes without state changes unless it still has active or unread parallel desks or a pending Persistent sleep. To prevent future launches disable the startup hooks, or run `codex plugin remove busy-clawd-for-codex@clawd-pets`. Quit any open crew as well. Your native pets stay installed.
 
 ## Standalone development and terminal mode
+
+To preview a source change on Windows, run `npm run build`, quit the running tray companion and launch `Busy Clawd for Codex.cmd` from the checkout. The new Electron window loads the rebuilt page. ChatGPT can stay open. The installed marketplace plugin on either platform reads its own versioned copy. To test that copy, update the package and plugin versions together, reinstall, review any changed hooks and restart just the companion.
 
 Use [Node.js](https://nodejs.org/) 22.12 or newer. Building the Mac overlay requires Apple's Swift compiler. Run `xcode-select --install` if you need the Command Line Tools.
 
@@ -64,10 +66,24 @@ The terminal uses the original cloud. Try `--crew classic`, `--crew workshop` or
 </tr>
 <tr>
 <td align="center"><img src="docs/reply.gif" alt="Writing a reply" width="100%"><br><b>Writing a reply</b><br>Lines fill the page during an update or an answer.</td>
-<td align="center"><img src="docs/compact.gif" alt="Making room" width="100%"><br><b>Making room</b><br>Clawd jumps on the page to fit more context into the chat.</td>
+<td align="center"><img src="docs/compact.gif" alt="Making room" width="100%"><br><b>Making room</b><br>Clawd folds a long transcript into a booklet, then stamps it with a check.</td>
 <td align="center"><img src="docs/done.gif" alt="Turn finished" width="100%"><br><b>Turn finished</b><br>Clawd cheers. Read the reply to see how it went.</td>
 </tr>
 </table>
+
+With PreCompact and PostCompact enabled, the press keeps folding until compaction ends. A client that records only the completion shows one finishing cycle.
+
+### When a command goes wrong
+
+<table>
+<tr>
+<td align="center" width="33%"><img src="docs/actions/oops.gif" alt="Command failed" width="100%"><br><b>Command failed</b><br>A spinning red X leaps out of the screen, squashes Clawd and bounces away.</td>
+<td align="center" width="33%"><img src="docs/actions/shield.gif" alt="Another failure" width="100%"><br><b>Another failure</b><br>Clawd lifts the Esc key and bats the X back into the screen.</td>
+<td align="center" width="33%"><img src="docs/actions/fixed.gif" alt="Retry succeeded" width="100%"><br><b>Retry succeeded</b><br>A green check, a little jump and a shower of confetti.</td>
+</tr>
+</table>
+
+Foreground commands and the small background terminal share these gestures. Consecutive failures within 30 seconds or another failure of the same command bring out the key. A successful retry must match a failed command and working directory in the same turn. Cancellations and declined commands skip the red X.
 
 ### Parallel chats and Persistent mode
 
@@ -205,6 +221,8 @@ Choose `--style blocks` for terminals with Unicode octants or `--style quarters`
 ## How live activity works
 
 The plugin and standalone companions read recent local JSONL session logs under `$CODEX_HOME/sessions` (normally `~/.codex/sessions`). They prioritize active groups of agents over unrelated solo chats and keep a working group together while different windows receive updates. The newest active chat wins when no agents are running. In standalone mode, pass `--cwd /path/to/project` or `--session THREAD_ID`. Use `--home PATH` for a different Codex home.
+
+The watcher matches retries with a bounded set of command fingerprints in memory for the current turn. Compaction hooks create single-use empty markers in the plugin data directory. A filename contains a hash of the session and turn IDs, the phase and the time. The watcher removes the markers on its next poll. It sends only animation cues to the overlay.
 
 Session records can contain prompts, code and tool output. Busy Clawd for Codex parses recent records locally and sends only animation state to the renderer. It stores no transcript and leaves Codex configuration and logs untouched. The plugin keeps a process ID, live action category, helper counts, placement mode and optional pause marker in its private data directory. The Windows worker sends animation state to its child process through an inherited IPC pipe. The Mac plugin exchanges animation state over a private single-use Unix socket. The browser view binds only to `127.0.0.1` on a random port, with a per-launch random URL. It serves only the four UI assets and animation state. Neither renderer uploads session content. The overlay uses window bounds and optionally queries the role, parent and bounds of Codex controls. It never requests text or performs actions via Accessibility. Geometry stays in memory.
 

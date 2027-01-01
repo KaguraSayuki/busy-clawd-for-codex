@@ -1,7 +1,9 @@
 import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, readdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve, toNamespacedPath } from 'node:path'
-import type { Act, Cut, Desk, Doing, Mail, OwnWork, Shell, Spent } from './types'
+import type { Act, Cut, Desk, Doing, Mail, OwnWork, Reaction, Shell, Spent } from './types'
+import { CommandResults, outcome } from './command-results'
+import type { compactReader } from './compaction'
 import type { Receipts } from './receipts'
 
 export type WatchOptions = {
@@ -11,6 +13,7 @@ export type WatchOptions = {
   parallel?: () => boolean
   receipts?: (now: number) => Receipts | undefined
   persistent?: (id: string, turn: string, now: number) => boolean
+  compaction?: ReturnType<typeof compactReader>
   pendingMs?: number
 }
 const POLL = 350
@@ -78,6 +81,9 @@ type Track = {
   activity: number; turn: number; prompted?: number; nested: boolean
   active: boolean; act: Act; task: OwnWork | null; computer: number; until: number
   foreground?: boolean; spent?: Spent; cut?: Cut; compacted?: boolean
+  results?: CommandResults
+  reactions?: (Reaction & {at:number})[]
+  compactAt?: number
   openCalls: Map<string, boolean>
   jobs?: Map<string, number>
   closedJobs?: Map<string, number>
@@ -103,9 +109,29 @@ function clockSleep(p: Fields, at: number, now: number) {
   }
 }
 
+function react(t: Track, kind: Reaction['kind'], mini: boolean, at: number, now: number, nextEvent: () => number) {
+  if (now - at >= SHELL_RESULT_MS) return
+  t.reactions = [...(t.reactions?.slice(-2) ?? []), {id:nextEvent(),kind,mini,at}]
+}
+
+// The host and rollout can both report the same compaction. Suppress echoes
+// and a late asynchronous start that arrives just after the finish.
+function compact(t: Track, done: boolean, at: number, now: number, nextEvent: () => number) {
+  if (t.compactAt && (at < t.compactAt || (t.compacted && at - t.compactAt < 1500))) return
+  t.compactAt = at
+  t.compacted = done
+  t.latest = Math.max(t.latest,at)
+  t.activity = at
+  t.active = true
+  t.act = 'compact'
+  t.until = at + (done ? 3000 : STALE)
+  delete t.sleep
+  if (done) react(t,'summary',false,at,now,nextEvent)
+}
+
 // Track the work at the desk separately from the current pose. Most commands
 // start and finish within one disk flush, so leave the screen visible briefly.
-function consume(t: Track, record: Fields, now: number, nextMail: () => number) {
+function consume(t: Track, record: Fields, now: number, nextEvent: () => number) {
   const p = fields(record.payload)
   const kind = str(p.type)
   const stamp = Date.parse(str(record.timestamp))
@@ -127,12 +153,15 @@ function consume(t: Track, record: Fields, now: number, nextMail: () => number) 
   if (record.type === 'turn_context') {
     const turn = str(p.turn_id)
     if (turn && t.turnID && turn !== t.turnID) return
+    t.turnID ||= turn
     if (typeof p.effort === 'string') {
-      t.turnID ||= turn
       t.persistent = p.effort === 'persistent'
     }
     return
   }
+  // The initial 512 KiB tail of a large session may begin well after both
+  // task_started and turn_context. Desktop item records repeat the turn id.
+  if (record.type === 'event_msg' && !t.turnID) t.turnID = str(p.turn_id)
   t.latest = Math.max(t.latest, time)
   const clearCalls = () => {
     t.openCalls.clear()
@@ -140,6 +169,9 @@ function consume(t: Track, record: Fields, now: number, nextMail: () => number) 
     delete t.foreground
     delete t.jobs
     delete t.closedJobs
+    delete t.results
+    delete t.reactions
+    delete t.compactAt
     delete t.shell
     delete t.shellUntil
   }
@@ -174,28 +206,30 @@ function consume(t: Track, record: Fields, now: number, nextMail: () => number) 
     const pid = typeof item.process_id === 'number' ? String(item.process_id) : str(item.process_id)
     // The final poll can yield the same handle just after the exit record.
     // Keep a short, bounded memory of exits so it cannot restart the job.
-    if (t.active && /^\d{1,16}$/.test(pid)) {
+    const call = str(item.id) || str(item.call_id)
+    const handle = /^\d{1,16}$/.test(pid) ? pid : call ? 'call:' + call : ''
+    if (!t.active && t.act !== 'idle') return true
+    if (handle) {
       t.closedJobs ??= new Map()
-      if ((t.closedJobs.get(pid) ?? 0) > time) return true
+      if ((t.closedJobs.get(handle) ?? 0) > time) return true
       if (t.closedJobs.size >= 64) t.closedJobs.delete(t.closedJobs.keys().next().value!)
-      t.closedJobs.set(pid, time + SHELL_RESULT_MS)
+      t.closedJobs.set(handle, time + SHELL_RESULT_MS)
     }
-    if (!t.jobs?.delete(pid)) {
+    const mini = !!t.jobs?.delete(pid)
+    const result = outcome(item)
+    t.results ??= new CommandResults()
+    const kind = t.results.finish(item, result, time, mini, !t.jobs?.size)
+    if (!mini) {
       delete t.foreground
-      // A late exit must not revive a turn after a stop or an error.
-      return !t.active && t.act !== 'idle'
+      if (kind) react(t,kind,false,time,now,nextEvent)
+      return false
     }
     t.activity = time
-    const status = str(item.status).toLowerCase()
-    const result = /cancel|abort|stop|interrupt/.test(status) ? 'stopped'
-      : /fail|error|declin/.test(status) || (typeof item.exit_code === 'number' && item.exit_code !== 0) ? 'failed'
-      : item.exit_code === 0 || status === 'completed' || status === 'succeeded' ? 'completed' : 'stopped'
-    // One miniature terminal represents the whole batch. Only show a green
-    // check when every tracked command succeeded, regardless of exit order.
     if (result === 'failed' || !t.shell || t.shell === 'completed') t.shell = result
-    if (!t.jobs.size) {
+    if (!t.jobs?.size) {
       delete t.jobs
       t.shellUntil = time + SHELL_RESULT_MS
+      if (kind && (kind !== 'fixed' || t.shell === 'completed')) react(t,kind,true,time,now,nextEvent)
     }
     return true
   }
@@ -207,11 +241,10 @@ function consume(t: Track, record: Fields, now: number, nextMail: () => number) 
     t.agents.set(id, { active: /^(started|running|pending_init|pendinginit|resumed|in_progress)$/.test(status), at: time, ...(cut && { cut }) })
   }
   const send = (way: Mail['way'], target?: string) => {
-    if (now - time < 2500) t.mail = [...t.mail.slice(-3), { id: nextMail(), way, ...(target && { target }) }]
+    if (now - time < 2500) t.mail = [...t.mail.slice(-3), { id: nextEvent(), way, ...(target && { target }) }]
   }
   if (record.type === 'compacted' || kind === 'compaction' || kind === 'context_compacted') {
-    t.compacted = true
-    show('compact', 3000)
+    compact(t,true,time,now,nextEvent)
     return
   }
   if (record.type === 'response_item') {
@@ -257,6 +290,7 @@ function consume(t: Track, record: Fields, now: number, nextMail: () => number) 
           if (jobs.length) {
             if (!t.jobs) {
               t.jobs = new Map()
+              t.results?.resetBatch()
               delete t.shell
               delete t.shellUntil
             }
@@ -403,7 +437,7 @@ function consume(t: Track, record: Fields, now: number, nextMail: () => number) 
         case 'FileChange': work('code', done); break
         case 'ImageView': work('read', done); break
         case 'McpToolCall': work(tool(str(item.tool), item.server), done); break
-        case 'ContextCompaction': t.compacted = done; show('compact', 3000); break
+        case 'ContextCompaction': compact(t,done,time,now,nextEvent); break
         case 'AgentMessage': work('reply'); break
       }
       break
@@ -448,7 +482,7 @@ function fresh(t: Track, now: number, limit: number) {
   return t.active && now - t.activity <= (pending(t) ? limit : HELPER_FRESH)
 }
 
-function update(path: string, previous: Track | undefined, now: number, nextMail: () => number, limit: number) {
+function update(path: string, previous: Track | undefined, now: number, nextEvent: () => number, limit: number) {
   const info = lstatSync(path, { throwIfNoEntry: false })
   if (!info?.isFile()) return
   const old = now - rolloutTime(info) > STALE
@@ -495,7 +529,7 @@ function update(path: string, previous: Track | undefined, now: number, nextMail
     // including when a multibyte UTF-8 character spans two writes.
     let pos = offset > t.offset ? buf.indexOf(10) + 1 : 0
     for (let end; (end = buf.indexOf(10, pos)) !== -1; pos = end + 1) {
-      consume(t, parse(buf.toString('utf8', pos, end)), now, nextMail)
+      consume(t, parse(buf.toString('utf8', pos, end)), now, nextEvent)
       t.offset = offset + end + 1
     }
     if (recover && !t.sleep) return
@@ -504,7 +538,7 @@ function update(path: string, previous: Track | undefined, now: number, nextMail
 }
 
 type Root = Pick<Track, 'id' | 'cwd' | 'latest' | 'mtime' | 'turn' | 'prompted' | 'activity' | 'agents' | 'mail' | 'active' | 'act' |
-  'until' | 'task' | 'question' | 'computer' | 'compacted' | 'jobs' | 'shell' | 'spent' | 'turnID' | 'persistent' | 'sleep'>
+  'until' | 'task' | 'question' | 'computer' | 'compacted' | 'reactions' | 'jobs' | 'shell' | 'spent' | 'turnID' | 'persistent' | 'sleep'>
 
 // Resolve a close or failure before ranking sessions. Otherwise a finished agent
 // can keep its parent selected when another chat still has real work to show.
@@ -575,8 +609,8 @@ export function watch(options: WatchOptions, emit: (doing: Doing) => void): () =
   const ids = new Map<string, number>()
   const seats = new Map<string, {seat: number; fromWork: boolean}>()
   let nextSeat = 0
-  let born = 0, mail = 0, lastScan = 0, previous = '', current = ''
-  const nextMail = () => ++mail
+  let born = 0, sequence = 0, lastScan = 0, previous = '', current = ''
+  const nextEvent = () => ++sequence
   const number = (key: string) => {
     if (!ids.has(key)) {
       if (ids.size >= 512) ids.delete(ids.keys().next().value ?? '')
@@ -606,12 +640,21 @@ export function watch(options: WatchOptions, emit: (doing: Doing) => void): () =
         else tracks.delete(path)
       }
     }
+    const signal = options.compaction?.(now)
     const persistent = (id: string, root?: Root, turn = root?.turnID) =>
       root?.persistent ?? options.persistent?.(id, turn || String(root?.turn ?? 0), now)
     for (const path of paths) {
       try {
-        const t = update(path, tracks.get(path), now, nextMail, limit)
+        const t = update(path, tracks.get(path), now, nextEvent, limit)
         if (!t) { tracks.delete(path); continue }
+        if (t.reactions) {
+          if (!previous) delete t.reactions
+          else t.reactions = t.reactions.filter(event => now - event.at < SHELL_RESULT_MS)
+        }
+        if (signal && t.turnID && !t.parent) {
+          const mark = signal(t.id,t.turnID)
+          if (mark && t.active && mark.at >= t.turn) compact(t,mark.phase === 'post',mark.at,now,nextEvent)
+        }
         if (t.closedJobs) {
           for (const [id, until] of t.closedJobs) if (now >= until) t.closedJobs.delete(id)
           if (!t.closedJobs.size) delete t.closedJobs
@@ -666,6 +709,7 @@ export function watch(options: WatchOptions, emit: (doing: Doing) => void): () =
       return { act, task: act === 'idle' || act === 'sleep' ? null : root.task, computer: root.computer, born,
         ...(isPersistent && {persistent:true}),
         helpers: helpers.sort((a, b) => a - b), cut, tiny, mail: notes, isCompacted: root.compacted,
+        ...(root.reactions?.length && {reactions:root.reactions.map(({id,kind,mini}) => ({id,kind,mini}))}),
         shell: root.jobs ? 'running' : root.shell, spent: act === 'spent' ? root.spent : undefined,
         ...(root.question && {question:true}) }
     }

@@ -42,7 +42,7 @@
         <svg width="18" height="18" viewBox="0 0 20 20" stroke="currentColor" stroke-linecap="round" stroke-width="2" fill="none"><path d="M5 15 15 5M5 5h10v10"/></svg>
       </a>
       </div>
-      <p id="crew-note">Crew setup opens a draft in Codex. Send it, then review two hooks. <a href="#plugin">Setup help</a></p>
+      <p id="crew-note">Crew setup opens a draft in Codex. Send it, then review the four hooks. <a href="#plugin">Setup help</a></p>
       <p id="how" role="status" hidden></p>
       <noscript>Enable JavaScript to preview all eight looks, or install Clawd using the button above.</noscript>
       <details id="other">
@@ -64,13 +64,13 @@
       <a class="primary open-crew" href="#setup"><img src="clawd.png" width="30" height="30" alt="">Set up in Codex ↗</a>
       <p class="hint" id="crew-status" role="status">Review the draft in a local chat and press <b>Send</b>.</p>
       <h3>Enable automatic launch</h3>
-      <p>After installation, open <b>Settings → Hooks</b> or type <code>/hooks</code> in the CLI. Review <b>SessionStart</b> and <b>UserPromptSubmit</b> under <b>busy-clawd-for-codex@clawd-pets</b>. If you trust both, enable them. Your next local prompt starts the crew.</p>
+      <p>After installation, open <b>Settings → Hooks</b> or type <code>/hooks</code> in the CLI. Under <b>busy-clawd-for-codex@clawd-pets</b>, review <b>SessionStart</b> and <b>UserPromptSubmit</b> for startup, plus <b>PreCompact</b> and <b>PostCompact</b> for the paper-folding animation. Enable the hooks you trust. Your next local prompt can start the crew.</p>
       <p>Ask Codex to use two subagents in parallel to see helpers join. If the hooks are missing, reopen the app after your work finishes.</p>
       <h3>Already added the Clawd Pets marketplace?</h3>
       <p><a id="open-plugin" href="codex://plugins/install/busy-clawd-for-codex?marketplace=clawd-pets">Open the plugin in Codex ↗</a> to install or view it directly.</p>
       <h2>Other ways to install</h2>
       <p>If the app didn’t open, copy the same request into a local Codex chat.</p>
-      <div class="copy"><p id="setup">Install the Busy Clawd for Codex live crew from KaguraSayuki/busy-clawd-for-codex using the Codex CLI. Add or update the clawd-pets marketplace from that repository and install busy-clawd-for-codex@clawd-pets. Leave my pets and hook approvals unchanged. Show me where to review both hooks.</p><button type="button" id="copy-setup">Copy install prompt</button></div>
+      <div class="copy"><p id="setup">Install the Busy Clawd for Codex live crew from KaguraSayuki/busy-clawd-for-codex using the Codex CLI. Add or update the clawd-pets marketplace from that repository and install busy-clawd-for-codex@clawd-pets. Leave my pets and hook approvals unchanged. Show me where to review the four hooks.</p><button type="button" id="copy-setup">Copy install prompt</button></div>
       <p>Or run these commands with Git and the Codex CLI.</p>
       <div class="copy"><pre id="commands">codex plugin marketplace add KaguraSayuki/busy-clawd-for-codex
 codex plugin add busy-clawd-for-codex@clawd-pets</pre><button type="button" id="copy">Copy commands</button></div>

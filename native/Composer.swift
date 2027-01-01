@@ -13,7 +13,8 @@ struct Composer: Equatable {
     var centerGap: CGFloat? = nil
     var edge: CGRect { card ?? box }
 
-    static func estimate(in window: CGRect, sidePanel: Bool, question: Bool, stacked: Bool = false) -> Composer {
+    static func estimate(in window: CGRect, sidePanel: Bool, question: Bool, stacked: Bool = false,
+                         acquiring: Bool = false) -> Composer {
         let left: CGFloat = window.width > 920 ? 260 : 0
         let right: CGFloat = sidePanel && window.width > 900 ? (window.width - left) / 2 + 24 : 0
         let column = window.width - left - right
@@ -21,11 +22,23 @@ struct Composer: Equatable {
         let x = window.minX + left + (column - width) / 2
         // 44pt single-line control, 16pt bottom inset. The inline question
         // card has its own upper edge, 8pt above the composer at its bottom.
-        let height: CGFloat = (stacked || sidePanel) && !question ? 98 : 44
+        let height: CGFloat = (acquiring || stacked || sidePanel) && !question ? 98 : 44
         let box = CGRect(x: x, y: window.maxY - 16 - height, width: width, height: height)
         let card = question && window.height > 310
             ? CGRect(x: x, y: box.minY - 161, width: width, height: 153) : nil
         return Composer(box: box, card: card)
+    }
+
+    // A Space change can expose the 44 pt footer before the editor returns.
+    // Accept a taller row only from an editor in this column with the same
+    // bottom edge. A text field in the transcript or preview is not evidence.
+    static func rowAboveFooter(_ row: CGRect, evidence: [Control], in window: CGRect) -> CGRect? {
+        guard row.height <= 50, let field = editor(evidence, in: window),
+              field.maxY <= row.minY + 8, field.minX >= row.minX - 2, field.maxX <= row.maxX + 2,
+              let box = input(evidence, in: window, previous: row), box.height >= 74,
+              abs(box.minX - row.minX) <= 6, abs(box.maxX - row.maxX) <= 6,
+              abs(box.maxY - row.maxY) <= 3 else { return nil }
+        return box
     }
 
     // The editor is only one row of the composer. While typing, its hit target
@@ -337,6 +350,18 @@ func verifyGeometry() {
     let expanded = Control(role: "AXTextArea", rect: CGRect(x: 341, y: 1191, width: 710, height: 40))
     precondition(Composer.input([inline, Control(role: "AXGroup", rect: one.box)], in: w) == one.box)
     precondition(Composer.input([expanded, Control(role: "AXGroup", rect: two.box)], in: w) == two.box)
+    // Full-screen, 2056 x 1290. The chat returns a toolbar before its editor.
+    let stacked = Composer.estimate(in: w, sidePanel: false, question: false, stacked: true)
+    let returning = Composer.estimate(in: w, sidePanel: false, question: false, stacked: false, acquiring: true)
+    precondition(returning == stacked)
+    precondition(Composer.estimate(in: w, sidePanel: false, question: true, acquiring: true) == ask)
+    precondition(stacked.box.minY == 1176 && one.box.minY - stacked.box.minY == 54)
+    let field = Control(role: "AXTextArea", rect: CGRect(x: 802, y: 1191, width: 712, height: 32))
+    precondition(Composer.rowAboveFooter(one.box, evidence: [field], in: w) == stacked.box)
+    precondition(Composer.rowAboveFooter(one.box, evidence: [field, Control(role: "AXGroup", rect: stacked.box)], in: w) == stacked.box)
+    precondition(Composer.rowAboveFooter(one.box, evidence: [inline], in: w) == nil)
+    precondition(Composer.rowAboveFooter(one.box, evidence: [expanded], in: w) == nil)
+    precondition(Composer.rowAboveFooter(one.box, evidence: [], in: w) == nil)
     let search = Control(role: "AXTextField", rect: CGRect(x: 1308, y: 345, width: 580, height: 50))
     precondition(Composer.input([search], in: w) == nil)
     let card = one.withOverlays([Control(role: "AXGroup", rect: ask.edge)], in: w, question: true)
@@ -639,6 +664,28 @@ final class ComposerProbe {
         func sample(_ p: CGPoint, limit: Int = 9) -> [Hit] {
             guard inBudget, w.contains(p) else { return [] }
             return chain(from: hit(p), limit: limit)
+        }
+        // A plausible cached toolbar can stay alive after a Space switch.
+        // Re-hit the text row even when the toolbar still passes validBox.
+        if !question, let row = body ?? fallback, row.height <= 50 {
+            let path = sample(CGPoint(x: row.midX - 30, y: row.maxY - 74))
+            let nodes = path.map(\.control)
+            if let expanded = Composer.rowAboveFooter(row, evidence: nodes, in: w) {
+                container = nil
+                inspect(path)
+                body = expanded
+                bodyPath = path
+            } else if previous?.height != row.height {
+                // Do not lock onto a bare footer returned mid-transition.
+                // A genuine inline composer has its editor inside that row.
+                let inline = bodyPath + sample(CGPoint(x: row.midX - 30, y: row.midY))
+                guard let field = Composer.editor(inline.map(\.control), in: w),
+                      row.insetBy(dx: -2, dy: -2).contains(field) else {
+                    container = nil
+                    editor = nil
+                    return nil
+                }
+            }
         }
         // Preserve the original evidence: hit testing can change between the
         // first lookup and a later sample, particularly while composing text.

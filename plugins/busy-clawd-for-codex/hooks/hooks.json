@@ -27,6 +27,34 @@
           }
         ]
       }
+    ],
+    "PreCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/bin/sh \"$PLUGIN_ROOT/hooks/start.sh\" precompact",
+            "commandWindows": "node \"$env:PLUGIN_ROOT/runtime/live.mjs\" precompact",
+            "async": true,
+            "timeout": 5,
+            "statusMessage": "Fold the context into a summary"
+          }
+        ]
+      }
+    ],
+    "PostCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/bin/sh \"$PLUGIN_ROOT/hooks/start.sh\" postcompact",
+            "commandWindows": "node \"$env:PLUGIN_ROOT/runtime/live.mjs\" postcompact",
+            "async": true,
+            "timeout": 5,
+            "statusMessage": "Stamp the finished summary"
+          }
+        ]
+      }
     ]
   }
 }

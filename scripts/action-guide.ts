@@ -3,7 +3,8 @@
 import {mkdirSync} from 'node:fs'
 import {Engine, idle} from '../src/engine'
 import {compose, type Picture} from '../src/stage'
-import {haloFrame} from '../src/halo'
+import {clawdPicture} from '../src/desktop-art'
+import sharp from 'sharp'
 import type {Part} from '../src/art/pixels'
 import * as clawd from '../src/clawd'
 import type * as cloud from '../src/cloud'
@@ -32,20 +33,19 @@ function warm(e:Engine,n:number){
   return e
 }
 
-async function clip(name:string,samples:Sample[],frames=42){
+async function clip(name:string,samples:Sample[],frames=42,smooth=false){
   const shots:Drawing[]=[]
   const layered=samples.length>1||samples.some(({actor,unread})=>actor.live.doing.persistent||unread)
   for(const {actor,wait=42} of samples)warm(actor,wait)
+  let step=0
   for(let i=0;i<frames;i++){
     const pictures=samples.map(({actor,at,unread}):Picture=>{
       at?.(i,actor)
-      const parts=tick(actor)
-      const {doing}=actor.live
-      const sleeping=doing.act==='sleep'
-      return {parts,room:actor.room,unread,sleeping,
-        resting:actor.resting,
-        haloFrame:doing.persistent?haloFrame(actor.steps,false,sleeping):undefined}
+      const next=smooth ? Math.round(i*1.5) : (i+1)*clawd.FRAMES_PER_TICK
+      for(let j=step;j<next;j++)actor.advance()
+      return clawdPicture(actor,unread)
     })
+    step=smooth ? Math.round(i*1.5) : (i+1)*clawd.FRAMES_PER_TICK
     shots.push(layered?compose(pictures,{width:228,height:64,zoom:1,gap:0}).parts:pictures[0].parts)
   }
   // Keep the feet still even if a bubble rises or a helper exits.
@@ -65,7 +65,41 @@ async function clip(name:string,samples:Sample[],frames=42){
     blit(b,width,shot,scale,dx,dy)
     return b
   })
-  await gif('actions/'+name,buffers,width,height,100)
+  await gif(name==='compact'?name:'actions/'+name,buffers,width,height,smooth?50:100)
+}
+
+// Regenerate just the changed cards from the same timeline as the overlay.
+export async function reactionGuide(){
+  const work={act:'command',task:'command',computer:2,persistent:true} as const
+  for(const kind of ['oops','shield','fixed'] as const){
+    const actor=character({...work,reactions:[{id:1,kind,mini:false}]})
+    await clip(kind,[{actor,wait:0}],80,true)
+  }
+  const folding={...work,act:'compact',isCompacted:false} as const
+  await clip('compact',[{actor:character(folding),wait:0,at:(i,e)=>{
+    if(i===100)e.update({...idle,...folding,isCompacted:true,reactions:[{id:1,kind:'summary',mini:false}]})
+  }}],180,true)
+  await clip('halo',[{actor:character({act:'ponder',persistent:true})}],40)
+  await clip('timer',[{actor:character({act:'sleep',persistent:true})}],60)
+  await stateCard()
+}
+
+async function stateCard(){
+  const row=Buffer.alloc(1200*344*4,Buffer.from([31,31,31,255]))
+  const titles=['执行中','思考中','定时打盹']
+  for(const [i,act] of (['command','think','sleep'] as const).entries()){
+    const actor=character({act,task:act==='sleep'?null:'command',computer:1,persistent:true})
+    warm(actor,act==='sleep'?65:45)
+    const {parts}=compose([clawdPicture(actor)],{width:96,height:64,zoom:1,gap:0})
+    const center=(Math.min(...parts.map(p=>p[0]))+Math.max(...parts.map(p=>p[0]+p[2])))/2
+    blit(row,1200,parts,3,Math.round(i*400+200-center*3),48)
+  }
+  const labels=titles.map((t,i)=>'<text x="'+(200+400*i)+'" y="302">'+t+'</text>').join('')
+  const overlay='<svg width="1200" height="344" xmlns="http://www.w3.org/2000/svg">'+
+    '<path stroke="#363636" stroke-width="2" d="M400 46v252 M800 46v252"/>'+
+    '<path stroke="#454545" stroke-width="6" stroke-linecap="round" d="M50 243h300 M450 243h300 M850 243h300"/>'+
+    '<g font-family="PingFang SC, sans-serif" font-weight="600" font-size="28" text-anchor="middle" fill="#cecece">'+labels+'</g></svg>'
+  await sharp(row,{raw:{width:1200,height:344,channels:4}}).composite([{input:Buffer.from(overlay)}]).png().toFile('docs/clawd-states.png')
 }
 
 export async function actionGuide(strip:Buffer,counts:number[]){
@@ -98,8 +132,7 @@ export async function actionGuide(strip:Buffer,counts:number[]){
   for(const act of ['think','pause','stuck','lost'] as const)
     await clip(act,[{actor:seated(act),wait:9}])
   await clip('parallel',[{actor:working()},{actor:character({act:'web',task:'web'})}])
-  await clip('halo',[{actor:character({act:'ponder',persistent:true})}],40)
-  await clip('timer',[{actor:character({act:'sleep',persistent:true})}],60)
+  await reactionGuide()
   await clip('unread',[{actor:character({}),unread:true}],38)
   await clip('arrival',[{actor:character({},{'arrive/*':false,'arrive/climb':true},true),wait:6}],55)
   await clip('click',[{actor:character({}),wait:5,at:(i,e)=>{if(i===4)e.click(35,37,true)}}],31)

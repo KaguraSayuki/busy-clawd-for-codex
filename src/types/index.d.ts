@@ -9,6 +9,8 @@ export type Act = 'idle' | 'sleep' | 'ponder' | 'think' | 'pause' | 'lost' | 'sp
 export type Cut = 'failed' | 'stopped'
 /** The active batch of background commands, or its combined result once all have ended. */
 export type Shell = 'running' | 'completed' | Cut
+/** Short-lived, local animation events. No command or thread identifiers. */
+export type Reaction = { id: number; kind: 'oops' | 'shield' | 'fixed' | 'summary'; mini: boolean }
 /** A message: to the agent of his own that has this number, or else a letter to or from another session. */
 export type Mail = { id: number; way: 'out' | 'in'; to?: number }
 /**
@@ -38,6 +40,7 @@ export type Activity = {
   cut?: readonly { id: number; how: Cut }[]
   shell?: Shell
   isCompacted?: boolean
+  reactions?: readonly Reaction[]
   mail?: readonly Mail[]
   looks?: readonly { id: number; look: number }[]
   refusals?: number

@@ -3,6 +3,8 @@ import { appendFileSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSy
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
+import { markCompact, compactReader } from '../src/compaction'
+import { readdirSync, statSync } from 'node:fs'
 import { watch, type WatchOptions } from '../src/events'
 import { persistentReader, receiptReader } from '../src/receipts'
 import { DatabaseSync } from 'node:sqlite'
@@ -507,6 +509,7 @@ test('the small terminal follows yielded processes across foreground work and re
   play(2500)
   event('exec_command_end')
   finish('60945',0)
+  assert.deepEqual(tick().reactions?.map(r=>[r.kind,r.mini]),[['oops',true]])
   assert.ok(play(5400).has('terminal-failed'))
   assert.doesNotMatch(JSON.stringify(frames),/private-|80179|60945|unrelated/)
 })
@@ -828,4 +831,94 @@ test('Windows working directory filter accepts extended paths and case differenc
   start('root',{cwd:String.raw`\\?\D:\Work\中文`})
   run({cwd:'d:/work/中文'})
   assert.equal(tick().act,'ponder')
+})
+
+test('ordinary command failures, shield and a matching retry are distinct and local to a turn',t=>{
+  const {start,run,event,tick,frames}=fixture(t)
+  start('root')
+  run()
+  const end=(id:string,status:string,exit_code:number,command='private-args',cwd='/private-dir')=>{
+    event('item_completed',{item:{type:'CommandExecution',id,command:[command],cwd,status,exit_code,aggregated_output:'private-output'}})
+    return tick().reactions ?? []
+  }
+  assert.deepEqual(end('cancel','cancelled',130),[])
+  assert.deepEqual(end('denied','declined',1),[])
+  const first=end('one','failed',1)
+  assert.deepEqual(first,[{id:1,kind:'oops',mini:false}])
+  assert.deepEqual(end('one','failed',1),first)
+  assert.equal(end('two','completed',2).at(-1)?.kind,'shield')
+  assert.equal(end('three','completed',0,'unrelated').length,2)
+  assert.equal(end('four','completed',0,'private-args','/other').length,2)
+  assert.equal(end('five','succeeded',0).at(-1)?.kind,'fixed')
+  assert.equal(tick(6000).reactions,undefined)
+  assert.equal(end('six','completed',0).length,0)
+  event('exec_command_end',{status:'failed',exit_code:1,command:['private-args'],cwd:'/private-dir'})
+  assert.equal(tick().reactions?.[0].kind,'oops')
+  event('task_started',{turn_id:'another'})
+  assert.deepEqual(end('seven','completed',0),[])
+  event('turn_aborted')
+  assert.deepEqual(end('late','failed',1),[])
+  assert.doesNotMatch(JSON.stringify(frames),/private-|cancel|denied|unrelated/)
+})
+
+test('do not replay past misses or interpret text as a command result',t=>{
+  const {start,run,event,tick}=fixture(t)
+  start('root')
+  event('exec_command_end',{exit_code:127})
+  run()
+  event('agent_message',{message:'{"exit_code":1,"status":"failed"}'})
+  assert.equal(tick().reactions,undefined)
+})
+
+test('compaction hooks are one-shot and turn-scoped with rollout fallback and a finite timeout',t=>{
+  const {home,start,run,event,tick,frames}=fixture(t)
+  const signal=(name:string,turn_id='turn-secret',session_id='root',trigger='auto')=>
+    markCompact(home,name.toLowerCase(),JSON.stringify({hook_event_name:name,session_id,turn_id,trigger,prompt:'never-store'}))
+  start('root')
+  start('other')
+  event('task_started',{turn_id:'turn-secret'})
+  event('task_started',{turn_id:'parallel'},'other')
+  run({compaction:compactReader(home),parallel:()=>true})
+  signal('PreCompact','old')
+  signal('PreCompact','turn-secret','other')
+  signal('PreCompact','turn-secret','root','bad')
+  assert.ok(tick().desks!.every(d=>d.act!=='compact'))
+  signal('PreCompact')
+  const marks=readdirSync(home).filter(name=>name.startsWith('compact-'))
+  assert.equal(marks.length,1)
+  assert.doesNotMatch(marks[0],/root|secret|never-store/)
+  assert.equal(statSync(join(home,marks[0])).size,0)
+  const active=()=>tick().desks!.find(d=>d.act==='compact')
+  assert.equal(active()?.isCompacted,false)
+  assert.equal(tick(35_000).desks!.filter(d=>d.act==='compact').length,1)
+  assert.ok(!readdirSync(home).some(name=>name.startsWith('compact-')))
+  signal('PostCompact')
+  const done=active()!
+  assert.equal(done.isCompacted,true)
+  assert.deepEqual(done.reactions?.map(r=>r.kind),['summary'])
+  event('context_compacted')
+  signal('PreCompact')
+  assert.deepEqual(active()?.reactions,done.reactions)
+  event('agent_message')
+  assert.equal(active(),undefined)
+  event('task_started',{turn_id:'next'})
+  signal('PreCompact','next','root','manual')
+  assert.equal(active()?.isCompacted,false)
+  event('turn_aborted')
+  signal('PostCompact','next')
+  assert.equal(active(),undefined)
+  event('task_started',{turn_id:'last'})
+  event('item_started',{item:{type:'ContextCompaction'}})
+  assert.equal(active()?.isCompacted,false)
+  assert.notEqual(tick(601_000).act,'compact')
+  assert.doesNotMatch(JSON.stringify(frames),/turn-secret|never-store|parallel/)
+})
+
+test('a large recovered tail still associates PreCompact with the live command turn',t=>{
+  const {home,run,append,line,tick}=fixture(t)
+  append('root',line('session_meta',{id:'root'})+line('padding',{ignored:'x'.repeat(520*1024)})+
+    line('event_msg',{type:'item_completed',turn_id:'late-turn',item:{type:'CommandExecution',exit_code:0}}))
+  run({compaction:compactReader(home)})
+  markCompact(home,'precompact',JSON.stringify({hook_event_name:'PreCompact',trigger:'auto',session_id:'root',turn_id:'late-turn'}))
+  assert.equal(tick().act,'compact')
 })

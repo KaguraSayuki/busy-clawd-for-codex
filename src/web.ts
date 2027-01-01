@@ -1,7 +1,7 @@
 import type { Doing, Everyone, Look, Step } from './types'
 import { Engine, demoAt, labels } from './engine'
 import { compose, locate, type Layout, type Picture, type Viewport } from './stage'
-import { haloFrame } from './halo'
+import { clawdPicture } from './desktop-art'
 import { chinese } from './zh'
 import { type Part, HEIGHT } from './art/pixels'
 import { FRAME_MS } from './art/motion'
@@ -113,11 +113,8 @@ function render(){
   if(native){
     const pictures=actors.map(({engine,unread}):Picture=>{
       engine.advance()
-      const showHalo=prefs.halo && art===clawd && engine.live.doing.persistent
-      const sleeping=engine.live.doing.act==='sleep'
-      const resting=art===clawd ? engine.resting : undefined
-      return {parts:engine.draw(undefined,true),room:engine.room,unread,sleeping,resting,
-        haloFrame:showHalo ? haloFrame(engine.steps,engine.still,sleeping) : undefined}
+      if(art===clawd)return clawdPicture(engine,unread,prefs.halo)
+      return {parts:engine.draw(undefined,true),room:engine.room,unread}
     })
     const hash=JSON.stringify(pictures)
     if(last===hash)return
@@ -131,11 +128,12 @@ function render(){
     return
   }
   engine.advance()
-  const parts=engine.draw()
+  const extra=art===clawd?16:0
+  const parts=extra?clawdPicture(engine,false,prefs.halo).parts:engine.draw()
   const hash=JSON.stringify(parts)
   if(last===hash&&width===engine.width)return
   last=hash
-  draw(canvas,parts,engine.width,HEIGHT)
+  draw(canvas,parts,engine.width,HEIGHT+extra,0,extra)
   width=engine.width
 }
 window.resizeCrew=size=>{
@@ -157,6 +155,7 @@ function sync(d:Doing,hidden=false){
     // WebKit can suspend timers in a hidden Space. Settle crew changes here
     // so returning to Codex never replays an old group of departing helpers.
     if(native && hidden){
+      if(state.act!=='compact')actor.reactions.clear()
       const expected=Math.min(actor.limit,state.helpers.length)
       for(let i=0;i<150&&actor.room!==expected;i++)actor.advance()
     }
@@ -200,7 +199,7 @@ canvas.onclick=e=>{
     if(at)actors[at.desk].engine.click(at.x,at.y,true)
     return
   }
-  const scale=Math.min(r.width/engine.width,r.height/HEIGHT)
+  const scale=Math.min(r.width/engine.width,r.height/(HEIGHT+(art===clawd?16:0)))
   engine.click((e.clientX-r.left-r.width/2)/scale+engine.width/2,(e.clientY-r.bottom)/scale+HEIGHT)
 }
 canvas.onkeydown=e=>{

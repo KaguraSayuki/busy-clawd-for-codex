@@ -3,7 +3,7 @@ import { haloLayer } from './halo'
 
 /** All coordinates outside the source artwork are in local panel points. */
 export type Viewport = {width:number; height:number; gap:number; zoom:number}
-export type Picture = {parts:readonly Part[]; room:number; unread?:boolean; haloFrame?:number; sleeping?:boolean; resting?:'idle'|'sleep'|'terminal'}
+export type Picture = {parts:readonly Part[]; room:number; unread?:boolean; reaction?:boolean; drawnHalo?:boolean; haloFrame?:number; sleeping?:boolean; resting?:'idle'|'sleep'|'terminal'}
 type Slot = {desk:number; helper:number; start:number; units:number}
 export type Place = Slot & {x:number; side:'left'|'right'}
 export type Layout = {places:Place[]; scale:number; y:number}
@@ -133,6 +133,7 @@ export function compose(pictures:Picture[], viewport:Viewport) {
     const {start,units,x,desk,helper} = slot
     const picture = pictures[desk]
     let l=Infinity, t=Infinity, r=-Infinity, b=-Infinity
+    if (!helper && picture.drawnHalo) halos++
     const layer = !helper && picture.haloFrame!==undefined ? haloLayer(picture.parts,start,-y/scale) : undefined
     const paint = ([left,top,w,h,color]:Part, interactive=true)=>{
       const a = Math.max(start,left), z = Math.min(start+units,left+w)
@@ -146,7 +147,14 @@ export function compose(pictures:Picture[], viewport:Viewport) {
     for (const part of picture.parts) {
       const projected=layer?.project(part) ?? part
       // A lifted thought, like its halo, should let clicks reach the text.
-      paint(projected,projected===part)
+      // Sparks, flying symbols and the springing ribbon must not capture
+      // clicks in the conversation. Keep a stable target around the crab.
+      paint(projected,projected===part && (!picture.reaction || !!helper))
+    }
+    if (!helper && picture.reaction) {
+      const origin=picture.room*HELPER_WIDTH+36
+      l=x+(origin-start-16)*scale; r=l+32*scale
+      t=y+24*scale; b=y+HEIGHT*scale
     }
     if (!helper && picture.unread) {
       const dot = picture.room*HELPER_WIDTH+(picture.haloFrame===undefined ? 48 : 50)

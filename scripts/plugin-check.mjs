@@ -37,11 +37,11 @@ try{
   mkdirSync(sessions)
   mkdirSync(data)
   const {hooks}=JSON.parse(readFileSync(join(root,'hooks/hooks.json')))
-  const trigger=async event=>{
+  const trigger=async (event,meta={})=>{
     const {command}=hooks[event][0].hooks[0]
     const result=promisify(execFile)('/bin/sh',['-c',command],{cwd:temp,timeout:4500,
       env:{HOME:temp,PATH:'/usr/bin:/bin',PLUGIN_DATA:data,PLUGIN_ROOT:root,CODEX_HOME:temp,BUSY_CLAWD_FOR_CODEX_TEST:'1'}})
-    result.child.stdin.end(JSON.stringify({prompt:'PRIVATE TEST PROMPT'}))
+    result.child.stdin.end(JSON.stringify({prompt:'PRIVATE TEST PROMPT',hook_event_name:event,...meta}))
     const {stdout,stderr}=await result
     assert.equal(stdout+stderr,'')
   }
@@ -51,11 +51,19 @@ try{
     record(id,'event_msg',{type:'task_started'})
   }
   start('desk')
-  record('desk','turn_context',{effort:'persistent'})
+  record('desk','turn_context',{effort:'persistent',turn_id:'private-turn'})
   writeFileSync(lock,'2147483646') // abandoned owner
-  await Promise.all(['SessionStart','SessionStart','UserPromptSubmit','UserPromptSubmit'].map(trigger))
+  await Promise.all(['SessionStart','SessionStart','UserPromptSubmit','UserPromptSubmit'].map(event=>trigger(event)))
   const {pid}=await until(s=>s?.display==='overlay'&&s.act==='ponder'&&s.halos===1)
   assert.equal(read().placement,'hidden','isolated test helper must not float on any desktop')
+  const meta={turn_id:'private-turn',session_id:'desk',trigger:'auto'}
+  await trigger('PreCompact',meta)
+  await until(s=>s?.act==='compact'&&s.halos===1)
+  await wait(3250)
+  assert.equal(read().act,'compact','PreCompact must hold the press through a long compaction')
+  await trigger('PostCompact',meta)
+  await until(s=>s?.act==='think'&&s.halos===1)
+  assert.equal(read().pid,pid,'compaction must not launch a second worker')
   for(let i=1;i<=3;i++)start('private-helper-'+i,'desk')
   start('other')
   record('other','turn_context',{effort:'ultra'})
@@ -130,7 +138,7 @@ try{
   assert.equal(read(),null)
   await trigger('SessionStart')
   await until(s=>s?.display==='overlay')
-  console.log('Mac hooks passed. Concurrent startup, stale lock recovery, 3 → 5 → 0 helpers, Persistent halos 1 → 2 → 3 → 2 → 1 → 0, long sleep, early wake, unread restart, read one, idle, quit and new session.')
+  console.log('Mac hooks passed. PreCompact → PostCompact, concurrent startup, stale lock recovery, 3 → 5 → 0 helpers, Persistent halos 1 → 2 → 3 → 2 → 1 → 0, long sleep, early wake, unread restart, read one, idle, quit and new session.')
 }finally{
   await stop()
   db.close()

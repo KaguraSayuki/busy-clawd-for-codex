@@ -34,17 +34,31 @@
 </tr>
 <tr>
 <td align="center"><img src="docs/reply.gif" alt="撰写回复" width="100%"><br><b>撰写回复</b><br>纸上逐行出现文字，正在写进展或回答。</td>
-<td align="center"><img src="docs/compact.gif" alt="压缩上下文" width="100%"><br><b>压缩上下文</b><br>跳到电脑上把内容压扁，腾出对话空间。</td>
+<td align="center"><img src="docs/compact.gif" alt="压缩上下文" width="100%"><br><b>压缩上下文</b><br>拉下压杆，把长纸带折成摘要，完成时打勾。</td>
 <td align="center"><img src="docs/done.gif" alt="本轮结束" width="100%"><br><b>本轮结束</b><br>跳起来庆祝。具体结果请看回复。</td>
 </tr>
 </table>
+
+压缩开始时，Clawd 会一张张折纸，直到收到结束通知。只有完成记录的客户端会在结束时补播一次。想跟随整个过程，请启用 `PreCompact` 和 `PostCompact`。
+
+### 一条命令没跑通时
+
+<table>
+<tr>
+<td align="center" width="33%"><img src="docs/actions/oops.gif" alt="命令失败" width="100%"><br><b>命令失败</b><br>红叉从屏幕旋转飞出，砸扁小螃蟹，再弹到键盘上。</td>
+<td align="center" width="33%"><img src="docs/actions/shield.gif" alt="又失败了" width="100%"><br><b>又失败了</b><br>这次它举起 Esc 键，把红叉弹回屏幕。</td>
+<td align="center" width="33%"><img src="docs/actions/fixed.gif" alt="重试成功" width="100%"><br><b>重试成功</b><br>屏幕亮起绿勾，Clawd 跳起来撒彩纸。</td>
+</tr>
+</table>
+
+前台命令和后台小终端都能触发这组动作。连续失败，或同一条命令再次失败时，Clawd 会举起 Esc。重试成功要求同一轮、同一目录和相同的命令。取消或拒绝执行不会触发红叉。
 
 ### 并行对话与 Persistent
 
 <table>
 <tr>
 <td align="center" width="33%"><img src="docs/actions/parallel.gif" alt="并行对话" width="100%"><br><b>并行对话</b><br>每个正在工作的本地对话各有一只主角。</td>
-<td align="center" width="33%"><img src="docs/actions/halo.gif" alt="Persistent 模式" width="100%"><br><b>Persistent 模式</b><br>紫色莫比乌斯环悬在头顶，气泡浮在环上方。</td>
+<td align="center" width="33%"><img src="docs/actions/halo.gif" alt="Persistent 模式" width="100%"><br><b>Persistent 模式</b><br>单色紫环悬在头顶，思考气泡浮在环上方。</td>
 <td align="center" width="33%"><img src="docs/actions/timer.gif" alt="定时打盹" width="100%"><br><b>定时打盹</b><br>光环变灰，飘出 Z。计时结束就醒来。</td>
 </tr>
 <tr>
@@ -144,7 +158,7 @@ codex plugin add busy-clawd-for-codex@clawd-pets
 ```
 
 1. 打开 **设置 → Hooks**（Settings → Hooks），也可以在 CLI 中输入 `/hooks`。
-2. 在 Busy Clawd for Codex 下查看 [SessionStart 和 UserPromptSubmit](plugins/busy-clawd-for-codex/hooks/hooks.json)。了解[本地数据的使用范围](DESKTOP.zh-CN.md#数据范围)后，由你决定是否信任这两条命令。
+2. 在 Busy Clawd for Codex 下查看[四条异步钩子](plugins/busy-clawd-for-codex/hooks/hooks.json)。`SessionStart` 和 `UserPromptSubmit` 负责启动，`PreCompact` 和 `PostCompact` 通知桌宠开始和结束折纸。了解[本地数据的使用范围](DESKTOP.zh-CN.md#数据范围)后，选择你信任的钩子。
 3. 回到本地 Codex 对话，发送一条消息。想试试小助手，可以让 Codex 派两个子代理分别读项目说明和测试目录。
 
 插件读取近期本机会话日志。浮窗在并行模式下还会只读查询本机的已读回执。日志可能含有提示词、源码和命令输出，动画在本机处理。可选的辅助功能权限用于定位输入框。云端独有的会话可能无法显示。
@@ -159,7 +173,7 @@ codex plugin marketplace upgrade clawd-pets
 codex plugin add busy-clawd-for-codex@clawd-pets
 ```
 
-更新后如果显示 `modified`，请重新查看两条钩子。[定位、权限和卸载说明](DESKTOP.zh-CN.md)
+更新后请审核新增的钩子，以及标为 `modified` 的条目。[定位、权限和卸载说明](DESKTOP.zh-CN.md)
 
 </details>
 
@@ -170,7 +184,7 @@ codex plugin add busy-clawd-for-codex@clawd-pets
 Install the Busy Clawd for Codex live crew from KaguraSayuki/busy-clawd-for-codex using the Codex CLI.
 Add or update the clawd-pets marketplace from that repository and install busy-clawd-for-codex@clawd-pets.
 Leave my pets and hook approvals unchanged.
-Show me where to review both hooks.
+Show me where to review the four hooks.
 ```
 
 </details>

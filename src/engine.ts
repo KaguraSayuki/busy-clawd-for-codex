@@ -1,4 +1,5 @@
 import type { Act, Doing, Everyone, OwnWork } from './types'
+import { Reactions } from './reactions'
 import type { Picture } from './stage'
 import * as cloud from './cloud'
 import { WIDTH, HELPER_WIDTH, PER_COLUMN, PER_ROW } from './art/pixels'
@@ -31,6 +32,7 @@ export function demo(send:(doing:Doing)=>void) {
 
 export class Engine {
   live: ReturnType<typeof cloud.begin>
+  readonly reactions = new Reactions()
   steps = 0
   limit = 5
   still = false
@@ -42,6 +44,7 @@ export class Engine {
     this.live=begin(idle,everyone,arrive?nextArrival(undefined,choices):undefined,5,choices,Date.now())
   }
   update(doing:Doing) {
+    if (this.art !== cloud) this.reactions.update(doing,this.steps)
     const {COMPUTER,SILLY,SPENT,hear,tickedOf,pickPlace,pick}=this.art
     const {chosen,doing:previous}=this.live
     // The auxiliary terminal only fits next to a standing character. Use

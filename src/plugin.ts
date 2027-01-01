@@ -7,6 +7,7 @@ import { dirname, join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import { watch } from './events'
+import { compactReader, markCompact } from './compaction'
 import { persistentReader, receiptReader } from './receipts'
 import { serveCrew } from './live-view'
 import type { Doing } from './types'
@@ -35,6 +36,20 @@ function running() {
   }
   try { process.kill(pid,0); return true }
   catch (err) { return (err as NodeJS.ErrnoException).code !== 'ESRCH' }
+}
+
+async function compact() {
+  if (process.env.SSH_CONNECTION || existsSync(paused) || !running()) {
+    process.stdin.resume()
+    return
+  }
+  // Compaction notifications contain short metadata only. Drain oversized
+  // input without buffering it or producing output for the model.
+  let input = ''
+  for await (const block of process.stdin.setEncoding('utf8')) {
+    if (input.length <= 64 * 1024) input += block
+  }
+  if (input.length <= 64 * 1024 && mode) markCompact(data, mode, input)
 }
 
 function launch() {
@@ -97,7 +112,7 @@ function worker() {
   let pinned = false, parallel = false
   const windows = join(runtime,'windows')
   const overlay = (os === 'darwin' || (os === 'win32' && existsSync(windowsExe(windows)))) && process.env.BUSY_CLAWD_FOR_CODEX_DISPLAY !== 'browser'
-  watch({home, pinCurrent:() => pinned, pendingMs:30 * 60_000,
+  watch({home, compaction:compactReader(data), pinCurrent:() => pinned, pendingMs:30 * 60_000,
     persistent:overlay ? persistentReader(home) : undefined,
     parallel:() => parallel, receipts:receiptReader(home,data)}, d => {
     state = d
@@ -175,4 +190,5 @@ function worker() {
 }
 
 if (mode === 'worker') worker()
+else if (mode === 'precompact' || mode === 'postcompact') void compact().catch(() => {})
 else launch()

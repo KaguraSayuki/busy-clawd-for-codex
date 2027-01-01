@@ -217,7 +217,7 @@ for(const [event,steps] of [
   }
 }
 await gif('response',movie,880,230,100)
-for(const name of ['command','edit','idle','crew','agents','compact','read','web','reply','done','sleep']){
+for(const name of ['command','edit','idle','crew','agents','read','web','reply','done','sleep']){
   const frames:Buffer[]=[]
   const scene=({edit:'code',agents:'team',crew:'idle',mail:'team'} as Record<string,string>)[name]??name
   const which=IDLES.findIndex(p=>p.id==='butterfly')
@@ -233,7 +233,7 @@ for(const name of ['command','edit','idle','crew','agents','compact','read','web
     if(group)for(let j=0;j<3;j++)team.advance()
     const parts=group?team.draw():frame(scene as Parameters<typeof frame>[0],i,name==='command'?1:name==='reply'?4:0,undefined,undefined,0,
       name==='idle'?{which,t:i}:undefined,false,name==='crew'?{outfit:Object.values(clawd.CREWS)[Math.floor(i/12)].him}:{})
-    const center=['crew','done','compact'].includes(name)?36:['sleep','idle'].includes(name)?43:name==='command'?54:name==='reply'?54:58
+    const center=['crew','done'].includes(name)?36:['sleep','idle'].includes(name)?43:name==='command'?54:name==='reply'?54:58
     blit(b,width,parts,group?2.75:3.5,group?width-18-team.width*2.75:width/2-center*3.5,group?46:8)
     frames.push(b)
   }

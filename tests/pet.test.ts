@@ -149,7 +149,7 @@ test('the Chinese and English action tables show the same live scenes and all ni
   const pets=moves.map(move=>'docs/actions/pet-'+move+'.gif')
   assert.deepEqual(paths.filter(p=>p.includes('/pet-')),pets)
   const scenes=['ponder','command','read','edit','web','think','reply','compact','done',
-    'parallel','halo','timer','unread','idle','sleep','team','nested','bars','plane','call',
+    'oops','shield','fixed','parallel','halo','timer','unread','idle','sleep','team','nested','bars','plane','call',
     'letter','failed','stopped','background','pause','stuck','lost','slump','nightcap','bar',
     'arrival','click','crew']
   const live=paths.filter(p=>!pets.includes(p)).map(p=>p.slice(p.lastIndexOf('/')+1,-4))

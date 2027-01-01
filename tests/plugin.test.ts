@@ -7,10 +7,10 @@ import {spawnSync} from 'node:child_process'
 const root=resolve('plugins/busy-clawd-for-codex')
 const json=(file:string)=>JSON.parse(readFileSync(file,'utf8'))
 
-test('the marketplace installs a single compatible manifest and two nonblocking hooks',()=>{
+test('the marketplace installs a single compatible manifest and four nonblocking hooks',()=>{
   const entry=json('.agents/plugins/marketplace.json').plugins[0]
   assert.equal(resolve(entry.source.path),root)
-  // The portable overlay takes precedence and suppresses both hooks on Codex 0.166.
+  // The portable overlay takes precedence and suppresses plugin hooks on Codex 0.166.
   assert.equal(existsSync(root+'/plugin.json'),false)
   const plugin=json(root+'/.codex-plugin/plugin.json')
   assert.equal(plugin.name,entry.name)
@@ -26,8 +26,8 @@ test('the marketplace installs a single compatible manifest and two nonblocking 
   assert.ok(json('package.json').bin[plugin.name])
   assert.equal(plugin.version,json('package.json').version)
   const hooks=json(resolve(root,plugin.hooks)).hooks
-  assert.deepEqual(Object.keys(hooks),['SessionStart','UserPromptSubmit'])
-  for(const [event,mode] of [['SessionStart','session'],['UserPromptSubmit','prompt']]){
+  assert.deepEqual(Object.keys(hooks),['SessionStart','UserPromptSubmit','PreCompact','PostCompact'])
+  for(const [event,mode] of [['SessionStart','session'],['UserPromptSubmit','prompt'],['PreCompact','precompact'],['PostCompact','postcompact']]){
     const command=hooks[event][0].hooks[0]
     assert.equal(command.async,true)
     assert.equal(command.command,'/bin/sh "$PLUGIN_ROOT/hooks/start.sh" '+mode)
@@ -36,7 +36,7 @@ test('the marketplace installs a single compatible manifest and two nonblocking 
     assert.ok(command.timeout<=5)
   }
   const guide=readFileSync('README.md','utf8')
-  for(const term of ['SessionStart','UserPromptSubmit','Settings → Hooks','codex plugin marketplace upgrade clawd-pets'])assert.ok(guide.includes(term))
+  for(const term of ['SessionStart','UserPromptSubmit','PreCompact','PostCompact','Settings → Hooks','codex plugin marketplace upgrade clawd-pets'])assert.ok(guide.includes(term))
 })
 test('the plugin ships the renderer, watcher and both Mac slices without package installation',()=>{
   for(const name of ['index.html','style.css','web.js','mark.svg','live.mjs','Busy Clawd for Codex.app/Contents/Info.plist']){

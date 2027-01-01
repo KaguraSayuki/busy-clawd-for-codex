@@ -42,7 +42,7 @@ test('one floating ribbon per marked Clawd, preserving desk positions, hits and 
     assert.equal(ring.halos,1)
     assert.deepEqual(ring.hits,plain.hits)
     assert.deepEqual(ring.layout,plain.layout)
-    const purple=ring.parts.filter(p=>p[4]==='#8457c5')
+    const purple=ring.parts.filter(p=>p[4]==='#bd97ed')
     assert.ok(purple.length>0)
     assert.ok(purple.every(([x,y,w])=>x>=slot.x && x+w<=slot.x+slot.units*ring.layout.scale+1e-7 && y>=0))
     const left=(v.width-v.gap)/2
@@ -91,7 +91,7 @@ test('thinking puts the bubble above the ribbon without lifting it off the head'
       }
       const still=draw(0)
       const fixed=new Set(still.parts.map(p=>JSON.stringify(p)))
-      const ribbon=({parts}:ReturnType<typeof draw>)=>parts.filter(p=>p[4]==='#8457c5')
+      const ribbon=({parts}:ReturnType<typeof draw>)=>parts.filter(p=>p[4]==='#bd97ed')
       assert.ok(ribbon(still).length)
       for(const amount of [0.1,0.4,0.6,0.9,1,0.4,0]){
         const next=draw(amount)
@@ -116,16 +116,17 @@ test('juggling, rain and other thought effects stay independent of the head anch
       const scene=compose([{room:0,parts,haloFrame:t%60}],v)
       const head=scene.parts.findLast(([,,w,,c])=>w===24*v.zoom && c==='#d97757')
       if(!head)continue
-      const rim=scene.parts.filter(p=>p[4]==='#8457c5')
+      const rim=scene.parts.filter(p=>p[4]==='#bd97ed')
       assert.ok(rim.length)
       // The head can nod. No prop should lift the halo away from it.
-      assert.equal(head[1]-Math.min(...rim.map(p=>p[1])),13*v.zoom,pose.id+' at '+t)
+      const distance=(head[1]-Math.min(...rim.map(p=>p[1])))/v.zoom
+      assert.ok(Math.abs(distance-14)<=0.500001,pose.id+' at '+t)
       assert.ok(scene.parts.every(([,y,w,h])=>y>=-1e-6 && w>0 && h>0 && y+h<=v.height+1e-6))
     }
   }
 })
 
-test('only timed sleep uses a gray halo, including the glow, while other desks stay violet',()=>{
+test('only timed sleep uses a flat gray halo, while other desks stay violet',()=>{
   const v={...viewport,height:128}
   const original=desk(0,true)
   const base=compose([original],v).parts.length
@@ -137,11 +138,12 @@ test('only timed sleep uses a gray halo, including the glow, while other desks s
     assert.deepEqual(active.layout,asleep.layout)
     assert.deepEqual(active.hits,asleep.hits)
     const rings=asleep.parts.slice(base)
-    assert.ok(rings.length>0 && rings.every(p=>/^#([0-9a-f]{2})\1\1(?:[0-9a-f]{2})?$/.test(p[4])))
+    assert.ok(rings.length>0 && rings.every(p=>p[4]==='#a5a5a5'))
+    assert.ok(active.parts.slice(base).every(p=>p[4]==='#bd97ed'))
     const pair=compose([awake,nap],v)
     assert.equal(pair.halos,2)
-    const purple=pair.parts.filter(p=>p[4]==='#8457c5')
-    const gray=pair.parts.filter(p=>p[4]==='#686868')
+    const purple=pair.parts.filter(p=>p[4]==='#bd97ed')
+    const gray=pair.parts.filter(p=>p[4]==='#a5a5a5')
     assert.ok(gray.length && gray.every(([x])=>x<v.width/2))
     assert.ok(purple.length && purple.every(([x])=>x>v.width/2))
     assert.deepEqual(compose([awake],v).parts,active.parts)
@@ -160,7 +162,7 @@ test('a Persistent nap has closed eyes, floating Zs and a halo, waves on tap and
   assert.ok(parts.some(([x,y,,,c])=>x>=54 && y<24 && c==='#9aa8a0'))
   const sleeping=compose([{room:0,parts,haloFrame:0,sleeping:true}],viewport)
   assert.equal(sleeping.halos,1)
-  assert.ok(sleeping.parts.some(p=>p[4]==='#686868'))
+  assert.ok(sleeping.parts.some(p=>p[4]==='#a5a5a5'))
   e.click(35,37,true)
   advance(1)
   assert.equal(e.live.scene,'idle')

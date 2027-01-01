@@ -42,10 +42,10 @@ function windowsHost(dir, html, demo, acknowledge, closed) {
 
 // src/plugin.ts
 import { spawn as spawn2 } from "node:child_process";
-import { existsSync as existsSync2, mkdirSync, mkdtempSync, readFileSync as readFileSync2, renameSync, rmdirSync, statSync, unlinkSync, writeFileSync as writeFileSync2 } from "node:fs";
+import { existsSync as existsSync2, mkdirSync, mkdtempSync, readFileSync as readFileSync2, renameSync, rmdirSync, statSync, unlinkSync as unlinkSync2, writeFileSync as writeFileSync3 } from "node:fs";
 import { createServer as createServer2 } from "node:net";
 import { homedir as homedir2 } from "node:os";
-import { dirname, join as join5, resolve as resolve2 } from "node:path";
+import { dirname, join as join6, resolve as resolve2 } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 
@@ -53,6 +53,51 @@ import { fileURLToPath } from "node:url";
 import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join as join2, resolve, toNamespacedPath } from "node:path";
+
+// src/command-results.ts
+import { createHash } from "node:crypto";
+function outcome(item) {
+  const status2 = typeof item.status === "string" ? item.status.toLowerCase() : "";
+  if (/cancel|abort|stop|interrupt|declin|denied|reject/.test(status2)) return "stopped";
+  if (/fail|error/.test(status2) || typeof item.exit_code === "number" && item.exit_code !== 0) return "failed";
+  if (item.exit_code === 0 || status2 === "completed" || status2 === "succeeded") return "completed";
+  return "stopped";
+}
+function fingerprint({ cwd, command }) {
+  if (!(typeof command === "string" && command.length || Array.isArray(command) && command.length && command.every((x) => typeof x === "string"))) return;
+  return createHash("sha256").update(JSON.stringify([cwd, command])).digest("hex");
+}
+var CommandResults = class {
+  misses = /* @__PURE__ */ new Set();
+  lastFailure = -Infinity;
+  batch;
+  finish(item, result, at, mini, last) {
+    const key2 = result === "failed" || result === "completed" && this.misses.size ? fingerprint(item) : void 0;
+    let kind;
+    if (result === "failed") {
+      kind = at - this.lastFailure <= 3e4 || key2 && this.misses.has(key2) ? "shield" : "oops";
+      this.lastFailure = at;
+      if (key2) {
+        if (this.misses.size === 16) this.misses.delete(this.misses.values().next().value);
+        this.misses.add(key2);
+      }
+    } else if (result === "completed") {
+      this.lastFailure = -Infinity;
+      if (key2 && this.misses.delete(key2)) kind = "fixed";
+    }
+    if (!mini) return kind;
+    if (result === "failed" || !this.batch) this.batch = kind;
+    if (!last) return;
+    const batch = this.batch;
+    this.resetBatch();
+    return batch;
+  }
+  resetBatch() {
+    this.batch = void 0;
+  }
+};
+
+// src/events.ts
 var POLL = 350;
 var STALE = 10 * 6e4;
 var MAX_SLEEP = 12 * 60 * 6e4;
@@ -107,7 +152,23 @@ function clockSleep(p, at, now) {
     return { id, until: at + duration };
   }
 }
-function consume(t, record, now, nextMail) {
+function react(t, kind, mini, at, now, nextEvent) {
+  if (now - at >= SHELL_RESULT_MS) return;
+  t.reactions = [...t.reactions?.slice(-2) ?? [], { id: nextEvent(), kind, mini, at }];
+}
+function compact(t, done, at, now, nextEvent) {
+  if (t.compactAt && (at < t.compactAt || t.compacted && at - t.compactAt < 1500)) return;
+  t.compactAt = at;
+  t.compacted = done;
+  t.latest = Math.max(t.latest, at);
+  t.activity = at;
+  t.active = true;
+  t.act = "compact";
+  t.until = at + (done ? 3e3 : STALE);
+  delete t.sleep;
+  if (done) react(t, "summary", false, at, now, nextEvent);
+}
+function consume(t, record, now, nextEvent) {
   const p = fields(record.payload);
   const kind = str(p.type);
   const stamp = Date.parse(str(record.timestamp));
@@ -130,12 +191,13 @@ function consume(t, record, now, nextMail) {
   if (record.type === "turn_context") {
     const turn = str(p.turn_id);
     if (turn && t.turnID && turn !== t.turnID) return;
+    t.turnID ||= turn;
     if (typeof p.effort === "string") {
-      t.turnID ||= turn;
       t.persistent = p.effort === "persistent";
     }
     return;
   }
+  if (record.type === "event_msg" && !t.turnID) t.turnID = str(p.turn_id);
   t.latest = Math.max(t.latest, time);
   const clearCalls = () => {
     t.openCalls.clear();
@@ -143,6 +205,9 @@ function consume(t, record, now, nextMail) {
     delete t.foreground;
     delete t.jobs;
     delete t.closedJobs;
+    delete t.results;
+    delete t.reactions;
+    delete t.compactAt;
     delete t.shell;
     delete t.shellUntil;
   };
@@ -173,23 +238,30 @@ function consume(t, record, now, nextMail) {
   };
   const finishCommand = (item) => {
     const pid = typeof item.process_id === "number" ? String(item.process_id) : str(item.process_id);
-    if (t.active && /^\d{1,16}$/.test(pid)) {
+    const call = str(item.id) || str(item.call_id);
+    const handle = /^\d{1,16}$/.test(pid) ? pid : call ? "call:" + call : "";
+    if (!t.active && t.act !== "idle") return true;
+    if (handle) {
       t.closedJobs ??= /* @__PURE__ */ new Map();
-      if ((t.closedJobs.get(pid) ?? 0) > time) return true;
+      if ((t.closedJobs.get(handle) ?? 0) > time) return true;
       if (t.closedJobs.size >= 64) t.closedJobs.delete(t.closedJobs.keys().next().value);
-      t.closedJobs.set(pid, time + SHELL_RESULT_MS);
+      t.closedJobs.set(handle, time + SHELL_RESULT_MS);
     }
-    if (!t.jobs?.delete(pid)) {
+    const mini = !!t.jobs?.delete(pid);
+    const result = outcome(item);
+    t.results ??= new CommandResults();
+    const kind2 = t.results.finish(item, result, time, mini, !t.jobs?.size);
+    if (!mini) {
       delete t.foreground;
-      return !t.active && t.act !== "idle";
+      if (kind2) react(t, kind2, false, time, now, nextEvent);
+      return false;
     }
     t.activity = time;
-    const status2 = str(item.status).toLowerCase();
-    const result = /cancel|abort|stop|interrupt/.test(status2) ? "stopped" : /fail|error|declin/.test(status2) || typeof item.exit_code === "number" && item.exit_code !== 0 ? "failed" : item.exit_code === 0 || status2 === "completed" || status2 === "succeeded" ? "completed" : "stopped";
     if (result === "failed" || !t.shell || t.shell === "completed") t.shell = result;
-    if (!t.jobs.size) {
+    if (!t.jobs?.size) {
       delete t.jobs;
       t.shellUntil = time + SHELL_RESULT_MS;
+      if (kind2 && (kind2 !== "fixed" || t.shell === "completed")) react(t, kind2, true, time, now, nextEvent);
     }
     return true;
   };
@@ -201,11 +273,10 @@ function consume(t, record, now, nextMail) {
     t.agents.set(id, { active: /^(started|running|pending_init|pendinginit|resumed|in_progress)$/.test(status2), at: time, ...cut && { cut } });
   };
   const send = (way, target) => {
-    if (now - time < 2500) t.mail = [...t.mail.slice(-3), { id: nextMail(), way, ...target && { target } }];
+    if (now - time < 2500) t.mail = [...t.mail.slice(-3), { id: nextEvent(), way, ...target && { target } }];
   };
   if (record.type === "compacted" || kind === "compaction" || kind === "context_compacted") {
-    t.compacted = true;
-    show("compact", 3e3);
+    compact(t, true, time, now, nextEvent);
     return;
   }
   if (record.type === "response_item") {
@@ -255,6 +326,7 @@ function consume(t, record, now, nextMail) {
           if (jobs.length) {
             if (!t.jobs) {
               t.jobs = /* @__PURE__ */ new Map();
+              t.results?.resetBatch();
               delete t.shell;
               delete t.shellUntil;
             }
@@ -432,8 +504,7 @@ function consume(t, record, now, nextMail) {
           work(tool(str(item.tool), item.server), done);
           break;
         case "ContextCompaction":
-          t.compacted = done;
-          show("compact", 3e3);
+          compact(t, done, time, now, nextEvent);
           break;
         case "AgentMessage":
           work("reply");
@@ -470,7 +541,7 @@ function fresh(t, now, limit) {
   if (t.sleep) return t.active && now < t.sleep.until;
   return t.active && now - t.activity <= (pending(t) ? limit : HELPER_FRESH);
 }
-function update(path, previous, now, nextMail, limit) {
+function update(path, previous, now, nextEvent, limit) {
   const info = lstatSync(path, { throwIfNoEntry: false });
   if (!info?.isFile()) return;
   const old = now - rolloutTime(info) > STALE;
@@ -530,7 +601,7 @@ function update(path, previous, now, nextMail, limit) {
     const buf = tail ? tail.subarray(offset - start) : chunk(offset);
     let pos = offset > t.offset ? buf.indexOf(10) + 1 : 0;
     for (let end; (end = buf.indexOf(10, pos)) !== -1; pos = end + 1) {
-      consume(t, parse(buf.toString("utf8", pos, end)), now, nextMail);
+      consume(t, parse(buf.toString("utf8", pos, end)), now, nextEvent);
       t.offset = offset + end + 1;
     }
     if (recover && !t.sleep) return;
@@ -603,14 +674,14 @@ function watch(options, emit) {
   const ids = /* @__PURE__ */ new Map();
   const seats = /* @__PURE__ */ new Map();
   let nextSeat = 0;
-  let born = 0, mail = 0, lastScan = 0, previous = "", current = "";
-  const nextMail = () => ++mail;
-  const number = (key) => {
-    if (!ids.has(key)) {
+  let born = 0, sequence = 0, lastScan = 0, previous = "", current = "";
+  const nextEvent = () => ++sequence;
+  const number = (key2) => {
+    if (!ids.has(key2)) {
       if (ids.size >= 512) ids.delete(ids.keys().next().value ?? "");
-      ids.set(key, ++born);
+      ids.set(key2, ++born);
     }
-    return ids.get(key);
+    return ids.get(key2);
   };
   const poll = () => {
     const now = Date.now();
@@ -631,13 +702,22 @@ function watch(options, emit) {
         else tracks.delete(path);
       }
     }
+    const signal = options.compaction?.(now);
     const persistent = (id, root, turn = root?.turnID) => root?.persistent ?? options.persistent?.(id, turn || String(root?.turn ?? 0), now);
     for (const path of paths) {
       try {
-        const t = update(path, tracks.get(path), now, nextMail, limit);
+        const t = update(path, tracks.get(path), now, nextEvent, limit);
         if (!t) {
           tracks.delete(path);
           continue;
+        }
+        if (t.reactions) {
+          if (!previous) delete t.reactions;
+          else t.reactions = t.reactions.filter((event) => now - event.at < SHELL_RESULT_MS);
+        }
+        if (signal && t.turnID && !t.parent) {
+          const mark = signal(t.id, t.turnID);
+          if (mark && t.active && mark.at >= t.turn) compact(t, mark.phase === "post", mark.at, now, nextEvent);
         }
         if (t.closedJobs) {
           for (const [id, until] of t.closedJobs) if (now >= until) t.closedJobs.delete(id);
@@ -685,13 +765,13 @@ function watch(options, emit) {
       const helpers = [];
       const tiny = [];
       const cut = [];
-      for (const [key2, agent] of agents) {
+      for (const [key3, agent] of agents) {
         if (!agent.active && !agent.cut) continue;
-        const id = number(key2);
+        const id = number(key3);
         if (agent.cut) cut.push({ id, how: agent.cut });
         if (!agent.active || rank < 2) continue;
         helpers.push(id);
-        for (const child of children.get(key2) ?? []) {
+        for (const child of children.get(key3) ?? []) {
           if (fresh(child, now, limit) && child.activity >= root.turn) tiny.push({ id: number(child.id), of: id });
         }
       }
@@ -710,6 +790,7 @@ function watch(options, emit) {
         tiny,
         mail: notes,
         isCompacted: root.compacted,
+        ...root.reactions?.length && { reactions: root.reactions.map(({ id, kind, mini }) => ({ id, kind, mini })) },
         shell: root.jobs ? "running" : root.shell,
         spent: act === "spent" ? root.spent : void 0,
         ...root.question && { question: true }
@@ -743,9 +824,9 @@ function watch(options, emit) {
       else if (desks.has(pinned)) doing.desks = [desks.get(pinned)];
       if (!doing.desks?.length) delete doing.persistent;
     }
-    const key = JSON.stringify(doing);
-    if (previous !== key) {
-      previous = key;
+    const key2 = JSON.stringify(doing);
+    if (previous !== key2) {
+      previous = key2;
       emit(doing);
     }
   };
@@ -754,9 +835,58 @@ function watch(options, emit) {
   return () => clearInterval(timer);
 }
 
-// src/receipts.ts
-import { lstatSync as lstatSync2, writeFileSync } from "node:fs";
+// src/compaction.ts
+import { createHash as createHash2 } from "node:crypto";
+import { readdirSync as readdirSync2, unlinkSync, writeFileSync } from "node:fs";
 import { join as join3 } from "node:path";
+var key = (session, turn) => createHash2("sha256").update(JSON.stringify([session, turn])).digest("hex");
+function markCompact(data2, mode2, input, now = Date.now()) {
+  try {
+    const { hook_event_name, session_id, turn_id, trigger } = JSON.parse(input);
+    if (typeof session_id !== "string" || !session_id || typeof turn_id !== "string" || !turn_id || !["manual", "auto"].includes(trigger) || !["PreCompact", "PostCompact"].includes(hook_event_name) || hook_event_name.toLowerCase() !== mode2) return;
+    const phase = mode2 === "precompact" ? "pre" : "post";
+    writeFileSync(
+      join3(data2, "compact-" + key(session_id, turn_id) + "-" + now + "-" + phase),
+      "",
+      { flag: "wx", mode: 384 }
+    );
+  } catch {
+  }
+}
+function compactReader(data2) {
+  const pending2 = /* @__PURE__ */ new Map();
+  return (now) => {
+    for (const [id, signal] of pending2) if (now - signal.at > 15e3) pending2.delete(id);
+    try {
+      for (const name of readdirSync2(data2)) {
+        const match = /^compact-([a-f0-9]{64})-(\d{13})-(pre|post)$/.exec(name);
+        if (!match) continue;
+        try {
+          unlinkSync(join3(data2, name));
+        } catch {
+          continue;
+        }
+        const [, id, stamp, phase] = match;
+        const at = Number(stamp), prior = pending2.get(id);
+        if (now - at > 15e3 || at > now + 1e3 || prior && (prior.at > at || prior.at === at && prior.phase === "post")) continue;
+        if (!prior && pending2.size >= 64) pending2.delete(pending2.keys().next().value);
+        pending2.set(id, { at, phase });
+      }
+    } catch {
+    }
+    return (session, turn) => {
+      if (!pending2.size || !turn) return;
+      const id = key(session, turn);
+      const signal = pending2.get(id);
+      pending2.delete(id);
+      return signal;
+    };
+  };
+}
+
+// src/receipts.ts
+import { lstatSync as lstatSync2, writeFileSync as writeFileSync2 } from "node:fs";
+import { join as join4 } from "node:path";
 function openState(file2) {
   const sqlite = process.getBuiltinModule?.("node:sqlite");
   if (sqlite && lstatSync2(file2, { throwIfNoEntry: false })?.isFile()) {
@@ -764,7 +894,7 @@ function openState(file2) {
   }
 }
 function persistentReader(home2) {
-  const file2 = join3(home2, "state_5.sqlite");
+  const file2 = join4(home2, "state_5.sqlite");
   const cache = /* @__PURE__ */ new Map();
   return (id, turn, now) => {
     const old = cache.get(id);
@@ -787,8 +917,8 @@ function persistentReader(home2) {
   };
 }
 function receiptReader(home2, data2) {
-  const file2 = join3(home2, "state_5.sqlite");
-  const marker = join3(data2, "parallel-since");
+  const file2 = join4(home2, "state_5.sqlite");
+  const marker = join4(data2, "parallel-since");
   let since = 0, next = 0;
   let snapshot;
   return (now) => {
@@ -797,7 +927,7 @@ function receiptReader(home2, data2) {
     let db;
     try {
       if (!since) {
-        if (!lstatSync2(marker, { throwIfNoEntry: false })) writeFileSync(marker, "", { flag: "wx", mode: 384 });
+        if (!lstatSync2(marker, { throwIfNoEntry: false })) writeFileSync2(marker, "", { flag: "wx", mode: 384 });
         since = lstatSync2(marker).mtimeMs;
       }
       db = openState(file2);
@@ -829,7 +959,7 @@ function receiptReader(home2, data2) {
 // src/live-view.ts
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
-import { join as join4 } from "node:path";
+import { join as join5 } from "node:path";
 import { randomUUID } from "node:crypto";
 function serveCrew(runtime2, frame, onOpen, onClose) {
   const prefix = "/" + randomUUID() + "/";
@@ -857,7 +987,7 @@ function serveCrew(runtime2, frame, onOpen, onClose) {
       return;
     }
     try {
-      const file2 = readFileSync(join4(runtime2, name), "utf8");
+      const file2 = readFileSync(join5(runtime2, name), "utf8");
       res.writeHead(200, { "Content-Type": files.get(name) + "; charset=utf-8" });
       res.end(name === "index.html" ? file2.replace("connect-src 'none'", "connect-src 'self'").replace("<body>", "<body data-live>") : file2);
     } catch {
@@ -881,16 +1011,16 @@ function serveCrew(runtime2, frame, onOpen, onClose) {
 // src/plugin.ts
 var file = fileURLToPath(import.meta.url);
 var runtime = dirname(file);
-var home = resolve2(process.env.CODEX_HOME || join5(homedir2(), ".codex"));
-var data = resolve2(process.env.PLUGIN_DATA || join5(home, "busy-clawd-for-codex"));
-var lock = join5(data, "crew.pid");
-var status = join5(data, "crew.json");
-var paused = join5(data, "paused");
+var home = resolve2(process.env.CODEX_HOME || join6(homedir2(), ".codex"));
+var data = resolve2(process.env.PLUGIN_DATA || join6(home, "busy-clawd-for-codex"));
+var lock = join6(data, "crew.pid");
+var status = join6(data, "crew.json");
+var paused = join6(data, "paused");
 var mode = process.argv.at(-1);
 var os = process.platform;
 function remove(path) {
   try {
-    unlinkSync(path);
+    unlinkSync2(path);
   } catch {
   }
 }
@@ -913,6 +1043,17 @@ function running() {
     return err.code !== "ESRCH";
   }
 }
+async function compact2() {
+  if (process.env.SSH_CONNECTION || existsSync2(paused) || !running()) {
+    process.stdin.resume();
+    return;
+  }
+  let input = "";
+  for await (const block of process.stdin.setEncoding("utf8")) {
+    if (input.length <= 64 * 1024) input += block;
+  }
+  if (input.length <= 64 * 1024 && mode) markCompact(data, mode, input);
+}
 function launch() {
   if (mode !== "session" && mode !== "prompt") return;
   process.stdin.resume();
@@ -934,7 +1075,7 @@ function worker() {
   const stale = owner();
   if (existsSync2(lock) && !running() && owner() === stale) remove(lock);
   try {
-    writeFileSync2(lock, String(process.pid), { flag: "wx", mode: 384 });
+    writeFileSync3(lock, String(process.pid), { flag: "wx", mode: 384 });
   } catch (err) {
     if (err.code === "EEXIST") return;
     throw err;
@@ -949,7 +1090,7 @@ function worker() {
   process.on("SIGINT", exit);
   process.on("SIGTERM", exit);
   const quit = () => {
-    if (owner() === process.pid) writeFileSync2(paused, "", { mode: 384 });
+    if (owner() === process.pid) writeFileSync3(paused, "", { mode: 384 });
     exit();
   };
   let state = { act: "idle", task: null, computer: 0, helpers: [], born: 0 };
@@ -966,17 +1107,18 @@ function worker() {
     if (previous === json) return;
     previous = json;
     const temp = status + ".tmp";
-    writeFileSync2(temp, json, { mode: 384 });
+    writeFileSync3(temp, json, { mode: 384 });
     renameSync(temp, status);
   };
   setInterval(() => {
     if (!existsSync2(file) || owner() !== process.pid || !state.desks?.length && state.act !== "sleep" && Date.now() - latest > 30 * 6e4) exit();
   }, 5e3);
   let pinned = false, parallel = false;
-  const windows = join5(runtime, "windows");
+  const windows = join6(runtime, "windows");
   const overlay = (os === "darwin" || os === "win32" && existsSync2(windowsExe(windows))) && process.env.BUSY_CLAWD_FOR_CODEX_DISPLAY !== "browser";
   watch({
     home,
+    compaction: compactReader(data),
     pinCurrent: () => pinned,
     pendingMs: 30 * 6e4,
     persistent: overlay ? persistentReader(home) : void 0,
@@ -994,7 +1136,7 @@ function worker() {
     };
     report();
     serveCrew(runtime, () => state, (url) => {
-      const [cmd, ...args] = os === "win32" ? [join5(process.env.SystemRoot || "C:\\Windows", "System32", "rundll32.exe"), "url.dll,FileProtocolHandler", url] : os === "darwin" ? ["/usr/bin/open", "-g", url] : ["xdg-open", url];
+      const [cmd, ...args] = os === "win32" ? [join6(process.env.SystemRoot || "C:\\Windows", "System32", "rundll32.exe"), "url.dll,FileProtocolHandler", url] : os === "darwin" ? ["/usr/bin/open", "-g", url] : ["xdg-open", url];
       const opener = spawn2(cmd, args, { stdio: "ignore", windowsHide: true });
       opener.on("error", exit);
       opener.on("exit", (code) => {
@@ -1018,12 +1160,12 @@ function worker() {
     report();
   }
   if (os === "win32") {
-    send = windowsHost(windows, join5(runtime, "index.html"), false, acknowledge, exit);
+    send = windowsHost(windows, join6(runtime, "index.html"), false, acknowledge, exit);
     send(state);
     return;
   }
   const channel = mkdtempSync("/private/tmp/busy-clawd-for-codex.");
-  const address = join5(channel, "crew");
+  const address = join6(channel, "crew");
   const cleanup = () => {
     remove(address);
     try {
@@ -1059,7 +1201,7 @@ function worker() {
   const timeout = setTimeout(exit, 15e3);
   server.on("error", exit);
   server.listen(address, () => {
-    const args = ["-g", "-n", join5(runtime, "Busy Clawd for Codex.app"), "--args", "--plugin-bridge", address];
+    const args = ["-g", "-n", join6(runtime, "Busy Clawd for Codex.app"), "--args", "--plugin-bridge", address];
     if (process.env.BUSY_CLAWD_FOR_CODEX_TEST === "1") args.push("--test");
     const launcher = spawn2("/usr/bin/open", args, { stdio: "ignore" });
     launcher.on("error", exit);
@@ -1069,4 +1211,6 @@ function worker() {
   });
 }
 if (mode === "worker") worker();
+else if (mode === "precompact" || mode === "postcompact") void compact2().catch(() => {
+});
 else launch();

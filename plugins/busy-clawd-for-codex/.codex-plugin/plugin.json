@@ -1,6 +1,6 @@
 {
   "name": "busy-clawd-for-codex",
-  "version": "2.0.1-desktop.10",
+  "version": "2.0.1-desktop.11",
   "description": "Busy Clawd for Codex follows local conversations on Mac and Windows. Choose Clawd or one of seven clouds as a standalone pet.",
   "author": {
     "name": "KaguraSayuki, based on Busy Codex by RishiGitH and Busy Clawd by samyin999"
@@ -18,7 +18,7 @@
   "interface": {
     "displayName": "Busy Clawd for Codex",
     "shortDescription": "跟随本地 Codex 工作的像素小队",
-    "longDescription": "本地桌面版读取近期 Codex 会话记录。Mac 和 Windows 浮窗贴在输入框上沿，每个并行对话可显示一只主 Clawd 和最多五位助手。Windows 需先安装浮窗依赖。审核两条启动钩子后可自动运行。右键可选择大小、锁定会话或打开衣柜。",
+    "longDescription": "本地桌面版读取近期 Codex 会话记录。Mac 和 Windows 浮窗贴在输入框上沿，每个并行对话可显示一只主 Clawd 和最多五位助手。Windows 需先安装浮窗依赖。两条启动钩子负责自动运行，另两条钩子让 Clawd 在压缩上下文时折纸。右键可选择大小、锁定会话或打开衣柜。",
     "developerName": "KaguraSayuki",
     "category": "Productivity",
     "brandColor": "#D97757",

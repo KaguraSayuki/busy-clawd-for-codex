@@ -6,6 +6,75 @@
       __defProp(target, name, { get: all3[name], enumerable: true });
   };
 
+  // src/reactions.ts
+  var FPS = 30;
+  var LENGTH = 4 * FPS;
+  var Reactions = class {
+    seen = 0;
+    turn;
+    pressing = false;
+    current;
+    since = 0;
+    queue = [];
+    clear() {
+      this.current = void 0;
+      this.queue = [];
+    }
+    update(state, step3) {
+      const events = state.reactions?.filter((e) => e.id > this.seen) ?? [];
+      if (events.length) this.seen = events.at(-1).id;
+      if (state.computer !== this.turn) {
+        this.clear();
+        this.pressing = false;
+        this.turn = state.computer;
+      }
+      const compact = state.act === "compact";
+      const wasPressing = this.pressing;
+      this.pressing = compact;
+      if (["idle", "done", "pause", "lost", "spent", "sleep", "stuck"].includes(state.act) || state.question) {
+        this.clear();
+        return;
+      }
+      if (compact && state.isCompacted || events.some((e) => e.kind === "summary")) {
+        if (!wasPressing || this.current?.kind === "fold" || events.some((e) => e.kind === "summary")) {
+          const phase = this.current?.kind === "fold" ? (step3 - this.since) % (5 * FPS) : 0;
+          this.since = step3 - (phase < 4 * FPS ? Math.min(phase, 66) : 0);
+          this.current = { kind: "summary", mini: false };
+          this.queue = [];
+        }
+        return;
+      }
+      if (compact) {
+        if (this.current?.kind !== "fold") {
+          this.current = { kind: "fold", mini: false };
+          this.since = step3;
+          this.queue = [];
+        }
+        return;
+      }
+      if (this.current?.kind === "fold") this.clear();
+      for (const event of events) {
+        if (!this.current) {
+          this.current = event;
+          this.since = step3;
+        } else {
+          this.queue = [...this.queue.slice(-1), event];
+        }
+      }
+    }
+    frame(step3, still) {
+      if (!this.current) return;
+      if (this.current.kind !== "fold" && step3 - this.since >= LENGTH) {
+        this.current = this.queue.shift();
+        this.since = step3;
+        if (!this.current) return;
+      }
+      const { kind, mini } = this.current;
+      const pose = { fold: 1.03, summary: 2.95, oops: 1.05, shield: 1.68, fixed: 1.8 };
+      return { kind, mini, time: still ? pose[kind] : (step3 - this.since) / FPS };
+    }
+  };
+
   // src/cloud.ts
   var cloud_exports = {};
   __export(cloud_exports, {
@@ -132,7 +201,7 @@
     Object.assign(paint, { parts, origin, drop, window: window2, fit });
     return drawn;
   };
-  var widened = (q) => q < 8 ? q : q > 16 ? q + paint.wider : q + Math.round(paint.wider / 2);
+  var widened = (q2) => q2 < 8 ? q2 : q2 > 16 ? q2 + paint.wider : q2 + Math.round(paint.wider / 2);
   var cutFor = (x, draw2) => {
     if (paint.wider === 0) return draw2();
     drawnBy(draw2).forEach(([left, y, w, h, color]) => put(x + widened(left - x), y, widened(left + w - x) - widened(left - x), h, color));
@@ -175,41 +244,41 @@
     const side = Math.round(lean / 2);
     const wide = w - 24;
     const frost = flat ? CLAY : GLEAM;
-    const lilac = flat ? CLAY : SKY;
-    const edge3 = flat ? CLAY : "#607ff9";
+    const lilac2 = flat ? CLAY : SKY;
+    const edge4 = flat ? CLAY : "#607ff9";
     if (!flat && !dressed.hat && h >= 14) {
       r(x + 6 + lean, y - 2, 6 + wide, 1, frost);
-      r(x + 4 + lean, y - 1, 10 + wide, 2, lilac);
+      r(x + 4 + lean, y - 1, 10 + wide, 2, lilac2);
       r(x + 5 + lean, y - 1, 3, 1, frost);
       r(x + 15 + wide, y - 1, 4, 1, frost);
-      r(x + 14 + wide, y, 7, 2, lilac);
+      r(x + 14 + wide, y, 7, 2, lilac2);
     } else r(x + 4 + side, y, w - 8 - side, 1, frost);
-    r(x + 3 + side, y + 1, w - 6 - side, 3, lilac);
-    r(x + 2, y + 3, w - 4, 1, lilac);
+    r(x + 3 + side, y + 1, w - 6 - side, 3, lilac2);
+    r(x + 2, y + 3, w - 4, 1, lilac2);
     r(x + 4 + side, y + 3, w - 8 - side, 1, CLAY);
     r(x + 1, y + 4, w - 2, h - 6, CLAY);
     r(x, y + 6, w, h - 10, CLAY);
-    r(x + 1, bottom - 4, w - 2, 2, edge3);
-    r(x + 3, bottom - 3, w - 6, 2, edge3);
+    r(x + 1, bottom - 4, w - 2, 2, edge4);
+    r(x + 3, bottom - 3, w - 6, 2, edge4);
     r(x + 3, bottom - 2, w - 6, 2, flat ? CLAY : HAND);
     if (flat) return;
     r(x + 2, y + 3, 2, 1, frost);
-    r(x + 1, y + 4, 2, 1, lilac);
-    r(x, y + 6, 1, Math.min(3, h - 8), lilac);
-    r(x + w - 1, y + 6, 1, h - 10, edge3);
-    r(x + w - 2, bottom - 6, 1, 3, edge3);
+    r(x + 1, y + 4, 2, 1, lilac2);
+    r(x, y + 6, 1, Math.min(3, h - 8), lilac2);
+    r(x + w - 1, y + 6, 1, h - 10, edge4);
+    r(x + w - 2, bottom - 6, 1, 3, edge4);
     r(x + 2, bottom - 3, 3, 1, HAND);
     r(x + w - 5, bottom - 3, 3, 1, HAND);
     if (badge && h >= 13 && !isBack() && paint.lid === void 0 && !dressed.isCovered) {
-      const at3 = x + 12 + paint.turned;
+      const at4 = x + 12 + paint.turned;
       const pin = h >= 20 ? bottom - 2 : bottom;
       within(x + 2, y, x + w - 2, bottom, () => {
-        r(at3 - 5, pin - 6, 10, 6, "#3d52df");
-        r(at3 - 6, pin - 5, 12, 4, "#3d52df");
+        r(at4 - 5, pin - 6, 10, 6, "#3d52df");
+        r(at4 - 6, pin - 5, 12, 4, "#3d52df");
         for (const [dx, dy] of [[0, 0], [1, 1], [2, 2], [1, 3], [0, 4]]) {
-          put(at3 - 4 + dx, pin - 5.5 + dy, 1.5, 1, WHITE);
+          put(at4 - 4 + dx, pin - 5.5 + dy, 1.5, 1, WHITE);
         }
-        put(at3 + 0.5, pin - 2, 3.5, 1.5, WHITE);
+        put(at4 + 0.5, pin - 2, 3.5, 1.5, WHITE);
       });
     }
   };
@@ -240,7 +309,7 @@
     r(x - 1, y + high - 2, 6, 2, BASE);
     r(x - 1, y + high - 2, 6, 1, HAND);
   };
-  var legs = (x, y) => [4, 16].forEach((q) => foot(x + q, y - 1, 5));
+  var legs = (x, y) => [4, 16].forEach((q2) => foot(x + q2, y - 1, 5));
   var miniCloud = (x, y, h) => {
     r(x + 3, y, 6, 1, paint.isCoarse ? CLAY : SKY);
     r(x + 1, y + 1, 10, 1, CLAY);
@@ -320,8 +389,8 @@
     if (from.length === 1) return from[0];
     const alike = (list3, share) => list3.filter((one) => (one.share ?? 1) === share).length;
     const chances = from.map(({ share = 1 }) => share * alike(ticked, share) / alike(from, share));
-    let at3 = random() * chances.reduce((sum, chance) => sum + chance, 0);
-    return from.find((_, i) => (at3 -= chances[i] ?? 0) < 0) ?? from[from.length - 1];
+    let at4 = random() * chances.reduce((sum, chance) => sum + chance, 0);
+    return from.find((_, i) => (at4 -= chances[i] ?? 0) < 0) ?? from[from.length - 1];
   };
   var pickPlace = (kind, ...rest) => {
     const turn = pick2(kind, ...rest);
@@ -457,11 +526,11 @@
   var coarseYear = (x, y) => {
     const top = 8 * Math.round((y - 4) / 8) - 8;
     r(x, top, 24, y - top, ink("k"));
-    if (paint.isCoarsest) [4, 14].forEach((q) => r(x + q, top, 6, 4, GOLD));
+    if (paint.isCoarsest) [4, 14].forEach((q2) => r(x + q2, top, 6, 4, GOLD));
     else COARSE_YEAR(x + 5, top);
   };
   var withCoarse = (one, coarse) => ({ ...one, draw: orCoarse(one.draw, coarse) });
-  var orCoarse = (draw2, coarse) => (...at3) => (paint.isCoarse ? coarse : draw2)(...at3);
+  var orCoarse = (draw2, coarse) => (...at4) => (paint.isCoarse ? coarse : draw2)(...at4);
   var HATS = {
     chef: hat(
       "Chef\u2019s hat",
@@ -1333,15 +1402,15 @@
       front(x + paint.turned, y + COLLAR, y + h);
     })
   });
-  var allRound = (at3, spots, draw2) => [-24, 0, 24].forEach((by) => spots.forEach(([x, down], i) => draw2(at3 + by + x, down, i)));
+  var allRound = (at4, spots, draw2) => [-24, 0, 24].forEach((by) => spots.forEach(([x, down], i) => draw2(at4 + by + x, down, i)));
   var sleeve = (letter3, cuff = letter3) => (x, y, isRight) => {
     const from = isRight ? x : x + 2;
     if (letter3 === "w") r(from, y, 3, 4, LINE);
     put(from, letter3 === "w" ? y + thin() : y, 3, letter3 === "w" ? 4 - 2 * thin() : 4, ink(letter3));
     if (cuff !== letter3) r(x + 2, y, 1, 4, ink(cuff));
   };
-  var vee = (at3, top, wide, rows, letter3, lapel = "") => times(rows, (i) => {
-    const [x, w] = [at3 + 12 - wide / 2 + i, wide - i * 2];
+  var vee = (at4, top, wide, rows, letter3, lapel = "") => times(rows, (i) => {
+    const [x, w] = [at4 + 12 - wide / 2 + i, wide - i * 2];
     if (lapel !== "") r(x - 2, top + i, w + 4, 1, ink(lapel));
     if (w > 0) r(x, top + i, w, 1, ink(letter3));
   });
@@ -1385,33 +1454,33 @@
       "Chef\u2019s jacket",
       ["wwwppppwww", "wwwwwwwwww", "wwwkwwkwww", "wwwwwwwwww", "wwwkwwkwww", "wwwwwwwwww"],
       "w",
-      (at3, top) => {
-        r(at3 + 6, top, 12, 1, PALE);
+      (at4, top) => {
+        r(at4 + 6, top, 12, 1, PALE);
         times(4, (i) => {
-          r(at3 + 8, top + 2 + i * 2, 1, 1, ink("k"));
-          r(at3 + 15, top + 2 + i * 2, 1, 1, ink("k"));
+          r(at4 + 8, top + 2 + i * 2, 1, 1, ink("k"));
+          r(at4 + 15, top + 2 + i * 2, 1, 1, ink("k"));
         });
-        put(at3 + 17.5, top + 1, 0.5, 16, LINE);
+        put(at4 + 17.5, top + 1, 0.5, 16, LINE);
       },
       sleeve("w")
     ),
-    hivis: clothes("Hi-vis vest", ["LyLxxxxLyL", "LyLLkkLLyL", "yyyyyyyyyy", "yyyyyyyyyy", "LyLLkkLLyL", "LyLLkkLLyL"], "", (at3, top) => {
-      r(at3 - 24, top, 72, 20, ink("L"));
-      [4, 18].forEach((x) => r(at3 + x, top, 2, 20, GRAY));
-      r(at3 - 24, top + 3, 72, 2, GRAY);
-      r(at3 + 8, top, 8, 1, CLAY);
-      r(at3 + 11.5, top + 1, 1, 20, ink("k"));
+    hivis: clothes("Hi-vis vest", ["LyLxxxxLyL", "LyLLkkLLyL", "yyyyyyyyyy", "yyyyyyyyyy", "LyLLkkLLyL", "LyLLkkLLyL"], "", (at4, top) => {
+      r(at4 - 24, top, 72, 20, ink("L"));
+      [4, 18].forEach((x) => r(at4 + x, top, 2, 20, GRAY));
+      r(at4 - 24, top + 3, 72, 2, GRAY);
+      r(at4 + 8, top, 8, 1, CLAY);
+      r(at4 + 11.5, top + 1, 1, 20, ink("k"));
     }),
     sheriff: clothes(
       "Sheriff",
       ["TTTxxxxTTT", "TTThhhhToT", "TTThhhhooo", "TTThhhhToT", "TTThhhhTTT", "TTThhhhTTT"],
       "T",
-      (at3, top) => {
-        r(at3 + 8, top, 8, 20, ink("h"));
-        r(at3 + 10, top, 4, 1, CLAY);
-        r(at3 + 7, top, 1, 20, ink("d"));
-        r(at3 + 16, top, 1, 20, ink("d"));
-        STAR(at3 + 18, top + 1);
+      (at4, top) => {
+        r(at4 + 8, top, 8, 20, ink("h"));
+        r(at4 + 10, top, 4, 1, CLAY);
+        r(at4 + 7, top, 1, 20, ink("d"));
+        r(at4 + 16, top, 1, 20, ink("d"));
+        STAR(at4 + 18, top + 1);
       },
       sleeve("h")
     ),
@@ -1419,10 +1488,10 @@
       "Wizard\u2019s robe",
       ["vvoxxxxovv", "vvvoxxovvv", "vYvvoovvvv", "vvvvoovvYv", "vvYvoovvvv", "vvvvoovvvv"],
       "v",
-      (at3, top) => {
-        vee(at3, top, 8, 3, "x", "o");
-        r(at3 + 11, top + 4, 2, 14, GOLD);
-        allRound(at3, [[3, 2], [19, 3], [6, 5]], (x, down) => r(x, top + down, 1, 1, ink("Y")));
+      (at4, top) => {
+        vee(at4, top, 8, 3, "x", "o");
+        r(at4 + 11, top + 4, 2, 14, GOLD);
+        allRound(at4, [[3, 2], [19, 3], [6, 5]], (x, down) => r(x, top + down, 1, 1, ink("Y")));
       },
       sleeve("v", "o")
     ),
@@ -1430,12 +1499,12 @@
       "Space suit",
       ["yyyyyyyyyy", "wwwwwwwwww", "wyyyyyyyyw", "wyryoybbyw", "wyyyyyyyyw", "wwwwwwwwww"],
       "w",
-      (at3, top) => {
-        r(at3 - 24, top, 72, 1, GRAY);
-        r(at3 + 6, top + 2, 12, 4, GRAY);
-        r(at3 + 7, top + 3, 2, 2, RED);
-        r(at3 + 10, top + 3, 2, 2, GOLD);
-        r(at3 + 13, top + 3, 4, 2, BLUE);
+      (at4, top) => {
+        r(at4 - 24, top, 72, 1, GRAY);
+        r(at4 + 6, top + 2, 12, 4, GRAY);
+        r(at4 + 7, top + 3, 2, 2, RED);
+        r(at4 + 10, top + 3, 2, 2, GOLD);
+        r(at4 + 13, top + 3, 4, 2, BLUE);
       },
       sleeve("w", "b")
     ),
@@ -1444,28 +1513,28 @@
       icon: small([".wkwwwwkw.", ".wwkwwkww.", ".rrroorrr.", "rrrroorrrr", "rrrroorrrr", "wwwwwwwwww"]),
       arm: sleeve("r", "w"),
       body: (x, y, h) => {
-        const at3 = x + paint.turned;
+        const at4 = x + paint.turned;
         flare(x, y, h, RED, PAPER);
         within(x, y + COLLAR, x + 24, y + h, () => {
           r(x, y + 10, 24, 20, RED);
-          r(at3 + 11, y + 12, 2, 20, GOLD);
+          r(at4 + 11, y + 12, 2, 20, GOLD);
         });
         r(x, y + 10, 24, 2, PAPER);
-        [2, 7, 16, 21].forEach((spot, i) => within(x, y, x + 24, y + 30, () => r(at3 + spot, y + 10 + i % 2, 1, 1, ink("k"))));
+        [2, 7, 16, 21].forEach((spot, i) => within(x, y, x + 24, y + 30, () => r(at4 + spot, y + 10 + i % 2, 1, 1, ink("k"))));
       }
     },
     gown: clothes(
       "Graduation gown",
       ["kkokxxkokk", "kkookkookk", "kkookkookk", "kkookkookk", "kkookkookk", "kkkkkkkkkk"],
       "k",
-      (at3, top) => {
-        vee(at3, top, 6, 3, "x");
+      (at4, top) => {
+        vee(at4, top, 6, 3, "x");
         times(6, (i) => {
-          r(at3 + 5 + Math.min(i, 3), top + i, 3, 1, GOLD);
-          r(at3 + 16 - Math.min(i, 3), top + i, 3, 1, GOLD);
+          r(at4 + 5 + Math.min(i, 3), top + i, 3, 1, GOLD);
+          r(at4 + 16 - Math.min(i, 3), top + i, 3, 1, GOLD);
         });
-        r(at3 + 8, top + 6, 3, 10, GOLD);
-        r(at3 + 13, top + 6, 3, 10, GOLD);
+        r(at4 + 8, top + 6, 3, 10, GOLD);
+        r(at4 + 13, top + 6, 3, 10, GOLD);
       },
       sleeve("k")
     ),
@@ -1473,11 +1542,11 @@
       "Karate suit",
       ["wwlxxxxlww", "wwwlxxlwww", "wwwwllwwww", "kkkkkkkkkk", "wwwkwwkwww", "wwwkwwkwww"],
       "w",
-      (at3, top) => {
-        vee(at3, top, 6, 3, "x", "l");
-        r(at3 - 24, top + 3, 72, 2, ink("k"));
-        r(at3 + 9, top + 5, 2, 3, ink("k"));
-        r(at3 + 13, top + 5, 2, 3, ink("k"));
+      (at4, top) => {
+        vee(at4, top, 6, 3, "x", "l");
+        r(at4 - 24, top + 3, 72, 2, ink("k"));
+        r(at4 + 9, top + 5, 2, 3, ink("k"));
+        r(at4 + 13, top + 5, 2, 3, ink("k"));
       },
       sleeve("w")
     ),
@@ -1485,7 +1554,7 @@
       "Bee",
       ["oooooooooo", "oooooooooo", "dddddddddd", "dddddddddd", "oooooooooo", "oooooooooo", "dddddddddd"],
       "o",
-      (at3, top) => times(4, (i) => r(at3 - 24, top + 1 + i * 4, 72, 2, ink("d")))
+      (at4, top) => times(4, (i) => r(at4 - 24, top + 1 + i * 4, 72, 2, ink("d")))
     ),
     gift: {
       name: "Present",
@@ -1500,11 +1569,11 @@
       "Tuxedo",
       ["kkrrWWrrkk", "kkrrRRrrkk", "kkrrWWrrkk", "kkKWWWWKkk", "kkKWiiWKkk", "kkKWWWWKkk"],
       "k",
-      (at3, top) => {
-        r(at3 + 7, top, 10, 20, ink("K"));
-        r(at3 + 8, top, 8, 20, PAPER);
-        if (dressed.isTied !== true) BOW(at3 + 8, top);
-        [4, 6, 8].forEach((down) => r(at3 + 11.5, top + down, 1, 1, INK));
+      (at4, top) => {
+        r(at4 + 7, top, 10, 20, ink("K"));
+        r(at4 + 8, top, 8, 20, PAPER);
+        if (dressed.isTied !== true) BOW(at4 + 8, top);
+        [4, 6, 8].forEach((down) => r(at4 + 11.5, top + down, 1, 1, INK));
       },
       sleeve("k", "w")
     ),
@@ -1512,15 +1581,15 @@
       "Waistcoat and tie",
       ["TdWWggWWdT", "TTdWggWdTT", "TTTdggdTTT", "TTTTggTTTT", "TTTTooTTTT", "TTTTTTTTTT"],
       "T",
-      (at3, top) => {
-        vee(at3, top, 8, 4, "W", "d");
+      (at4, top) => {
+        vee(at4, top, 8, 4, "W", "d");
         if (dressed.isTied !== true) {
-          r(at3 + 11, top, 2, 5, GREEN);
-          r(at3 + 10, top + 5, 4, 1, GREEN);
+          r(at4 + 11, top, 2, 5, GREEN);
+          r(at4 + 10, top + 5, 4, 1, GREEN);
         }
         ;
-        [7, 9].forEach((down) => r(at3 + 11, top + down, 2, 1, GOLD));
-        [3, 17].forEach((x) => r(at3 + x, top + 4, 4, 1, ink("d")));
+        [7, 9].forEach((down) => r(at4 + 11, top + down, 2, 1, GOLD));
+        [3, 17].forEach((x) => r(at4 + x, top + 4, 4, 1, ink("d")));
       },
       sleeve("w")
     ),
@@ -1528,9 +1597,9 @@
       "Holiday shirt",
       ["qWqxxxxqqq", "WWWqxxqqoq", "qWqqqqqooo", "qqqoqqqqoq", "qqoooqqWqq", "qqqoqqWWWq", "qqqqqqqWqq"],
       "q",
-      (at3, top) => {
-        vee(at3, top, 8, 3, "x");
-        allRound(at3, [[2, 1], [19, 0], [15, 3], [6, 4], [21, 5], [12, 7]], (x, down, i) => {
+      (at4, top) => {
+        vee(at4, top, 8, 3, "x");
+        allRound(at4, [[2, 1], [19, 0], [15, 3], [6, 4], [21, 5], [12, 7]], (x, down, i) => {
           const color = i % 2 === 0 ? PAPER : GOLD;
           r(x, top + down, 3, 1, color);
           r(x + 1, top + down - 1, 1, 3, color);
@@ -1542,12 +1611,12 @@
       "Raincoat",
       ["YOOxxxxOOY", "YYOOOOOOYY", "YYYYOOYYYY", "YYYYOOYYYY", "YOOYOOYOOY", "YYYYOOYYYY"],
       "Y",
-      (at3, top) => {
-        r(at3 + 4, top, 16, 2, ink("O"));
-        r(at3 + 9, top, 6, 1, CLAY);
-        r(at3 + 11, top + 2, 2, 14, ink("O"));
-        r(at3 + 2, top + 5, 6, 1, ink("O"));
-        r(at3 + 16, top + 5, 6, 1, ink("O"));
+      (at4, top) => {
+        r(at4 + 4, top, 16, 2, ink("O"));
+        r(at4 + 9, top, 6, 1, CLAY);
+        r(at4 + 11, top + 2, 2, 14, ink("O"));
+        r(at4 + 2, top + 5, 6, 1, ink("O"));
+        r(at4 + 16, top + 5, 6, 1, ink("O"));
       },
       sleeve("Y", "O")
     ),
@@ -1555,11 +1624,11 @@
       "Bathrobe",
       ["bbWxxxxWbb", "bbbWxxWbbb", "bbbbWWbbbb", "WWWWWWWWWW", "bbbbWWbbbb", "bbbbbWbbbb"],
       "b",
-      (at3, top) => {
-        vee(at3, top, 6, 4, "x", "w");
-        r(at3 - 24, top + 4, 72, 1, PAPER);
-        r(at3 + 10, top + 4, 4, 2, PAPER);
-        r(at3 + 13, top + 5, 1, 3, PAPER);
+      (at4, top) => {
+        vee(at4, top, 6, 4, "x", "w");
+        r(at4 - 24, top + 4, 72, 1, PAPER);
+        r(at4 + 10, top + 4, 4, 2, PAPER);
+        r(at4 + 13, top + 5, 1, 3, PAPER);
       },
       sleeve("b", "w")
     ),
@@ -1567,7 +1636,7 @@
       "Striped jumper",
       ["wwwwwwwwww", "nnnnnnnnnn", "wwwwwwwwww", "nnnnnnnnnn", "wwwwwwwwww", "nnnnnnnnnn", "wwwwwwwwww"],
       "w",
-      (at3, top) => times(5, (i) => r(at3 - 24, top + 1 + i * 2, 72, 1, ink("n"))),
+      (at4, top) => times(5, (i) => r(at4 - 24, top + 1 + i * 2, 72, 1, ink("n"))),
       (x, y, isRight) => {
         sleeve("w")?.(x, y, isRight);
         r(isRight ? x : x + 2, y + 1, 3, 1, ink("n"));
@@ -1578,10 +1647,10 @@
       "Skeleton",
       ["kkkkWWkkkk", "kWWWWWWWWk", "kkkkWWkkkk", "kWWWWWWWWk", "kkkkWWkkkk", "kkWWWWWWkk"],
       "k",
-      (at3, top) => {
-        r(at3 + 11, top, 2, 20, PAPER);
-        [16, 14, 10].forEach((w, i) => r(at3 + 12 - w / 2, top + 1 + i * 2, w, 1, PAPER));
-        r(at3 + 7, top + 8, 10, 2, PAPER);
+      (at4, top) => {
+        r(at4 + 11, top, 2, 20, PAPER);
+        [16, 14, 10].forEach((w, i) => r(at4 + 12 - w / 2, top + 1 + i * 2, w, 1, PAPER));
+        r(at4 + 7, top + 8, 10, 2, PAPER);
       },
       (x, y, isRight) => {
         sleeve("k")?.(x, y, isRight);
@@ -1592,11 +1661,11 @@
       "Christmas jumper",
       ["rrrrrrrrrr", "WWrrrWWrrr", "rrWWWrrWWW", "rrrrrrrrrr", "gggggggggg", "rWWrrrWWrr"],
       "r",
-      (at3, top) => {
-        times(12, (i) => r(at3 - 24 + i * 6, top + 2, 3, 1, PAPER));
-        times(12, (i) => r(at3 - 21 + i * 6, top + 3, 3, 1, PAPER));
-        r(at3 - 24, top + 5, 72, 2, GREEN);
-        times(12, (i) => r(at3 - 23 + i * 6, top + 8, 2, 1, PAPER));
+      (at4, top) => {
+        times(12, (i) => r(at4 - 24 + i * 6, top + 2, 3, 1, PAPER));
+        times(12, (i) => r(at4 - 21 + i * 6, top + 3, 3, 1, PAPER));
+        r(at4 - 24, top + 5, 72, 2, GREEN);
+        times(12, (i) => r(at4 - 23 + i * 6, top + 8, 2, 1, PAPER));
       },
       sleeve("r", "g")
     ),
@@ -1604,11 +1673,11 @@
       "Santa suit",
       ["rrWWWWWWrr", "rrrrWWrrrr", "kkkooookkk", "kkkooookkk", "rrrrWWrrrr", "rrrrWWrrrr"],
       "r",
-      (at3, top) => {
-        r(at3 + 10, top, 4, 20, PAPER);
-        r(at3 + 6, top, 12, 1, PAPER);
-        r(at3 - 24, top + 3, 72, 2, ink("k"));
-        r(at3 + 9, top + 3, 6, 2, GOLD);
+      (at4, top) => {
+        r(at4 + 10, top, 4, 20, PAPER);
+        r(at4 + 6, top, 12, 1, PAPER);
+        r(at4 - 24, top + 3, 72, 2, ink("k"));
+        r(at4 + 9, top + 3, 6, 2, GOLD);
       },
       sleeve("r", "w")
     ),
@@ -1616,12 +1685,12 @@
       "Glitter jacket",
       ["OYkWWWWkOO", "OOkrRRrkYO", "OOkWWWWkOO", "YOkWkkWkOY", "OOkWWWWkOO", "OYkWkkWkYO"],
       "O",
-      (at3, top) => {
-        allRound(at3, [[2, 1], [5, 3], [1, 5], [4, 7], [19, 0], [22, 2], [18, 4], [21, 6]], (x, down) => r(x, top + down, 1, 1, ink("Y")));
-        r(at3 + 7, top, 10, 20, ink("k"));
-        r(at3 + 8, top, 8, 20, PAPER);
-        if (dressed.isTied !== true) BOW(at3 + 8, top);
-        [4, 6, 8].forEach((down) => r(at3 + 11.5, top + down, 1, 1, INK));
+      (at4, top) => {
+        allRound(at4, [[2, 1], [5, 3], [1, 5], [4, 7], [19, 0], [22, 2], [18, 4], [21, 6]], (x, down) => r(x, top + down, 1, 1, ink("Y")));
+        r(at4 + 7, top, 10, 20, ink("k"));
+        r(at4 + 8, top, 8, 20, PAPER);
+        if (dressed.isTied !== true) BOW(at4 + 8, top);
+        [4, 6, 8].forEach((down) => r(at4 + 11.5, top + down, 1, 1, INK));
       },
       sleeve("O", "k")
     ),
@@ -1629,12 +1698,12 @@
       "Hoodie",
       ["vVVxxxxVVv", "vvVWVVWVvv", "vvvWvvWvvv", "vvvvvvvvvv", "vvVVVVVVvv", "vVVVVVVVVv"],
       "v",
-      (at3, top) => {
-        r(at3 + 4, top, 16, 2, ink("V"));
-        r(at3 + 8, top, 8, 1, CLAY);
-        r(at3 + 9, top + 1, 1, 3, PAPER);
-        r(at3 + 14, top + 1, 1, 3, PAPER);
-        r(at3 + 6, top + 5, 12, 9, ink("V"));
+      (at4, top) => {
+        r(at4 + 4, top, 16, 2, ink("V"));
+        r(at4 + 8, top, 8, 1, CLAY);
+        r(at4 + 9, top + 1, 1, 3, PAPER);
+        r(at4 + 14, top + 1, 1, 3, PAPER);
+        r(at4 + 6, top + 5, 12, 9, ink("V"));
       },
       sleeve("v")
     ),
@@ -1642,10 +1711,10 @@
       "Varsity jacket",
       ["rrrWWWWrrr", "rrrrWWrooo", "rrrrWWrorr", "rrrrWWrorr", "rrrrWWrooo", "rrrrWWrrrr"],
       "r",
-      (at3, top) => {
-        r(at3 + 6, top, 12, 1, PAPER);
-        r(at3 + 11, top + 1, 2, 20, PAPER);
-        picture("oooo", "oo..", "oo..", "oooo")(at3 + 16, top + 2);
+      (at4, top) => {
+        r(at4 + 6, top, 12, 1, PAPER);
+        r(at4 + 11, top + 1, 2, 20, PAPER);
+        picture("oooo", "oo..", "oo..", "oooo")(at4 + 16, top + 2);
       },
       sleeve("w", "r")
     ),
@@ -1653,29 +1722,29 @@
       "Heart T-shirt",
       ["wwwxxxxwww", "wwrrwwrrww", "wwrrrrrrww", "wwrrrrrrww", "wwwrrrrwww", "wwwwrrwwww", "wwwwwwwwww"],
       "w",
-      (at3, top) => {
-        r(at3 + 8, top, 8, 1, CLAY);
-        picture(".rr.rr.", "rrrrrrr", ".rrrrr.", "..rrr..", "...r...")(at3 + 8.5, top + 1);
+      (at4, top) => {
+        r(at4 + 8, top, 8, 1, CLAY);
+        picture(".rr.rr.", "rrrrrrr", ".rrrrr.", "..rrr..", "...r...")(at4 + 8.5, top + 1);
       },
       sleeve("w")
     ),
-    strawberry: clothes("Strawberry", ["GGGGGGGGGG", "rGGrGGrGGr", "rrrrrrrrrr", "rYrrrYrrYr", "rrrYrrrYrr", "rrrrrrrrrr", "rrYrrrYrrr"], "r", (at3, top) => {
-      r(at3 - 24, top, 72, 1, ink("G"));
-      times(12, (i) => r(at3 - 24 + i * 6, top + 1, 4, 1, ink("G")));
-      times(12, (i) => r(at3 - 23 + i * 6, top + 2, 2, 1, ink("G")));
-      allRound(at3, [[4, 4], [10, 3], [16, 4], [21, 3], [7, 6], [13, 6], [19, 6]], (x, down) => r(x, top + down, 1, 1, ink("Y")));
+    strawberry: clothes("Strawberry", ["GGGGGGGGGG", "rGGrGGrGGr", "rrrrrrrrrr", "rYrrrYrrYr", "rrrYrrrYrr", "rrrrrrrrrr", "rrYrrrYrrr"], "r", (at4, top) => {
+      r(at4 - 24, top, 72, 1, ink("G"));
+      times(12, (i) => r(at4 - 24 + i * 6, top + 1, 4, 1, ink("G")));
+      times(12, (i) => r(at4 - 23 + i * 6, top + 2, 2, 1, ink("G")));
+      allRound(at4, [[4, 4], [10, 3], [16, 4], [21, 3], [7, 6], [13, 6], [19, 6]], (x, down) => r(x, top + down, 1, 1, ink("Y")));
     }),
     lab: clothes(
       "Lab coat",
       ["wwqqqqqqww", "wwwqqqqwww", "wwwwqqwwww", "wwwwlwwrww", "wwwwlwpppw", "wwwwlwwwww"],
       "w",
-      (at3, top, hem) => {
-        vee(at3, top, 8, 4, "q", "l");
-        vee(at3, top, 8, 4, "q");
-        times(4, (i) => r(at3 + 6 + i, top + i, 1, 1, PALE));
-        put(at3 + 11.5, top + 4, 1, hem - top - 4, LINE);
-        r(at3 + 17, top + 3, 4, 2, PALE);
-        r(at3 + 18, top + 2, 1, 2, RED);
+      (at4, top, hem) => {
+        vee(at4, top, 8, 4, "q", "l");
+        vee(at4, top, 8, 4, "q");
+        times(4, (i) => r(at4 + 6 + i, top + i, 1, 1, PALE));
+        put(at4 + 11.5, top + 4, 1, hem - top - 4, LINE);
+        r(at4 + 17, top + 3, 4, 2, PALE);
+        r(at4 + 18, top + 2, 1, 2, RED);
       },
       sleeve("w")
     ),
@@ -1683,39 +1752,39 @@
       "Scrubs",
       ["mmgxxxxgmm", "mmmgxxgmmm", "mmmmggmmmm", "mmmmmmmmmm", "mmmmmmgggm", "mmmmmmmmmm"],
       "m",
-      (at3, top) => {
-        vee(at3, top, 8, 4, "x", "g");
-        r(at3 + 17, top + 3, 4, 4, GREEN);
-        r(at3 + 17, top + 4, 4, 3, MINT);
+      (at4, top) => {
+        vee(at4, top, 8, 4, "x", "g");
+        r(at4 + 17, top + 3, 4, 4, GREEN);
+        r(at4 + 17, top + 4, 4, 3, MINT);
       },
       sleeve("m")
     ),
-    dungarees: clothes("Dungarees", [".uu....uu.", ".uo....ou.", ".uuuuuuuu.", ".uubbbbuu.", "uuubbbbuuu", "uuuuuuuuuu", "uuuuuuuuuu"], "", (at3, top, hem) => {
-      const x = at3 - paint.turned;
+    dungarees: clothes("Dungarees", [".uu....uu.", ".uo....ou.", ".uuuuuuuu.", ".uubbbbuu.", "uuubbbbuuu", "uuuuuuuuuu", "uuuuuuuuuu"], "", (at4, top, hem) => {
+      const x = at4 - paint.turned;
       r(x + 4, top, 3, 4, ink("u"));
       r(x + 17, top, 3, 4, ink("u"));
-      r(at3 + 4, top + 2, 16, 14, ink("u"));
+      r(at4 + 4, top + 2, 16, 14, ink("u"));
       r(x, Math.min(top + 4, hem - 1), 24, 14, ink("u"));
-      r(at3 + 5, top + 2, 1, 1, GOLD);
-      r(at3 + 18, top + 2, 1, 1, GOLD);
-      r(at3 + 9, top + 3, 6, 3, ink("b"));
+      r(at4 + 5, top + 2, 1, 1, GOLD);
+      r(at4 + 18, top + 2, 1, 1, GOLD);
+      r(at4 + 9, top + 3, 6, 3, ink("b"));
     }),
-    apron: clothes("Striped apron", [".u......u.", "uuwwuuwwuu", "uuwwuuwwuu", "uuwwuuwwuu", "uuwwuuwwuu", "uuwwuuwwuu", "uuwwuuwwuu"], "", (at3, top, hem) => {
-      r(at3 + 6, top, 1, 3, PAPER);
-      r(at3 + 17, top, 1, 3, PAPER);
-      const x = at3 - paint.turned;
+    apron: clothes("Striped apron", [".u......u.", "uuwwuuwwuu", "uuwwuuwwuu", "uuwwuuwwuu", "uuwwuuwwuu", "uuwwuuwwuu", "uuwwuuwwuu"], "", (at4, top, hem) => {
+      r(at4 + 6, top, 1, 3, PAPER);
+      r(at4 + 17, top, 1, 3, PAPER);
+      const x = at4 - paint.turned;
       r(x, Math.min(top + 4, hem - 1), 24, 1, PAPER);
       if (isBack()) STRINGS(x + 9.5, top + 3);
-      times(7, (i) => r(at3 + 5 + i * 2, top + 1, 2, 20, i % 2 === 0 ? ink("u") : PAPER));
+      times(7, (i) => r(at4 + 5 + i * 2, top + 1, 2, 20, i % 2 === 0 ? ink("u") : PAPER));
     }),
     football: clothes(
       "Football shirt",
       ["uuWxxxxWuu", "uuuuuuuuuu", "uuWuWWWuuu", "uuWuWuWuuu", "uuWuWuWuuu", "uuWuWWWuuu", "uuuuuuuuuu"],
       "u",
-      (at3, top) => {
-        r(at3 + 7, top, 10, 1, PAPER);
-        r(at3 + 9, top, 6, 1, CLAY);
-        TEN(at3 + 9, top + 2);
+      (at4, top) => {
+        r(at4 + 7, top, 10, 1, PAPER);
+        r(at4 + 9, top, 6, 1, CLAY);
+        TEN(at4 + 9, top + 2);
       },
       sleeve("u", "w")
     ),
@@ -1737,11 +1806,11 @@
       "Pyjamas",
       ["bWbWxxWbWb", "bWbbuubbWb", "bWbbbbbbWb", "bWbbuubbWb", "bWbbbbbbWb", "bWbbuubbWb"],
       "b",
-      (at3, top) => {
-        times(24, (i) => put(at3 - 24 + i * 3, top, 1, 20, ink("p")));
-        vee(at3, top, 6, 2, "x", "w");
-        r(at3 + 11, top + 3, 2, 1, PAPER);
-        r(at3 + 11, top + 5, 2, 1, PAPER);
+      (at4, top) => {
+        times(24, (i) => put(at4 - 24 + i * 3, top, 1, 20, ink("p")));
+        vee(at4, top, 6, 2, "x", "w");
+        r(at4 + 11, top + 3, 2, 1, PAPER);
+        r(at4 + 11, top + 5, 2, 1, PAPER);
       },
       sleeve("b", "w")
     ),
@@ -1749,11 +1818,11 @@
       "Moon and stars pyjamas",
       ["nnxxxxxxnn", "nYYnnnnnYn", "nYnnwwnnnn", "nYYnnnnYYn", "nnnnwwnnYn", "nYnnnnnYYn"],
       "n",
-      (at3, top) => {
-        vee(at3, top, 8, 2, "x", "N");
-        [3, 5].forEach((down) => r(at3 + 11, top + down, 2, 1, PAPER));
-        MOON(at3 + 4, top + 2);
-        allRound(at3, [[1, 0], [2, 7], [16, 1], [21, 2], [17, 5], [20, 7], [9, 6]], (x, down) => r(x, top + down, 1, 1, ink("Y")));
+      (at4, top) => {
+        vee(at4, top, 8, 2, "x", "N");
+        [3, 5].forEach((down) => r(at4 + 11, top + down, 2, 1, PAPER));
+        MOON(at4 + 4, top + 2);
+        allRound(at4, [[1, 0], [2, 7], [16, 1], [21, 2], [17, 5], [20, 7], [9, 6]], (x, down) => r(x, top + down, 1, 1, ink("Y")));
       },
       sleeve("n", "N")
     ),
@@ -1777,10 +1846,10 @@
         hooded(x, y, h, "G", "L");
       }
     },
-    melon: clothes("Watermelon", ["rrrrrrrrrr", "rirrrirrir", "rrrrrrrrrr", "rrrirrrirr", "rrrrrrrrrr", "WWWWWWWWWW", "gggggggggg"], "r", (at3, top, hem) => {
-      allRound(at3, [[3, 1], [9, 2], [15, 1], [20, 2], [6, 4], [12, 5], [18, 4]], (x, down) => r(x, top + down, 1, 1, INK));
-      r(at3 - 24, hem - 2, 72, 1, PAPER);
-      r(at3 - 24, hem - 1, 72, 1, GREEN);
+    melon: clothes("Watermelon", ["rrrrrrrrrr", "rirrrirrir", "rrrrrrrrrr", "rrrirrrirr", "rrrrrrrrrr", "WWWWWWWWWW", "gggggggggg"], "r", (at4, top, hem) => {
+      allRound(at4, [[3, 1], [9, 2], [15, 1], [20, 2], [6, 4], [12, 5], [18, 4]], (x, down) => r(x, top + down, 1, 1, INK));
+      r(at4 - 24, hem - 2, 72, 1, PAPER);
+      r(at4 - 24, hem - 1, 72, 1, GREEN);
     }),
     box: {
       name: "Cardboard box",
@@ -1809,12 +1878,12 @@
       icon: small([".wwwwwwww.", "wwwwkkwwww", "wwwwwwwwww", "wwwwkkwwww", "wwwwwwwwww", "wwwwkkwwww", ".wwwwwwww."]),
       arm: sleeve("w"),
       body: (x, y, h) => {
-        const at3 = x + paint.turned;
+        const at4 = x + paint.turned;
         r(x - 1, y + 11, 26, h - 11, LINE);
         r(x, y + 10, 24, h - 10, LINE);
         put(x + thin(), y + 10, 24 - 2 * thin(), h - 10 - thin(), PAPER);
         put(x - 1 + thin(), y + 11 + thin(), 26 - 2 * thin(), h - 12 - thin() * 2, PAPER);
-        within(x, y + 10, x + 24, y + h, () => [1, 4, 7].forEach((down) => r(at3 + 11, y + 10 + down, 2, 2, ink("k"))));
+        within(x, y + 10, x + 24, y + h, () => [1, 4, 7].forEach((down) => r(at4 + 11, y + 10 + down, 2, 2, ink("k"))));
       }
     },
     ghost: {
@@ -1846,8 +1915,8 @@
       view: HOOD,
       body: (x, y, h) => hooded(x, y, h, "Y", "h")
     },
-    cow: clothes("Cow", ["wwwwwwwwkk", "wkkwwwwwkk", "kkkkwwwwww", "wkkwwwkkww", "wwwwwkkkkw", "wwwwwwkkww"], "w", (at3, top) => {
-      allRound(at3, [[0, 0]], (x) => {
+    cow: clothes("Cow", ["wwwwwwwwkk", "wkkwwwwwkk", "kkkkwwwwww", "wkkwwwkkww", "wwwwwkkkkw", "wwwwwwkkww"], "w", (at4, top) => {
+      allRound(at4, [[0, 0]], (x) => {
         r(x + 1, top + 1, 6, 4, ink("k"));
         r(x + 2, top, 4, 6, ink("k"));
         r(x + 13, top + 3, 7, 3, ink("k"));
@@ -2035,7 +2104,7 @@
       icon: small(["w........w", "w..wwww..w", "wwwwwwwwww", "wwwwwwwwww", ".wwwwwwww.", "..wwwwww..", "....ww...."]),
       view: [2, 22, 8],
       mouth: 14,
-      body: (x, y) => onFront(x, (at3) => BEARD(at3, y + 6))
+      body: (x, y) => onFront(x, (at4) => BEARD(at4, y + 6))
     },
     redNose: {
       name: "Red nose",
@@ -2056,8 +2125,8 @@
       icon: small(["xxxxxxxxxx", "xxixxxxixx", "xxixxxxixx", "iiixccxiii", "xxxxxxxxxx", "iiixxxxiii", "xxxxxxxxxx"]),
       isOnMouth: true,
       face: (left, y, gap3) => {
-        const at3 = nose(left, gap3);
-        r(at3 - 1.5, y + 4, 3, 2, ink("c"));
+        const at4 = nose(left, gap3);
+        r(at4 - 1.5, y + 4, 3, 2, ink("c"));
         [5, 7].forEach((down, i) => {
           r(left - 3 - i, y + down, 5, 1, INK);
           r(left + gap3 + i, y + down, 5, 1, INK);
@@ -2074,10 +2143,10 @@
         r(x, y + 12, 24, 1, PAPER);
       },
       face: (left, y, gap3) => {
-        const at3 = nose(left, gap3);
-        r(at3 - 7, y + 4.5, 14, 6, ink("b"));
-        put(at3 - 5, y + 6.5, 10, 0.5, PAPER);
-        put(at3 - 5, y + 8.5, 10, 0.5, PAPER);
+        const at4 = nose(left, gap3);
+        r(at4 - 7, y + 4.5, 14, 6, ink("b"));
+        put(at4 - 5, y + 6.5, 10, 0.5, PAPER);
+        put(at4 - 5, y + 8.5, 10, 0.5, PAPER);
       }
     },
     pencil: {
@@ -2091,7 +2160,7 @@
       icon: small(["rrhhrrhhrr", "rrhhrrhhrr", "rrhhrrhhrr", ".....rrr..", ".....hhh..", ".....rrr..", ".....hhh.."]),
       ...NECK,
       body: (x, y) => {
-        onFront(x, (at3) => times(3, (i) => r(at3 + 15, y + 12 + i * 2, 5, 2, i % 2 === 0 ? RED : ink("h"))));
+        onFront(x, (at4) => times(3, (i) => r(at4 + 15, y + 12 + i * 2, 5, 2, i % 2 === 0 ? RED : ink("h"))));
         times(5, (i) => r(x - 1 + i * 6, y + 9, i === 4 ? 2 : 6, 3, i % 2 === 0 ? RED : ink("h")));
       }
     },
@@ -2099,29 +2168,29 @@
       name: "Bow tie",
       icon: small(["uu......uu", "uuuunnuuuu", "uuuunnuuuu", "uuuunnuuuu", "uu......uu"]),
       ...NECK,
-      body: (x, y) => onFront(x, (at3) => BOW_TIE(at3 + 6, y + 9))
+      body: (x, y) => onFront(x, (at4) => BOW_TIE(at4 + 6, y + 9))
     },
-    tie: { name: "Tie", icon: small([".uuuu.", "..uu..", ".bbbb.", ".uuuu.", ".bbbb.", ".uuuu.", "..uu.."]), ...NECK, body: (x, y) => onFront(x, (at3) => TIE(at3 + 9, y + 9)) },
+    tie: { name: "Tie", icon: small([".uuuu.", "..uu..", ".bbbb.", ".uuuu.", ".bbbb.", ".uuuu.", "..uu.."]), ...NECK, body: (x, y) => onFront(x, (at4) => TIE(at4 + 9, y + 9)) },
     bandana: {
       name: "Neckerchief",
       icon: small(["rrrrrrrrrr", "rrrrrrrrrr", "...rRRr...", "..rrRRrr..", ".rrr..rrr.", ".rr....rr."]),
       ...NECK,
       body: (x, y) => {
         r(x, y + 9, 24, 2, RED);
-        onFront(x, (at3) => KNOT(at3 + 6, y + 10));
+        onFront(x, (at4) => KNOT(at4 + 6, y + 10));
       }
     },
     medal: {
       name: "Gold medal",
       icon: small([".uu....uu.", "..uu..uu..", "...uoou...", "..oOOOOo..", "..oOooOo..", "..oOOOOo..", "...oooo..."]),
       ...NECK,
-      body: (x, y) => onFront(x, (at3) => MEDAL(at3 + 7, y + 9))
+      body: (x, y) => onFront(x, (at4) => MEDAL(at4 + 7, y + 9))
     },
     badge: {
       name: "Work badge",
       icon: small([".gg....gg.", "..gg..gg..", ".wwwwwwww.", ".wuuwllww.", ".wuuwwwww.", ".wuuwllww.", ".wwwwwwww."]),
       ...NECK,
-      body: (x, y) => onFront(x, (at3) => BADGE(at3 + 7, y + 9))
+      body: (x, y) => onFront(x, (at4) => BADGE(at4 + 7, y + 9))
     },
     bell: {
       name: "Collar with a bell",
@@ -2129,7 +2198,7 @@
       ...NECK,
       body: (x, y) => {
         r(x, y + 9, 24, 2, RED);
-        onFront(x, (at3) => BELL(at3 + 10, y + 10));
+        onFront(x, (at4) => BELL(at4 + 10, y + 10));
       }
     },
     bird: {
@@ -2144,7 +2213,7 @@
       name: "Stethoscope",
       icon: small(["k........k", "kk......kk", ".kk....kk.", "..kkkkkk..", "....kk....", "....pppp..", "....pppp.."]),
       view: [0, 24, 9],
-      body: (x, y) => onFront(x, (at3) => STETHOSCOPE(at3 + 5, y + 9))
+      body: (x, y) => onFront(x, (at4) => STETHOSCOPE(at4 + 5, y + 9))
     },
     snout: {
       name: "Pig\u2019s snout",
@@ -2214,16 +2283,16 @@
   var suit = (x, y, h) => within(x, y + COLLAR2, x + 24, y + h, () => {
     const top = y + COLLAR2;
     r(x, top, 24, 20, JACKET);
-    const at3 = x + paint.turned;
+    const at4 = x + paint.turned;
     times(3, (i) => {
-      r(at3 + 8 + i, top + i * 2, 8 - i * 2, 2, PAPER);
-      r(at3 + 7 + i, top + i * 2, 1, 2, LAPEL);
-      r(at3 + 16 - i, top + i * 2, 1, 2, LAPEL);
+      r(at4 + 8 + i, top + i * 2, 8 - i * 2, 2, PAPER);
+      r(at4 + 7 + i, top + i * 2, 1, 2, LAPEL);
+      r(at4 + 16 - i, top + i * 2, 1, 2, LAPEL);
     });
     if (dressed.isTied === true) return;
-    r(at3 + 11, top, 2, 5, RED);
-    r(at3 + 11, top + 2, 2, 1, KNOT2);
-    r(at3 + 10, top + 5, 4, 2, RED);
+    r(at4 + 11, top, 2, 5, RED);
+    r(at4 + 11, top + 2, 2, 1, KNOT2);
+    r(at4 + 10, top + 5, 4, 2, RED);
   });
   var sleeve2 = (x, y, isRight) => r(isRight ? x + 1 : x + 2, y, 2, 4, JACKET);
   var FUR = "#d8ded8";
@@ -2247,11 +2316,11 @@
   var LEAST = 4;
   var FOREHEAD = 2;
   var squash = (x, y, pieces, room) => {
-    const top = Math.max(...pieces.map(([, at3]) => -at3));
-    const hangs = Math.max(0, ...pieces.filter(([left, , w]) => left < 21 && left + w > 3).map(([, at3, , h]) => Math.floor(at3 + h)));
+    const top = Math.max(...pieces.map(([, at4]) => -at4));
+    const hangs = Math.max(0, ...pieces.filter(([left, , w]) => left < 21 && left + w > 3).map(([, at4, , h]) => Math.floor(at4 + h)));
     const low = 1 + Math.max(0, Math.min(FOREHEAD, FOREHEAD + 1 - hangs, LEAST - 1 - room));
-    const to = (at3) => half(at3 >= 1 ? at3 + low - 1 : low - (1 - at3) * (room + low) / (top + 1));
-    pieces.forEach(([left, at3, w, h, color]) => put(x + left, y + to(at3), w, Math.max(0.5, to(at3 + h) - to(at3)), color));
+    const to = (at4) => half(at4 >= 1 ? at4 + low - 1 : low - (1 - at4) * (room + low) / (top + 1));
+    pieces.forEach(([left, at4, w, h, color]) => put(x + left, y + to(at4), w, Math.max(0.5, to(at4 + h) - to(at4)), color));
   };
   var WARDROBE = {
     hat: { santa: { name: "Santa hat", draw: santa }, ...Object.fromEntries(Object.entries(HATS).map(([key2, { draw: draw2, ...rest }]) => [key2, { ...rest, draw: (x, y) => draw2(x, y, 0) }])) },
@@ -2289,14 +2358,14 @@
   var COLLARED = [0, 24, COLLAR2];
   var between = (views) => views.reduce((one, other3) => one === void 0 || other3 === void 0 ? one ?? other3 : [Math.max(one[0], other3[0]), Math.min(one[1], other3[1]), Math.min(one[2], other3[2]), Math.max(one[3] ?? 0, other3[3] ?? 0)], void 0);
   var APART = 14;
-  var spanOf = once((face) => {
-    const pieces = piecesOf((x, y) => face(x, y, APART));
+  var spanOf = once((face2) => {
+    const pieces = piecesOf((x, y) => face2(x, y, APART));
     return [Math.min(...pieces.map(([x]) => x)), Math.min(6, Math.max(...pieces.map(([x, , w]) => x + w)) - APART)];
   });
-  var beardOf = once((face) => Math.max(...piecesOf((x, y) => face(x, y, APART)).map(([, y, , h]) => y + h)));
-  var staysOn = (face, left, gap3) => {
+  var beardOf = once((face2) => Math.max(...piecesOf((x, y) => face2(x, y, APART)).map(([, y, , h]) => y + h)));
+  var staysOn = (face2, left, gap3) => {
     if (paint.turned !== 0) return left;
-    const [before, after] = spanOf(face);
+    const [before, after] = spanOf(face2);
     const side = paint.head[0];
     return Math.max(side - before, Math.min(side + 24 + paint.wider - gap3 - after, left));
   };
@@ -2307,7 +2376,7 @@
     const garment = find(WARDROBE.clothes, look.clothes);
     const extra = find(WARDROBE.accessory, look.accessory);
     const hat5 = hasHat ? find(WARDROBE.hat, look.hat) : void 0;
-    const line = lineAround(accessory, clothes5, hat5 && under);
+    const line2 = lineAround(accessory, clothes5, hat5 && under);
     const view = between([garment && (garment.view ?? COLLARED), extra?.view, hat5?.view]);
     const reaches4 = extra?.mouth ?? view?.[2];
     const mouth = reaches4 === Infinity ? void 0 : reaches4;
@@ -2317,7 +2386,7 @@
       garment,
       extra,
       hat: hat5,
-      line,
+      line: line2,
       view,
       mouth,
       // Up above a collar there is no room for his mouth under what is on his face, nor in his beard under the rim of a helmet, so that stays shut.
@@ -2332,14 +2401,14 @@
   var [hatted, hatless] = [fitOf(true), fitOf(false)];
   var sleeves = [];
   var shoulders;
-  var dress = (look = NOTHING, cap2 = 0) => {
+  var dress = (look = NOTHING, cap3 = 0) => {
     for (const key2 in dressed) delete dressed[key2];
     sleeves = [];
     shoulders = void 0;
     if (isSameLook(look, NOTHING)) return;
     const hasNightcap = look.hat === "nightcap";
-    const gone = hasNightcap ? 0 : Math.min(1, cap2 / 0.8);
-    const { garment, extra, hat: hat5, line, view, mouth, isCovered, isSealed, its, tall, low, top } = (gone < 1 ? hatted : hatless)(look);
+    const gone = hasNightcap ? 0 : Math.min(1, cap3 / 0.8);
+    const { garment, extra, hat: hat5, line: line2, view, mouth, isCovered, isSealed, its, tall, low, top } = (gone < 1 ? hatted : hatless)(look);
     Object.assign(dressed, { isCovered, isSealed, isTied: extra?.isTied === true, hasNightcap, ...view && { view }, ...mouth !== void 0 && { mouth } });
     let floor;
     dressed.arm = (x, y, isRight) => {
@@ -2349,12 +2418,12 @@
       if (paint.parts.length > length) sleeves.push([length, paint.parts.length - length]);
     };
     dressed.hang = (x, y, isRight) => drawnBy(() => garment?.arm?.(20, 20, isRight)).forEach(([left, top2, w, h, color]) => put(x + half((top2 - 20) * 1.25), y + (isRight ? left - 21 : 24 - left - w), half(h * 1.25), w, color));
-    const { face, over } = extra ?? {};
-    if (face !== void 0) {
-      dressed.beard = beardOf(face);
+    const { face: face2, over } = extra ?? {};
+    if (face2 !== void 0) {
+      dressed.beard = beardOf(face2);
       dressed.face = (left, y, gap3) => {
         const apart = Number.isInteger(gap3) ? gap3 : Math.round(left + gap3) - Math.round(left);
-        lined(() => face(staysOn(face, Math.round(left), apart), Math.round(y), apart), line);
+        lined(() => face2(staysOn(face2, Math.round(left), apart), Math.round(y), apart), line2);
       };
     }
     if (over !== void 0) dressed.over = () => over(paint.head[0], paint.head[1], floor ?? paint.head[1] + 8);
@@ -2373,7 +2442,7 @@
       shoulders = [y + COLLAR2 + half(paint.drop), left, left + 24 + paint.wider];
       if (paint.lid !== void 0) floor = paint.lid;
       if (garment !== void 0) cutFor(x, () => garment.body(x, y, h));
-      if (extra?.body !== void 0) cutFor(x, () => lined(() => extra.body?.(x, y, h), line));
+      if (extra?.body !== void 0) cutFor(x, () => lined(() => extra.body?.(x, y, h), line2));
       const on = x + Math.round(paint.wider / 2);
       if (dressed.hat !== void 0) Object.assign(dressed.hat, { x: on, y });
       draw2(on, y);
@@ -2383,21 +2452,21 @@
   var sew = () => {
     if (shoulders === void 0) return;
     const [high, left, right] = shoulders;
-    for (const [at3, count] of sleeves.reverse()) {
-      const [x, y, w, h, color] = paint.parts[at3] ?? [0, HEIGHT, 0, 0, CLAY];
+    for (const [at4, count] of sleeves.reverse()) {
+      const [x, y, w, h, color] = paint.parts[at4] ?? [0, HEIGHT, 0, 0, CLAY];
       const from = Math.max(x < left ? x : right, 0);
       const wide = (x < left ? left : x + w) - from;
       const long = Math.min(HEIGHT, high) - (y + h);
       if (long <= 0 || wide <= 0) continue;
       const more = [[from, y + h, wide, long, color]];
-      const white = paint.parts.slice(at3, at3 + count).find((part) => part[4] === PAPER);
+      const white = paint.parts.slice(at4, at4 + count).find((part) => part[4] === PAPER);
       if (color === LINE && white !== void 0) more.push([from + (x < left ? 0.5 : 0), y + h - 0.5, wide - 0.5, long + 0.5, PAPER]);
-      const [stripe, next2] = paint.parts.slice(at3, at3 + count).filter((part) => part[2] === w && part[3] === 1);
+      const [stripe, next2] = paint.parts.slice(at4, at4 + count).filter((part) => part[2] === w && part[3] === 1);
       if (stripe !== void 0 && next2 !== void 0) {
         const apart = next2[1] - stripe[1];
         for (let row2 = next2[1] + apart; row2 < y + h + long; row2 += apart) if (row2 >= y + h) more.push([from, row2, wide, 1, stripe[4]]);
       }
-      paint.parts.splice(at3 + count, 0, ...more);
+      paint.parts.splice(at4 + count, 0, ...more);
     }
     sleeves = [];
   };
@@ -2573,11 +2642,11 @@
   var isIn = (t, from, to) => t >= from && t < to;
   var him2 = ({ look = "open", ex = 0, ey = 0, left = 0, right = 0, squash: squash3 = 0, lean = 0, dx = 0, feet = [0, 0, 0, 0], slid = [0, 0, 0, 0], shoe, flat = 0, mouth } = {}) => {
     const { into: into2 } = paint;
-    const at3 = (dx + lean) * into2;
+    const at4 = (dx + lean) * into2;
     const give = Math.round(squash3 * into2);
-    [4, 16].forEach((q, side) => {
+    [4, 16].forEach((q2, side) => {
       const i = side * 3;
-      const x = 12 + dx * into2 + q + Math.round((slid[i] ?? 0) * into2);
+      const x = 12 + dx * into2 + q2 + Math.round((slid[i] ?? 0) * into2);
       const up = Math.round((feet[i] ?? 0) * into2);
       foot(x, 43, 5 - up);
       shoe?.(x, up);
@@ -2585,19 +2654,19 @@
     const lies2 = flat * into2;
     const to = (stands, down) => stands + (down - stands) * lies2;
     const top = Math.round(to(28 + give, 40));
-    if (lies2 > 0.5) [41, 45].forEach((y) => r(36 + at3, y, (lies2 - 0.5) * 12, 2, CLAY));
+    if (lies2 > 0.5) [41, 45].forEach((y) => r(36 + at4, y, (lies2 - 0.5) * 12, 2, CLAY));
     if (!lies2) {
-      if (left * into2 > 3) r(11 + at3, 39 - left * into2 + give, 2, left * into2 - 2, HAND);
-      if (right * into2 > 3) r(35 + at3, 39 - right * into2 + give, 2, right * into2 - 2, HAND);
+      if (left * into2 > 3) r(11 + at4, 39 - left * into2 + give, 2, left * into2 - 2, HAND);
+      if (right * into2 > 3) r(35 + at4, 39 - right * into2 + give, 2, right * into2 - 2, HAND);
     }
-    stub(8 + at3, to(36 - left * into2 + give, 44));
-    stub(to(35, 29) + at3, to(36 - right * into2 + give, 44), true);
-    body(12 + at3, top, Math.round(to(44, 48)) - top, !mouth?.[0]);
+    stub(8 + at4, to(36 - left * into2 + give, 44));
+    stub(to(35, 29) + at4, to(36 - right * into2 + give, 44), true);
+    body(12 + at4, top, Math.round(to(44, 48)) - top, !mouth?.[0]);
     if (mouth !== void 0 && dressed.isCovered !== true) {
       const [size, y] = mouth;
       r(24 - size / 2, dressed.mouth === void 0 ? y : 28 + give + dressed.mouth - size, size, size, INK);
     }
-    if (look !== "none") eyes(16 + at3 + ex * into2, top + 4 - Math.round(2 * lies2) + ey * into2, into2 < 0.5 ? "open" : look, 14);
+    if (look !== "none") eyes(16 + at4 + ex * into2, top + 4 - Math.round(2 * lies2) + ey * into2, into2 < 0.5 ? "open" : look, 14);
   };
   var thing = (draw2, away = 24) => {
     const { drop } = paint;
@@ -2628,8 +2697,8 @@
     within(x, 0, x + 24, 48, () => dressed.face?.(left + turned, y, gap3));
     const [from, to] = dressed.view ?? [0, 24];
     [left, left + gap3].forEach((eye) => {
-      const at3 = eye + turned;
-      if (at3 >= x + Math.max(1, from) && at3 <= x - 2 + Math.min(23, to)) r(at3, y, 2, 4, INK);
+      const at4 = eye + turned;
+      if (at4 >= x + Math.max(1, from) && at4 <= x - 2 + Math.min(23, to)) r(at4, y, 2, 4, INK);
     });
   };
   var turning = (slide, pose = {}) => {
@@ -2946,9 +3015,9 @@
         const isAt = isIn(t, 1, 71);
         him2({ ex: isAt ? 3 : 0, ey: isAt && y > 38 ? 2 : 0, right: (isIn(p, 0.3, 0.7) ? 1 : -2) * has });
         thing(() => {
-          const at3 = 3.5 * (1 - during(t, 0, 72, 2));
-          r(42 + 14 * (1 - has), y + at3, 3, 3, RED);
-          r(42 + 14 * (1 - has), y + at3, 1, 1, PINK);
+          const at4 = 3.5 * (1 - during(t, 0, 72, 2));
+          r(42 + 14 * (1 - has), y + at4, 3, 3, RED);
+          r(42 + 14 * (1 - has), y + at4, 1, 1, PINK);
         });
       }
     },
@@ -3116,7 +3185,7 @@
   var COARSE_HATS = {
     year: (x, top) => {
       ;
-      [0, 8].forEach((q) => r(x + q, top - 11, 4, 6, GOLD));
+      [0, 8].forEach((q2) => r(x + q2, top - 11, 4, 6, GOLD));
       r(x, top - 5, 12, 6, "#4d5162");
     },
     nightcap: (x, top) => {
@@ -3129,7 +3198,7 @@
     clock: (x, top) => {
       r(x, top - 5, 12, 6, GOLD);
       r(x + 4, top - 5, 4, 6, PAPER);
-      [0, 8].forEach((q) => r(x + q, top - 9, 4, 4, RED));
+      [0, 8].forEach((q2) => r(x + q2, top - 9, 4, 4, RED));
     }
   };
   var wings = (...rows) => {
@@ -3163,7 +3232,7 @@
     const [thing3, smallThing] = [find2(ACCESSORIES, look.accessory), find2(SMALL_ACCESSORIES, look.accessory)];
     if ([hatOf6, smallHat, clothesOf2, smallClothes, thing3, smallThing].every((one) => one === void 0)) return void 0;
     const arm = clothesOf2?.arm ?? find2(SMALL_SLEEVES, look.clothes);
-    const line = lineAround(look.accessory, look.clothes, look.hat);
+    const line2 = lineAround(look.accessory, look.clothes, look.hat);
     return {
       arm: (x, y, isRight) => onMini(isRight ? x - 0.5 : x - 1, y, () => arm?.(0, 0, isRight)),
       side: (x, from, shoulder, isRight) => {
@@ -3179,7 +3248,7 @@
           const gist = clothesOf2 === void 0 && smallClothes === void 0 ? void 0 : gistOf(() => smallClothes === void 0 ? clothesOf2?.body(0, 0, 18) : smallClothes(0, 0));
           if (gist?.isHood === true) {
             r(x, top - 3, 12, 5, gist.color);
-            [0, 8].forEach((q) => r(x + q, top - 5, 4, 2, gist.color));
+            [0, 8].forEach((q2) => r(x + q2, top - 5, 4, 2, gist.color));
           }
           if (gist !== void 0) r(x + 4, top + COLLAR3, 4, 48 - top - COLLAR3, gist.isHood ? gist.other : gist.color);
           smallThing?.body?.(x, top);
@@ -3194,7 +3263,7 @@
         else onMini(x, top, () => clothesOf2?.body(0, 0, tall));
         dressed.isTied = isTied;
         if (smallThing !== void 0) smallThing.body?.(x, top);
-        else onMini(x, top, () => lined(() => thing3?.body?.(0, 0, tall), line));
+        else onMini(x, top, () => lined(() => thing3?.body?.(0, 0, tall), line2));
         if (smallHat !== void 0) smallHat(x, top);
         else onMini(x, top, () => hatOf6?.draw(0, 0, 0));
         onMini(x, top, () => thing3?.over?.(0, 0, 8));
@@ -3202,13 +3271,13 @@
       face: (eye, y) => {
         if (paint.isCoarse) return;
         if (smallThing !== void 0) smallThing.face?.(eye, y);
-        else onMini(eye, y, () => lined(() => thing3?.face?.(0, 0, 14), line));
+        else onMini(eye, y, () => lined(() => thing3?.face?.(0, 0, 14), line2));
       }
     };
   };
   var miniLegs = (x, stride = 0) => {
-    if (paint.isCoarse) [1, 9].forEach((q, i) => r(x + q, 45, 4, stride === i + 1 ? 1 : 3, CLAY));
-    else [2, 9].forEach((q, i) => r(x + q, 45, 3, stride === i + 1 ? 2 : 3, CLAY));
+    if (paint.isCoarse) [1, 9].forEach((q2, i) => r(x + q2, 45, 4, stride === i + 1 ? 1 : 3, CLAY));
+    else [2, 9].forEach((q2, i) => r(x + q2, 45, 3, stride === i + 1 ? 2 : 3, CLAY));
   };
   var ownHat = (x, top, color) => {
     r(x + 4, top - 4, 4, 2, color);
@@ -3326,7 +3395,7 @@
       return r(x + 2, top + 4, Math.max(2, 20 * gone & ~1), 4, GOLD);
     }
     ;
-    [4, wide - 8].forEach((q, i) => put(left + q, top - 1 - (rings2 && beat === i ? 0.5 : 0), 4, 1.5, GRAY));
+    [4, wide - 8].forEach((q2, i) => put(left + q2, top - 1 - (rings2 && beat === i ? 0.5 : 0), 4, 1.5, GRAY));
     put(left, top, wide, tall, GRAY);
     put(left + 1, top + 1, wide - 2, tall - 2, INK);
     timeAt(left + 2, top + 2, text, PALE);
@@ -3334,7 +3403,7 @@
     if (long > 0) put(left + 2, top + 10, long, 1, GOLD);
     if (!rings2) return;
     const u = (rung ?? 0) % RINGS_EVERY / RINGS;
-    [2, 5, wide - 6, wide - 3].forEach((q, i) => put(x + q + half(i % 2 === 0 ? -u : u), top - 4 - half(2 * u), 1, 2, LINE));
+    [2, 5, wide - 6, wide - 3].forEach((q2, i) => put(x + q2 + half(i % 2 === 0 ? -u : u), top - 4 - half(2 * u), 1, 2, LINE));
   };
 
   // src/art/bar.ts
@@ -3378,7 +3447,7 @@
     const on = worn(look);
     const top = 33;
     const hem = top + 9;
-    [2, 9].forEach((q) => r(x + q, hem - 1, 3, 3, CLAY));
+    [2, 9].forEach((q2) => r(x + q2, hem - 1, 3, 3, CLAY));
     [[0, 0, 0], [12, 13, lift3]].forEach(([dx, sleeve5, up]) => {
       r(x + dx, top + 4 - up, 2, 2, CLAY);
       on?.arm(x + sleeve5, top + 4 - Math.round(up), dx > 0);
@@ -3388,8 +3457,8 @@
     if (on === void 0) ownHat(x + 1, top, hat5);
     else on.body(x + 1, top, hem);
     on?.face(x + 3 + ex, top + 2);
-    [3, 10].forEach((q) => {
-      const eye = x + q + ex;
+    [3, 10].forEach((q2) => {
+      const eye = x + q2 + ex;
       if (isHappy) [-1, 0, 1].forEach((dx) => r(eye + dx, top + 2 + Math.abs(dx), 1, 1, INK));
       else if (isShut3) r(eye - (ex > 0 ? 1 : 0), top + 3, 2, 1, INK);
       else r(eye, top + 2, 1, 2, INK);
@@ -3536,22 +3605,22 @@
   var WIDE_AWAKE = 150;
   var isStirring = (t) => isIn(t % NIGHT, ...SIPS2) || isIn(t % NIGHT, NODS[0], NODS[3]);
   var goodnight = (t, comes3, cocoa, leaving, isWoken = false) => {
-    const cap2 = dressed.hasNightcap === true ? 1 : comes3;
+    const cap3 = dressed.hasNightcap === true ? 1 : comes3;
     const p = t % NIGHT;
     const has = ease(cocoa, 0, 1);
     const sip = during(p, ...SIPS2, 5) * (1 - leaving);
     const nod = (ease(p, NODS[0], NODS[1]) - ease(p, NODS[2], NODS[3])) * (1 - leaving);
     const isSettling = leaving === 0 && cocoa > 0 && cocoa < 0.5;
     const squash3 = (isSettling ? 1 : 0) + 2.4 * nod;
-    const isAwake = isWoken || cap2 < 1 || cocoa < 0.5 || leaving > 0 || isIn(p, NODS[3] - 1, WIDE_AWAKE);
+    const isAwake = isWoken || cap3 < 1 || cocoa < 0.5 || leaving > 0 || isIn(p, NODS[3] - 1, WIDE_AWAKE);
     const isShut3 = sip > 0.7 || nod > 0.6;
-    him2({ squash: squash3, right: sip - has, look: isShut3 ? "shut" : isAwake ? "open" : "none", ey: cap2 < 1 ? -2 * (1 - ease(cap2, 0, 1)) : 0 });
+    him2({ squash: squash3, right: sip - has, look: isShut3 ? "shut" : isAwake ? "open" : "none", ey: cap3 < 1 ? -2 * (1 - ease(cap3, 0, 1)) : 0 });
     const y = 28 + Math.round(squash3);
     if (!isShut3 && !isAwake && clicked.him?.(16, y + 4, 14) !== true) {
       dressed.face?.(16, y + 4, 14);
       [16, 30].forEach((x) => paint.isBlinking ? r(x - 1, y + 6, 4, 1, INK) : r(x, y + 6, 2, 2, INK));
     }
-    nightcap(y, cap2);
+    nightcap(y, cap3);
     if (has <= 0) return;
     const [a, b] = [38 - sip * 14, 48 - has * 13 - sip + nod];
     mug(a, b, t);
@@ -3601,7 +3670,7 @@
     }
     const ex = u < 11 ? 1 : 0;
     worn3?.face(3 + ex + nudge, top + 2);
-    miniEyes().map((q) => paint.isCoarse ? q - ex : q - 1).forEach((q) => shrug > 0.5 || isBlinking ? r(q + ex - (ex > 0 ? 1 : 0) + nudge, top + 3, 2, 1, INK) : r(q + ex + nudge, top + 2, 1, 2, INK));
+    miniEyes().map((q2) => paint.isCoarse ? q2 - ex : q2 - 1).forEach((q2) => shrug > 0.5 || isBlinking ? r(q2 + ex - (ex > 0 ? 1 : 0) + nudge, top + 3, 2, 1, INK) : r(q2 + ex + nudge, top + 2, 1, 2, INK));
   };
   var callDrops = (x, y, w, h, hasFailed) => {
     r(x, y, w, h, BLACK);
@@ -3645,12 +3714,12 @@
   var bump = (t, from, to) => t <= from || t >= to ? 0 : Math.sin((t - from) / (to - from) * Math.PI);
   var soft = (x, y, w, h, color) => put(half2(x), half2(y), half2(x + w) - half2(x), half2(y + h) - half2(y), color);
   var through = (v, from, to) => {
-    const i = Math.max(1, from.findIndex((at3, j) => j === from.length - 1 || j > 0 && v <= at3));
+    const i = Math.max(1, from.findIndex((at4, j) => j === from.length - 1 || j > 0 && v <= at4));
     const [a = 0, b = 1, c = 0, d = 1] = [from[i - 1], from[i], to[i - 1], to[i]];
     return mix(c, d, (v - a) / (b - a));
   };
   var bend = (draw2, cuts, toX, toY) => drawnBy(draw2).forEach(([x, y, w, h, color]) => {
-    const edges = [x, ...w > 7 ? cuts.filter((at3) => at3 > x + 0.01 && at3 < x + w - 0.01) : [], x + w];
+    const edges = [x, ...w > 7 ? cuts.filter((at4) => at4 > x + 0.01 && at4 < x + w - 0.01) : [], x + w];
     let last2;
     const lay3 = () => {
       if (last2 !== void 0) put(last2[0], last2[1], last2[2] - last2[0], last2[3] - last2[1], color);
@@ -3675,15 +3744,15 @@
   var LAPTOP_HEIGHT = 26;
   var HOLLOW = 1.5;
   var seatOn = (flat) => mix(24, 37, flat);
-  var softLaptop = (flat, dent, drop, page5) => {
+  var softLaptop = (flat, dent, drop, page6) => {
     const most = Math.max(0, Math.min(1, flat));
     const seat = seatOn(flat) + drop;
     const wide = mix(20, 26, flat);
-    const base = mix(23, 28, flat);
+    const base2 = mix(23, 28, flat);
     const low = 48 - mix(5, 4, most) + drop;
-    soft(24 - base, low, base * 2, 3, PALE);
-    soft(24 - base, 48 + drop - mix(2, 1.5, most), base * 2, 4, GRAY);
-    times(11, (i) => soft(24 + (i - 5) * (base - 3) / 5 - 1, low + 1, 2, 1, GRAY));
+    soft(24 - base2, low, base2 * 2, 3, PALE);
+    soft(24 - base2, 48 + drop - mix(2, 1.5, most), base2 * 2, 4, GRAY);
+    times(11, (i) => soft(24 + (i - 5) * (base2 - 3) / 5 - 1, low + 1, 2, 1, GRAY));
     const was = [4, 6, 42, 44];
     const is = [24 - wide, 26 - wide, 22 + wide, 24 + wide];
     const toX = (x) => through(x, was, is);
@@ -3692,14 +3761,14 @@
       const a = Math.abs(toX(x) - 24);
       return a < 13 ? 0 : a < 15 ? 0.3 : a < 17 ? 0.7 : 1;
     };
-    const edge3 = mix(2, 1.5, most);
-    const toY = (y, top) => through(y, [0, 2, 17, 19], [top, top + edge3, low - edge3, low]);
+    const edge4 = mix(2, 1.5, most);
+    const toY = (y, top) => through(y, [0, 2, 17, 19], [top, top + edge4, low - edge4, low]);
     bend(() => {
       r(LID.left, LID.top, LID.wide, LID.tall, GRAY);
       r(SCREEN.left, SCREEN.top, SCREEN.wide, SCREEN.tall, BLACK);
     }, cuts, toX, (y, x) => toY(y, seat - dent * riseAt(x) + (Math.abs(toX(x) - 24) > wide - 1 ? 1 : 0)));
     const give = dent * ease(flat, 0.05, 0.6);
-    bend(page5, cuts, toX, (y, x) => toY(y, Math.max(seat, seatOn(0) + drop) - give * riseAt(x)));
+    bend(page6, cuts, toX, (y, x) => toY(y, Math.max(seat, seatOn(0) + drop) - give * riseAt(x)));
   };
   var perched = (top, sit, air, look, ex, ey, arms, give) => {
     const { drop } = paint;
@@ -3730,11 +3799,11 @@
     const right = Math.min(SCREEN.left + SCREEN.wide, x + half2(dx) + w);
     if (right > left) put(left, y, right - left, h, color);
   });
-  var batches = ({ n, p, isLast }, line) => {
+  var batches = ({ n, p, isLast }, line2) => {
     const [from, room] = [SCREEN.left + 2, SCREEN.wide - 4];
     const middle = SCREEN.top + SCREEN.tall / 2;
     const across = SCREEN.wide + 4;
-    const batch = (which, pressed2) => () => times(4, (j) => drawnBy(() => line(which, j, from, room)).forEach(([x, y, w, h, color]) => put(x, mix(SCREEN.top + 1 + j * 3.5 + y, middle, 0.92 * pressed2), w, h, color)));
+    const batch = (which, pressed2) => () => times(4, (j) => drawnBy(() => line2(which, j, from, room)).forEach(([x, y, w, h, color]) => put(x, mix(SCREEN.top + 1 + j * 3.5 + y, middle, 0.92 * pressed2), w, h, color)));
     if (p < LANDS2) return belt(batch(n, ease(p, 8.5, 10.5)), 0);
     const gone = isLast === true ? 0 : ease(p, ...SLIDES);
     const settled3 = ease(p, ...SPRINGS);
@@ -3742,24 +3811,24 @@
     belt(() => put(half2(from + (room - long) / 2), middle - thick / 2, half2(long), thick, CLAY), -across * gone);
     if (gone > 0) belt(batch(n + 1, 0), across * (1 - gone));
   };
-  var compacting = (press3, line, isCalled) => {
+  var compacting = (press3, line2, isCalled) => {
     const { p, up, sat, isLast = false, isGlad = false, isLeaving = false } = press3;
     const isOn2 = up >= 1 && !isLeaving;
     const u = (p - 1.5) / 7;
-    const arc7 = isOn2 && u > 0 && u < 1 ? 22 * u * (1 - u) : 0;
-    const air = Math.max(0, arc7 - 3);
+    const arc8 = isOn2 && u > 0 && u < 1 ? 22 * u * (1 - u) : 0;
+    const air = Math.max(0, arc8 - 3);
     const free = Math.min(1, air / 2);
     const settling = isLeaving ? 0 : 0.12 * bump(up, 0.6, 1) + 0.1 * bump(sat, 0, 1);
     const [upFrom, upTo] = SPRINGS;
     const flat = settling + (ease(p, 7.5, 10.5) + 0.06 * bump(p, 10, 13)) * (1 - ease(p, upFrom, upTo)) - 0.06 * bump(p, upTo - 1.5, upTo + 4) - 0.04 * free;
     const drop = LAPTOP_HEIGHT * (1 - ease(up, 0, 1));
-    if (up > 0) softLaptop(flat, mix(HOLLOW, 4, Math.max(0, Math.min(1, flat))) * (1 - free), drop, () => batches(press3, line));
+    if (up > 0) softLaptop(flat, mix(HOLLOW, 4, Math.max(0, Math.min(1, flat))) * (1 - free), drop, () => batches(press3, line2));
     const isBreath = isOn2 && !isLast && (isIn(p, 24, 27.5) || isIn(p, 31, 34.5));
     const isSmiling = isGlad && isLast && p > upFrom + 1;
     const [ex, ey] = isCalled ? [-3, 0] : !isLeaving && !isOn2 ? [0, 3] : isLeaving || isLast ? [0, 0] : [isIn(p, 25, 30.5) ? -3 : 0, isIn(p, 18, RESTS) ? 2 : 0];
-    const arms = arc7 > 2 || !isLeaving && isIn(up, 0.3, 1) ? 2 : 0;
+    const arms = arc8 > 2 || !isLeaving && isIn(up, 0.3, 1) ? 2 : 0;
     const give = isBreath || isOn2 && sat >= 1 && p < 1.5 && p > 0 ? 1 : 0;
-    perched(Math.min(48, seatOn(flat) + drop), 3 * ease(sat, 0, 1) - Math.min(3, arc7), air, isSmiling ? "happy" : isOn2 && isIn(p, 7.5, upFrom + 1) ? "shut" : "open", ex, ey, arms, give);
+    perched(Math.min(48, seatOn(flat) + drop), 3 * ease(sat, 0, 1) - Math.min(3, arc8), air, isSmiling ? "happy" : isOn2 && isIn(p, 7.5, upFrom + 1) ? "shut" : "open", ex, ey, arms, give);
   };
 
   // src/art/mail.ts
@@ -3834,7 +3903,7 @@
       if (paint.isCoarse) {
         r(x, y, 14, 11, frame3);
         r(x + 1 + slide, y + 3, 12 - slide, 8, CLAY);
-        return [3, 9].forEach((q) => r(x + q + slide, y + 7, 2, 2, frame3));
+        return [3, 9].forEach((q2) => r(x + q2 + slide, y + 7, 2, 2, frame3));
       }
       miniCloud(x + 1 + slide, y + 4, 8);
       r(x + 4 + slide, y + 6, 1, 2, INK);
@@ -3904,7 +3973,7 @@
   var other = ([gx, gy, , gh], { x, down = 0, ex = 0, ey = 0, look = "open", step: step3 = -1, wave: wave5 = 0, busy = 0 }) => {
     const left = Math.round(gx + x);
     const top = Math.round(gy + gh - SMALL.high + down);
-    [2, 11].forEach((q, i) => r(left + q, top + SMALL.body, 3, 3 - (step3 === i ? 1 : 0), HAND));
+    [2, 11].forEach((q2, i) => r(left + q2, top + SMALL.body, 3, 3 - (step3 === i ? 1 : 0), HAND));
     if (busy < 1) r(left - 3, top + 5, 3, 3, CLAY);
     if (busy < 2) r(left + SMALL.wide, top + 5 - wave5, 3, 3, CLAY);
     r(left + 5, top, 6, 1, CLAY);
@@ -3912,23 +3981,23 @@
     r(left, top + 2, SMALL.wide, SMALL.body - 3, CLAY);
     r(left + 2, top + SMALL.body - 1, 12, 1, HAND);
     if (!paint.isCoarse) promptMark(left + 6, top + 7, 0.5);
-    [3, 12].forEach((q) => {
-      const at3 = left + q + ex;
-      if (look === "open") return r(at3, top + 3 + ey, 1, 3, INK);
-      if (look === "shut") return r(at3 - 1, top + 4, 3, 1, INK);
-      r(at3 - 1, top + 4, 1, 1, INK);
-      r(at3, top + 3, 1, 1, INK);
-      r(at3 + 1, top + 4, 1, 1, INK);
+    [3, 12].forEach((q2) => {
+      const at4 = left + q2 + ex;
+      if (look === "open") return r(at4, top + 3 + ey, 1, 3, INK);
+      if (look === "shut") return r(at4 - 1, top + 4, 3, 1, INK);
+      r(at4 - 1, top + 4, 1, 1, INK);
+      r(at4, top + 3, 1, 1, INK);
+      r(at4 + 1, top + 4, 1, 1, INK);
     });
   };
   var stepping = (u, ...walks) => walks.some(([from, to]) => isIn2(u, from, to)) ? Math.floor(u / 1.2) % 2 : -1;
   var reads = ([gx, gy, , gh], x, down, open) => {
     const top = gy + gh - 7 + down;
     const left = Math.round(gx + x) + 3;
-    const fold = Math.round(top + NOTE.length * (1 - open));
-    within(gx, 0, WIDTH, fold, () => picture2(left, top, LETTERS[0], SEEN));
-    within(gx, fold, WIDTH, HEIGHT, () => picture2(left, top, NOTE, SEEN));
-    [1, 13].forEach((q) => r(gx + x + q, top + 1, 2, 2, HAND));
+    const fold2 = Math.round(top + NOTE.length * (1 - open));
+    within(gx, 0, WIDTH, fold2, () => picture2(left, top, LETTERS[0], SEEN));
+    within(gx, fold2, WIDTH, HEIGHT, () => picture2(left, top, NOTE, SEEN));
+    [1, 13].forEach((q2) => r(gx + x + q2, top + 1, 2, 2, HAND));
   };
   var middleOf = ([, , w]) => Math.round((w - SMALL.wide) / 2) + 1;
   var asideOf = ([, , w]) => w - SMALL.wide - 5;
@@ -3937,17 +4006,17 @@
   var BACK = 1.2;
   var LOOKS_UP = 11;
   var following = (read, wide, lines) => {
-    const page5 = ALONG * lines;
-    const p = read % (5 * page5 + 2 * LOOKS_UP);
+    const page6 = ALONG * lines;
+    const p = read % (5 * page6 + 2 * LOOKS_UP);
     const looks = (from) => during2(p, from, from + LOOKS_UP, BACK);
-    const up = looks(2 * page5) + looks(5 * page5 + LOOKS_UP);
-    const q = p < 2 * page5 ? p : Math.min(5 * page5, Math.max(2 * page5, p - LOOKS_UP));
-    const line = Math.floor(q / ALONG) % lines;
-    const back = ease(q % ALONG, ALONG - BACK, ALONG);
-    return { along: Math.min(wide, Math.floor(q % ALONG / (ALONG - BACK) * (wide + 1))) * (1 - back), down: mix2(line, (line + 1) % lines, back), up };
+    const up = looks(2 * page6) + looks(5 * page6 + LOOKS_UP);
+    const q2 = p < 2 * page6 ? p : Math.min(5 * page6, Math.max(2 * page6, p - LOOKS_UP));
+    const line2 = Math.floor(q2 / ALONG) % lines;
+    const back = ease(q2 % ALONG, ALONG - BACK, ALONG);
+    return { along: Math.min(wide, Math.floor(q2 % ALONG / (ALONG - BACK) * (wide + 1))) * (1 - back), down: mix2(line2, (line2 + 1) % lines, back), up };
   };
   var BLINKS = [16, 40, 43, 96, 122, 166];
-  var isShut = (read) => BLINKS.some((at3) => isIn2(read % 187, at3, at3 + 2));
+  var isShut = (read) => BLINKS.some((at4) => isIn2(read % 187, at4, at4 + 2));
   var waiting = (read) => {
     const p = read % 187;
     return { ex: -1, ey: isIn2(p, 64, 78) || isIn2(p, 140, 150) ? 1 : 0, look: isShut(read) ? "shut" : "open", step: stepping(p, [108, 112.8]) };
@@ -4061,14 +4130,14 @@
     const cy = side[1] + 4.5;
     const [hx, hy] = heldBy(glass, x, down);
     const hop = ease(u, POPS, POPS + 1.8);
-    const at3 = mix2(gx - 9, side[0], hop);
-    const { along: along4, down: line, up } = following(read, 2, 3);
+    const at4 = mix2(gx - 9, side[0], hop);
+    const { along: along4, down: line2, up } = following(read, 2, 3);
     const y = side[1] - 3 * Math.sin(hop * Math.PI) + 2 * up + tucked(g);
-    const right = g < TUCKED ? towards(hands[1], [at3 - 2, y + 3], ease(u, POPS - 2.5, POPS)) : comesUp(g);
+    const right = g < TUCKED ? towards(hands[1], [at4 - 2, y + 3], ease(u, POPS - 2.5, POPS)) : comesUp(g);
     const starts = ease(u, POPS + 3, GOT) * (1 - ease(g, 0, 1));
     return {
       ex: (ease(u, 8.6, 9.4) + ease(u, 11.2, 12)) * (1 - ease(g, GOES, GONE)) - (2 - along4) * (1 - up) * starts,
-      ey: line * (1 - up) * starts,
+      ey: line2 * (1 - up) * starts,
       isAside: false,
       look: isIn2(u, 9.4, 11.2) ? "happy" : void 0,
       lift: 0,
@@ -4094,17 +4163,17 @@
         } else {
           bulge(glass, cy, wobble(u - POPS) * 1.5 * slackens);
           const open = ease(u, POPS + 2, POPS + 4);
-          if (open === 0) letter(at3, y + drops);
-          else if (g < TUCKED) page(at3, y - 3 * open + drops, 15, 9 + 6 * open);
+          if (open === 0) letter(at4, y + drops);
+          else if (g < TUCKED) page(at4, y - 3 * open + drops, 15, 9 + 6 * open);
         }
         holds(letsGo(right, away));
       }
     };
   };
   var lapOf = ({ middle, eyes: high }) => [middle - 8, high + 5];
-  var reach2 = ([gx, , gw], x, at3, y) => within(-LEFT, 0, gx + gw, HEIGHT, () => {
-    r(at3, y, Math.max(0, gx + x - at3), 3, CLAY);
-    r(at3, y, 3, 3, HAND);
+  var reach2 = ([gx, , gw], x, at4, y) => within(-LEFT, 0, gx + gw, HEIGHT, () => {
+    r(at4, y, Math.max(0, gx + x - at4), 3, CLAY);
+    r(at4, y, 3, 3, HAND);
   });
   var frontOf = ({ glass, pass }) => Math.max(2, pass[0] + 17 - glass[0]);
   var walking2 = (glass, u, from, g) => mix2(glass[2] + (g === 0 ? 10 : 4), middleOf(glass), ease(u, from, from + 3.4) - ease(g, GOES, GONE + 0.5));
@@ -4117,12 +4186,12 @@
     const isReaching = isIn2(u, 7.4, PUSHED + 2.6);
     const [lx, ly] = lapOf(place);
     const offer = ease(u, 5.5, 8);
-    const at3 = mix2(lx, pass[0], offer);
+    const at4 = mix2(lx, pass[0], offer);
     const y = mix2(ly, pass[1], offer) + (HEIGHT - ly) * (1 - ease(u, 3.4, 5.4));
     const stub3 = Math.min(gy + gh - 6, pass[1] + 1);
     const fetches = OUT_OF_SIGHT * ease(u, 1.6, 3.4);
-    const left = u < 3.4 ? fetches : towards(hands[0], [at3 - 2, y + 3], 1 - ease(u, PUSHED, PUSHED + 2.5));
-    const right = u < 3.4 ? fetches : towards(hands[1], [Math.min(at3, lx + 2) + 13, y + 3], 1 - ease(u, 6, 8.4));
+    const left = u < 3.4 ? fetches : towards(hands[0], [at4 - 2, y + 3], 1 - ease(u, PUSHED, PUSHED + 2.5));
+    const right = u < 3.4 ? fetches : towards(hands[1], [Math.min(at4, lx + 2) + 13, y + 3], 1 - ease(u, 6, 8.4));
     return {
       ...watching(u, 5.4, g),
       ey: isIn2(u, 3.6, 5.4) ? 1 : 0,
@@ -4139,7 +4208,7 @@
         if (u >= TAKEN) reads(glass, x, -hops(g), ease(u, TAKEN, SENT));
       },
       front: () => {
-        if (isIn2(u, 3.4, PUSHED)) letter(at3, y + drops);
+        if (isIn2(u, 3.4, PUSHED)) letter(at4, y + drops);
         if (isIn2(u, 7.4, PUSHED)) reach2(glass, x, mix2(gx + x - 3, pass[0] + 13, ease(u, 7.4, 9) * (1 - leaves)), stub3);
         if (isIn2(u, PUSHED, TAKEN)) {
           const back = ease(u, PUSHED, PUSHED + 3);
@@ -4164,17 +4233,17 @@
     const isReaching = isIn2(u, 12.6, POPS + 2);
     const [lx, ly] = lapOf(place);
     const open = ease(u, POPS + 2.5, POPS + 4.5);
-    const at3 = mix2(pass[0], lx, ease(u, POPS + 0.4, POPS + 2)) - open;
-    const { along: along4, down: line, up } = following(read, 3, 2);
+    const at4 = mix2(pass[0], lx, ease(u, POPS + 0.4, POPS + 2)) - open;
+    const { along: along4, down: line2, up } = following(read, 3, 2);
     const y = mix2(pass[1], ly, ease(u, POPS, POPS + 1)) + up + tucked(g);
     const wide = 15 + 2 * open;
     const takes = ease(u, POPS - 2.5, POPS);
-    const [left, right] = g >= TUCKED ? [comesUp(g), comesUp(g)] : [towards(hands[0], [at3 - 2, y + 2], takes), towards(hands[1], [at3 + wide - 2, y + 2], takes)];
+    const [left, right] = g >= TUCKED ? [comesUp(g), comesUp(g)] : [towards(hands[0], [at4 - 2, y + 2], takes), towards(hands[1], [at4 + wide - 2, y + 2], takes)];
     const stub3 = Math.min(gy + gh - 6, pass[1] + 1);
     const starts = ease(u, POPS + 0.5, POPS + 1.5) * (1 - up) * (1 - ease(g, 0, 1));
     return {
       ex: mix2((ease(u, 8, 9) + ease(u, 11.2, 12)) * (1 - ease(g, GOES, GONE)), along4 - 2, starts),
-      ey: line * starts,
+      ey: line2 * starts,
       isAside: false,
       look: isIn2(u, 9.4, 11.2) ? "happy" : void 0,
       lift: 0,
@@ -4199,8 +4268,8 @@
         } else {
           const back = Math.max(ease(u, POPS, POPS + 2), leaves);
           if (isReaching) reach2(glass, x, mix2(pass[0] + 13, gx + x - 3, back), mix2(stub3, gy + gh - 9, back));
-          if (open === 0) letter(at3, y + drops);
-          else if (g < TUCKED) page(at3, y + drops, wide, 9 + 2 * open);
+          if (open === 0) letter(at4, y + drops);
+          else if (g < TUCKED) page(at4, y + drops, wide, 9 + 2 * open);
         }
         holds(letsGo(left, away));
         holds(letsGo(right, away));
@@ -4212,7 +4281,7 @@
     if (worn3 === void 0) ownHat(x - 6, floor - 8, color);
     worn3?.body(x - 6, floor - 8, floor);
     worn3?.face(x - 4, floor - 6);
-    [x - 4, x + 3].forEach((q) => r(q, floor - (isShut3 ? 5 : 6), 1, isShut3 ? 1 : 2, INK));
+    [x - 4, x + 3].forEach((q2) => r(q2, floor - (isShut3 ? 5 : 6), 1, isShut3 ? 1 : 2, INK));
   };
   var calls = ({ to = 0, was, isSeen }, u, away, { glass }, known3) => {
     const { leaves } = goesAway(away);
@@ -4258,9 +4327,9 @@
       { id: "walk", name: "Handed over", still: 9.5, holds: 5.4, gives: isTaken, gets: leansOut }
     ]
   };
-  var stage = (show3, at3, isRight, known3) => {
+  var stage = (show3, at4, isRight, known3) => {
     const { way, isGetting, t, away = 0 } = show3;
-    const place = placeAt(at3, isRight);
+    const place = placeAt(at4, isRight);
     const message = messageOf(show3);
     if (message !== void 0) return message.pose(show3, t, away, place, known3);
     const { gives, gets } = LETTER.turns.find(({ id }) => id === way) ?? { gives: pushesIn, gets: comesThrough };
@@ -4372,7 +4441,7 @@
   };
   var legsTo = ([x, y, , h], ground) => {
     const long = ground - y - h + 1;
-    if (long > 1) [4, 16].forEach((q) => foot(x + q, y + h - 1, long));
+    if (long > 1) [4, 16].forEach((q2) => foot(x + q2, y + h - 1, long));
   };
   var ON_LAPTOP = {
     up: [12, 27, 24, 17],
@@ -4383,10 +4452,10 @@
     floor: 48,
     side: 3,
     lean: 2,
-    behind: (p, box) => {
-      legsTo(box, 48);
-      leftArm(p, box, 35, 41);
-      reaches(p, box, 35, 38, 3, 35);
+    behind: (p, box3) => {
+      legsTo(box3, 48);
+      leftArm(p, box3, 35, 41);
+      reaches(p, box3, 35, 38, 3, 35);
     }
   };
   var onGiant = (isRight) => ({
@@ -4395,10 +4464,10 @@
     face: [7, 12],
     line: 40,
     clock: 58,
-    behind: (p, box) => {
-      legsTo(box, 40);
-      leftArm(p, box, 28, 36);
-      rightArm(p, box, 28, 36);
+    behind: (p, box3) => {
+      legsTo(box3, 40);
+      leftArm(p, box3, 28, 36);
+      rightArm(p, box3, 28, 36);
     }
   });
   var ON_BIG = {
@@ -4408,17 +4477,17 @@
     line: 42,
     clock: 58,
     perch: 40,
-    behind: (p, box) => {
+    behind: (p, box3) => {
       if (p >= FLOPS) return;
-      leftArm(p, box, 32, 39);
-      rightArm(p, box, 32, 39);
+      leftArm(p, box3, 32, 39);
+      rightArm(p, box3, 32, 39);
     },
     over: (p, [x, , w]) => {
-      if (p < FLOPS) return [x - 4, x + w].forEach((q) => hand(q, at(36, 39, p)));
+      if (p < FLOPS) return [x - 4, x + w].forEach((q2) => hand(q2, at(36, 39, p)));
       const y = paint.isCoarse ? 38 : 40;
-      within(0, 0, 60, y + 3, () => [0, 2].forEach((q) => {
-        stub(x - 5 + q, y);
-        stub(x + w - 2 + q, y, true);
+      within(0, 0, 60, y + 3, () => [0, 2].forEach((q2) => {
+        stub(x - 5 + q2, y);
+        stub(x + w - 2 + q2, y, true);
       }));
     }
   };
@@ -4431,10 +4500,10 @@
     floor: 48,
     side: 3,
     lean: 2,
-    behind: (p, box) => {
-      if (!paint.isCoarse) [2, 17].forEach((q) => r(box[0] + q - 4 * Math.max(0, p), 46, 5, 2, HAND));
-      leftArm(p, box, 36, 44);
-      reaches(p, box, 36, 41, 2, 37);
+    behind: (p, box3) => {
+      if (!paint.isCoarse) [2, 17].forEach((q2) => r(box3[0] + q2 - 4 * Math.max(0, p), 46, 5, 2, HAND));
+      leftArm(p, box3, 36, 44);
+      reaches(p, box3, 36, 41, 2, 37);
     }
   };
   var LID2 = 32;
@@ -4454,9 +4523,9 @@
     over: (p, [x, , w]) => {
       if (p < FLOPS) return;
       const long = Math.round(6 * Math.min(1, p));
-      [x + 1, x + w - 6].forEach((q, i) => {
-        r(q, LID2, 5, long, CLAY);
-        within(q, LID2, q + 5, LID2 + long, () => dressed.hang?.(q, LID2, i === 1));
+      [x + 1, x + w - 6].forEach((q2, i) => {
+        r(q2, LID2, 5, long, CLAY);
+        within(q2, LID2, q2 + 5, LID2 + long, () => dressed.hang?.(q2, LID2, i === 1));
       });
     }
   };
@@ -4466,10 +4535,10 @@
     face: [4, 14],
     line: 48,
     clock: 58,
-    behind: (p, box) => {
-      legsTo(box, 48);
-      leftArm(p, box, 36, 44);
-      rightArm(p, box, 36, 44);
+    behind: (p, box3) => {
+      legsTo(box3, 48);
+      leftArm(p, box3, 36, 44);
+      rightArm(p, box3, 36, 44);
     }
   };
   var lying = ([x, y, w, h], lean) => {
@@ -4486,11 +4555,11 @@
       r(x + 1, y + 1 + 1.6 * u * u, 2, 1, GRAY);
     });
   };
-  var sleeps = ({ up, down, face: [across, gap3], line, floor = line, side = 0, lean = 0, lid, perch, behind: behind3, over }, around3, moment, hasKey) => {
+  var sleeps = ({ up, down, face: [across, gap3], line: line2, floor = line2, side = 0, lean = 0, lid, perch, behind: behind3, over }, around3, moment, hasKey) => {
     const { t, rung, leaving = 0 } = moment;
     const isWaking3 = rung !== void 0;
     const p = downAt(t) * stillDown(moment);
-    const q = Math.max(0, downAt(t - 0.7) * stillDown({ ...moment, rung: Math.max(0, (rung ?? 0) - 0.7) }));
+    const q2 = Math.max(0, downAt(t - 0.7) * stillDown({ ...moment, rung: Math.max(0, (rung ?? 0) - 0.7) }));
     const breath = t > LIES && !isWaking3 && leaving === 0 ? Math.round((1 - Math.cos((t - LIES) / BREATH * Math.PI * 2)) / 2) : 0;
     const [x, y, w, h] = [0, 1, 2, 3].map((i) => at(up[i] ?? 0, down[i] ?? 0, p));
     const him5 = (from2, to2) => within(from2, -HEIGHT, to2, lid ?? HEIGHT, () => lying([x, y - breath, w, h + breath], p > FLOPS ? lean : 0));
@@ -4503,11 +4572,11 @@
     paint.head = [x, y];
     const isAwake = (rung ?? 0) >= IS_UP - 2;
     const look = leaving > 0.6 ? "open" : isAwake ? isIn(rung ?? 0, LOOKS + 5, LOOKS + 7) ? "shut" : "open" : isShutAt(t) ? "shut" : "open";
-    const rests = Math.max(down[1] + 1, line - Math.max(5, dressed.beard ?? 0));
+    const rests = Math.max(down[1] + 1, line2 - Math.max(5, dressed.beard ?? 0));
     const [from, to] = [up[1] + 4, hasKey && paint.isCoarse ? Math.min(35, rests) : rests];
-    const eye = x + Math.floor((w - 24) / 2) + at(across, gap3 === 12 ? 7 : across + 1, q) + Math.round((paint.isCoarse ? Math.min(1, side) : side) * q) + (hasKey && isIn(rung ?? 0, LOOKS, LOOKED) ? 2 : 0);
-    eyes(eye, at(from, to, q), look, gap3);
-    if (hasKey && isWaking3 && leaving === 0) stuckKey(eye + gap3 - 3, at(from, to, q) + 5, rung, floor);
+    const eye = x + Math.floor((w - 24) / 2) + at(across, gap3 === 12 ? 7 : across + 1, q2) + Math.round((paint.isCoarse ? Math.min(1, side) : side) * q2) + (hasKey && isIn(rung ?? 0, LOOKS, LOOKED) ? 2 : 0);
+    eyes(eye, at(from, to, q2), look, gap3);
+    if (hasKey && isWaking3 && leaving === 0) stuckKey(eye + gap3 - 3, at(from, to, q2) + 5, rung, floor);
     paint.wider = 0;
     around3.front();
     over?.(p, [x, y, w, h]);
@@ -4527,9 +4596,9 @@
   var arc2 = (t, from, to) => t <= from || t >= to ? 0 : Math.sin((t - from) / (to - from) * Math.PI);
   var risesFrom = (x) => {
     const { hat: hat5 } = dressed;
-    let at3 = x + 22;
-    while (hat5 !== void 0 && (hat5.over(at3 - hat5.x - 1, at3 - hat5.x + 3) > 2 || hat5.over(at3 - hat5.x + 1, at3 - hat5.x + 6) > 5)) at3 -= 1;
-    return at3;
+    let at4 = x + 22;
+    while (hat5 !== void 0 && (hat5.over(at4 - hat5.x - 1, at4 - hat5.x + 3) > 2 || hat5.over(at4 - hat5.x + 1, at4 - hat5.x + 6) > 5)) at4 -= 1;
+    return at4;
   };
   var trail = (x, y, size, color) => {
     const from = risesFrom(x);
@@ -4560,14 +4629,14 @@
     isAtDesk: true,
     words: /^(Smooshing|Kneading|Crunching|Hashing|Befuddling|Puzzling|Flummoxing|Honking)$/i,
     pose: (t) => {
-      const down = BONKS.reduce((sum, at3) => sum + ease(t, at3 - 5, at3) - ease(t, at3 + 3, at3 + 8) - 0.18 * arc2(t, at3, at3 + 2.5), 0);
+      const down = BONKS.reduce((sum, at4) => sum + ease(t, at4 - 5, at4) - ease(t, at4 + 3, at4 + 8) - 0.18 * arc2(t, at4, at4 + 2.5), 0);
       return { dip: 7 * down, ey: 1.5 * down, look: down > 0.5 ? "shut" : "open" };
     },
     // Every bonk knocks another dot into place.
     draw: (t, { x, y, size, into: into2, plain: plain2 }) => {
       if (into2 < 0.5) return thought(x, y, plain2, size);
-      const many = BONKS.filter((at3) => t >= at3).length;
-      const hop = BONKS.reduce((sum, at3) => sum + arc2(t, at3, at3 + 4), 0);
+      const many = BONKS.filter((at4) => t >= at4).length;
+      const hop = BONKS.reduce((sum, at4) => sum + arc2(t, at4, at4 + 4), 0);
       bubble(x, y, size, () => times(Math.max(1, many), (i) => r(x + 11 + i * 5, y - 16 - (i === many - 1 ? hop * 2 : 0), 3, 3, INK)));
     }
   };
@@ -4715,28 +4784,28 @@
     words: /^(Marinating|Drizzling|Precipitating|Misting|Infusing|Stewing|Simmering|Brewing|Thundering|Nebulizing)$/i,
     pose: (t) => ({ ex: isIn(t, 8, 20) ? 1 : 0, ey: isIn(t, 8, 20) ? -2 : isIn(t, 20, 60) ? 1 : 0, look: isIn(t, 22, 60) ? "shut" : "open", dip: 1.5 * during(t, 20, 62, 4), lean: 1.6 * during(t, 63, 74, 3) * wave2(t - 63, 4) }),
     draw: (t, { x, y, size, into: into2, plain: plain2 }) => {
-      const dark = during(t, 2, 76, 12) * into2;
-      if (dark === 0) return thought(x, y, plain2, size);
+      const dark2 = during(t, 2, 76, 12) * into2;
+      if (dark2 === 0) return thought(x, y, plain2, size);
       const cloud2 = (color, dots2) => {
-        const hump = Math.min(y - 20, Math.round(3 * dark));
+        const hump = Math.min(y - 20, Math.round(3 * dark2));
         if (size >= 1 && hump > 0) r(x + 12, y - 20 - hump, 9, hump, color);
         bubble(x, y, size, () => times(dots2, (i) => dot(x, y, i)), color);
       };
-      cloud2(PALE, Math.round(3 * (1 - Math.min(1, dark * 2))));
-      within(x - LEFT, y - Math.round(24 * dark), x + 36, y, () => cloud2(GRAY, 0));
+      cloud2(PALE, Math.round(3 * (1 - Math.min(1, dark2 * 2))));
+      within(x - LEFT, y - Math.round(24 * dark2), x + 36, y, () => cloud2(GRAY, 0));
       const now = t + FALLS * (1 - into2);
       const [side, top] = paint.head;
       DROPS2.forEach(([dx, after]) => {
         const u = (now - SOAKS[0] - after) % FALLS;
         const began = now - u;
         if (now < SOAKS[0] + after || began > Math.min(t, SOAKS[1])) return;
-        const at3 = x + dx;
-        const isOnHim = at3 > side - 2 && at3 < side + 25;
-        const ground = isOnHim ? top - (dressed.hat?.over(at3 - side, at3 - side + 1) ?? 0) : top + 16;
+        const at4 = x + dx;
+        const isOnHim = at4 > side - 2 && at4 < side + 25;
+        const ground = isOnHim ? top - (dressed.hat?.over(at4 - side, at4 - side + 1) ?? 0) : top + 16;
         const fallen2 = y - 10 + 34 * (u / FALLS) ** 1.6;
         if (paint.isCoarse && fallen2 < y - 4) return;
-        if (fallen2 + 3 <= ground) r(at3, fallen2, 1, 3, BLUE);
-        else if (isOnHim && fallen2 < ground + 3) [-1, 1].forEach((way) => r(at3 + way, ground - 1, 1, 1, BLUE));
+        if (fallen2 + 3 <= ground) r(at4, fallen2, 1, 3, BLUE);
+        else if (isOnHim && fallen2 < ground + 3) [-1, 1].forEach((way) => r(at4 + way, ground - 1, 1, 1, BLUE));
       });
     }
   };
@@ -4768,7 +4837,7 @@
       const arm = top + (isCut3 ? 1 : 2.5);
       put(x - 0.5, arm, 0.5, 1, CLAY);
       put(x + 6, arm, 0.5, 1, CLAY);
-      [1, 4].forEach((q) => isBlinking === true || !isBusy ? put(x + q - 0.5, top + 2, 1.5, 0.5, INK) : put(x + q, top + 1.5, 1, 1.5, INK));
+      [1, 4].forEach((q2) => isBlinking === true || !isBusy ? put(x + q2 - 0.5, top + 2, 1.5, 0.5, INK) : put(x + q2, top + 1.5, 1, 1.5, INK));
     });
     if (drop > 0) return;
     const swings2 = isBusy ? Math.floor(t / 9) % 3 : 0;
@@ -4783,12 +4852,12 @@
   var COMMANDS = [[3, 4, 6], [4, 2, 7], [3, 3, 3, 5], [5, 8]];
   var OUTPUT = [[4, 7, 3, 6], [2, 5, 9, 4], [6, 3, 5], [3, 8, 2, 7], [5, 4, 4, 8], [2, 11, 3], [7, 5, 6]];
   var words = (x, y, room, lengths, first, rest) => {
-    let at3 = 0;
+    let at4 = 0;
     lengths.forEach((length, i) => {
-      if (at3 < room) r(x + at3, y, Math.min(length, room - at3), 2, i === 0 ? first : rest);
-      at3 += length + 1;
+      if (at4 < room) r(x + at4, y, Math.min(length, room - at4), 2, i === 0 ? first : rest);
+      at4 += length + 1;
     });
-    return x + Math.max(0, Math.min(at3, room));
+    return x + Math.max(0, Math.min(at4, room));
   };
   var prompt = (x, y) => {
     if (paint.isCoarse) return r(x, y, 2, 2, TERM_GREEN2);
@@ -4796,8 +4865,8 @@
     r(x + 1, y, 1, 1, TERM_GREEN2);
     r(x, y + 1, 1, 1, TERM_GREEN2);
   };
-  var batchLine = (n, line, x, room) => {
-    if (line > 0) return void words(x, 0, room, pick(OUTPUT, n * 3 + line), line === 3 ? TERM_GREEN2 : (n + line) % 3 === 0 ? GOLD : TERM_GRAY2, TERM_GRAY2);
+  var batchLine = (n, line2, x, room) => {
+    if (line2 > 0) return void words(x, 0, room, pick(OUTPUT, n * 3 + line2), line2 === 3 ? TERM_GREEN2 : (n + line2) % 3 === 0 ? GOLD : TERM_GRAY2, TERM_GRAY2);
     prompt(x, 1);
     words(x + 4, 0, room - 4, pick(COMMANDS, n), PAPER, PAPER);
   };
@@ -4806,14 +4875,14 @@
   var knownBy = ({ helpers }, id) => ({ color: hatOf2(id), worn: worn(helpers.find((one) => one.id === id)?.wears) });
   var isCut = ({ cut, leaving = -1, reads: reads3 }) => cut !== void 0 && leaving >= 0 && reads3 === void 0;
   var isLit = (t) => t % 10 < 6;
-  var page2 = (x, y, w, rows, first, short, line) => within(x, y + 1, x + w, y + 1 + rows * 4, () => times(rows + 1, (j) => {
+  var page2 = (x, y, w, rows, first, short, line2) => within(x, y + 1, x + w, y + 1 + rows * 4, () => times(rows + 1, (j) => {
     const i = first - Math.ceil(short / 4) + j;
-    line(i, y + 2 + (i - first) * 4 + short);
+    line2(i, y + 2 + (i - first) * 4 + short);
   }));
   var sweep = (x, y, w, by, before, after) => {
-    const edge3 = x + Math.round(w * Math.max(0, Math.min(1, by)));
-    within(x, y, edge3, y + 4, after);
-    within(edge3, y, x + w, y + 4, before);
+    const edge4 = x + Math.round(w * Math.max(0, Math.min(1, by)));
+    within(x, y, edge4, y + 4, after);
+    within(edge4, y, x + w, y + 4, before);
   };
   var SCREENS = {
     /** A terminal: a command is typed at the prompt, then its output prints line by line. */
@@ -5222,12 +5291,12 @@
   var JUMP = 13;
   var SPARKS = [3, 11];
   var jumpAt = (t, high) => {
-    const arc7 = (from, to) => t <= from || t >= to ? 0 : (t - from) / (to - from);
+    const arc8 = (from, to) => t <= from || t >= to ? 0 : (t - from) / (to - from);
     const hop = (p) => 4 * p * (1 - p);
     const give = (p) => Math.sin(p * Math.PI);
     return {
-      up: high * (hop(arc7(1.5, 7)) + 0.5 * hop(arc7(8, 11.7))),
-      squash: high * (0.22 * give(arc7(0, 1.5)) + 0.22 * give(arc7(7, 8)) + 0.15 * give(arc7(11.7, JUMP)))
+      up: high * (hop(arc8(1.5, 7)) + 0.5 * hop(arc8(8, 11.7))),
+      squash: high * (0.22 * give(arc8(0, 1.5)) + 0.22 * give(arc8(7, 8)) + 0.15 * give(arc8(11.7, JUMP)))
     };
   };
   var stand = (look, glance = 0, arms = 0, squash3 = 0) => {
@@ -5268,11 +5337,11 @@
   var littleScreen = (x, y, kind, t, frame3) => {
     const back = kind === 0 ? BLACK2 : kind === 1 ? PAPER : "#162747";
     const last2 = Math.floor(t / 14);
-    const lines = (many, line) => times(many, (j) => {
+    const lines = (many, line2) => times(many, (j) => {
       const i = last2 + j;
       const indent = kind === 0 && i % 3 === 0 ? 2 : kind === 2 ? pick([0, 2, 2, 4, 2], i) : 0;
       const whole3 = Math.min(12 - indent, pick([9, 6, 11, 4, 8, 10, 5], i));
-      line(i, j, indent, j === many - 1 ? Math.min(whole3, t % 14 * 1.1) : whole3);
+      line2(i, j, indent, j === many - 1 ? Math.min(whole3, t % 14 * 1.1) : whole3);
     });
     if (paint.isCoarse) {
       r(x + 1, y + 1, 12, 10, back);
@@ -5347,13 +5416,13 @@
     Object.assign(clicked, { arm: [...arm, ...hold], sew: (by) => on?.side(13, rightAt + 2 - by, top + 5, true), face: on?.face });
     if (clicked.mini?.(id) === true) return;
     on?.face(4, top + 2 + (isDone || isNodding3 ? 0 : ey));
-    miniEyes().forEach((q) => {
+    miniEyes().forEach((q2) => {
       if (isDone && !paint.isCoarse) {
-        r(q - 1, top + 3, 1, 1, INK);
-        r(q, top + 2, 1, 1, INK);
-        r(q + 1, top + 3, 1, 1, INK);
-      } else if (isBlinking === true || isNodding3) r(q - 1, top + 3, 2, 1, INK);
-      else r(q, top + 2 + ey, 1, 2, INK);
+        r(q2 - 1, top + 3, 1, 1, INK);
+        r(q2, top + 2, 1, 1, INK);
+        r(q2 + 1, top + 3, 1, 1, INK);
+      } else if (isBlinking === true || isNodding3) r(q2 - 1, top + 3, 2, 1, INK);
+      else r(q2, top + 2 + ey, 1, 2, INK);
     });
   };
   var isScreenAct = (scene2) => Object.hasOwn(SCREENS, scene2);
@@ -5367,24 +5436,24 @@
     paint.isBlinking = isBlinking;
     paint.parts = [];
     const { helpers, room } = crew;
-    const { cover, aloft = 1, isResting = false, leaving = 0, off = 0, cap: cap2 = 1, cocoa = 1, show: show3, planes = [], rung, guests = [{}, {}] } = between3;
+    const { cover, aloft = 1, isResting = false, leaving = 0, off = 0, cap: cap3 = 1, cocoa = 1, show: show3, planes = [], rung, guests = [{}, {}] } = between3;
     const his2 = room * HELPER_WIDTH;
     const isBeside = ({ place, isHidden }) => place <= room - 1 && isHidden !== true;
     helpers.filter(isBeside).forEach((helper) => helperAt(his2 - (helper.place + 1) * HELPER_WIDTH, helper, knownBy(crew, helper.id), (crew.tiny ?? []).filter(({ of: of3 }) => of3 === helper.id)));
     paint.origin = his2 + LEFT;
     paint.drop = down;
     dress(between3.outfit, between3.cap);
-    const resting2 = (x, y, w, h, what) => what === void 0 ? blank(x, y, w, h, t) : what.act === "zeds" ? zeds(x, y, w, h, what.t) : SCREENS[what.act](x, y, w, h, restOf2(what), crew, t);
+    const resting = (x, y, w, h, what) => what === void 0 ? blank(x, y, w, h, t) : what.act === "zeds" ? zeds(x, y, w, h, what.t) : SCREENS[what.act](x, y, w, h, restOf2(what), crew, t);
     const covering = (now) => (x, y, w, h) => {
       if (cover === void 0) now(x, y, w, h);
       else {
-        const edge3 = y + Math.round(h * cover.by);
-        within(x, edge3, x + w, y + h, () => resting2(x, y, w, h, cover.from));
-        within(x, y, x + w, edge3, () => now(x, y, w, h));
+        const edge4 = y + Math.round(h * cover.by);
+        within(x, edge4, x + w, y + h, () => resting(x, y, w, h, cover.from));
+        within(x, y, x + w, edge4, () => now(x, y, w, h));
       }
       if (show3 !== void 0 && staged?.screen !== void 0) {
-        const edge3 = y + Math.round(h * (show3.isOver === true ? 1 - show3.over : show3.over));
-        within(x, show3.isOver === true ? edge3 : y, x + w, show3.isOver === true ? y + h : edge3, staged.screen);
+        const edge4 = y + Math.round(h * (show3.isOver === true ? 1 - show3.over : show3.over));
+        within(x, show3.isOver === true ? edge4 : y, x + w, show3.isOver === true ? y + h : edge4, staged.screen);
       }
       if (off > 0) goesOff(x, y, w, h, off);
     };
@@ -5392,7 +5461,7 @@
     const staged = show3 && stage(show3, computerAt(computer3).place, computer3 === HOPPER && isFromRight(hisBeat ?? 0), (id) => knownBy(crew, id));
     const attending = ({ ex, ey, isAside: aside, look, lift: lift3, low }) => ({ ex, ey, aside, look, lift: lift3, low, hands: show3?.keys === void 0 ? "still" : "type" });
     const isCalled = helpers.some((helper) => isCut(helper) && isBeside(helper) && isIn(helper.leaving ?? 0, ...NOTICED));
-    const thoughtAt = (beat, at3, size) => thought(computer3 === HOPPER && isFromRight(beat) ? 8 : 0, computerAt(computer3).head, at3, size);
+    const thoughtAt = (beat, at4, size) => thought(computer3 === HOPPER && isFromRight(beat) ? 8 : 0, computerAt(computer3).head, at4, size);
     const silly = between3.silly && SILLIES[between3.silly.which];
     const { t: into2 = 0, into: still = 1 } = between3.silly ?? {};
     const daft = (ex, ey) => {
@@ -5416,7 +5485,7 @@
         aside: isCalled,
         isPressing: off > 0 && off < 0.4,
         isThinking: scene2 === "think",
-        screen: covering((x, y, w, h) => resting2(x, y, w, h, shown)),
+        screen: covering((x, y, w, h) => resting(x, y, w, h, shown)),
         ...refusing,
         ...staged && attending(staged)
       });
@@ -5468,11 +5537,11 @@
         const rows = u < 18 ? 3 : 4;
         if (u < 46 && u <= t) letterZ(42 + u * 0.46, 20 - u * 0.42, u >= 18, rows - Math.min(46 - u, Math.ceil(rows * aloft)), u);
       });
-    } else if (scene2 === "spent") goodnight(t, cap2, cocoa, leaving, (rung ?? 0) > WAKES_AT);
+    } else if (scene2 === "spent") goodnight(t, cap3, cocoa, leaving, (rung ?? 0) > WAKES_AT);
     else if (scene2 === "nap") {
-      const page5 = shown?.act === "zeds" ? shown.t : FULL_PAGE;
+      const page6 = shown?.act === "zeds" ? shown.t : FULL_PAGE;
       const { bed, desk, place } = computerAt(computer3);
-      napping(bed(isFromRight(hisBeat ?? 0)), desk, place.glass[0], covering((x, y, w, h) => zeds(x, y, w, h, page5)), { t, rung, leaving }, between3.clock);
+      napping(bed(isFromRight(hisBeat ?? 0)), desk, place.glass[0], covering((x, y, w, h) => zeds(x, y, w, h, page6)), { t, rung, leaving }, between3.clock);
     } else if (scene2 === "flop") flopped({ t, rung, leaving });
     else if (scene2 === "bar") atTheBar({ t, rung, leaving }, guests, between3.clock);
     else if (between3.arriving !== void 0) arrive(between3.arriving.which, between3.arriving.t);
@@ -5593,16 +5662,16 @@
     return spent.how === "bar" ? "bar" : "spent";
   };
   var isSpent = (scene2) => scene2 === "spent" || scene2 === "nap" || scene2 === "flop" || scene2 === "bar";
-  var isOutOfUsage = ({ scene: scene2, cap: cap2 }) => isSpent(scene2) || scene2 === "sleep" && cap2 > 0;
+  var isOutOfUsage = ({ scene: scene2, cap: cap3 }) => isSpent(scene2) || scene2 === "sleep" && cap3 > 0;
   var isNapping = ({ scene: scene2 }) => scene2 === "nap" || scene2 === "flop";
   var isSameSeat = (live2) => seatOf(live2.scene, live2.computer) === seatOf(live2.wanted, live2.doing.computer);
   var STRETCHES = IDLES.findIndex(({ name }) => name === "Stretches");
   var isDressing = (live2) => live2.isChanging === true && live2.wanted === live2.scene && isSameSeat(live2);
   var isAway = ({ idle: idle2 }) => idle2 !== void 0 && idle2.away === void 0 && (IDLES[idle2.which]?.at?.(idle2.t, idle2.free ?? 0) ?? 0) < -OWN;
   var needsTheirPlace = ({ idle: idle2 }) => {
-    const { at: at3, lasts } = IDLES[idle2?.which ?? -1] ?? { lasts: 0 };
-    if (idle2 === void 0 || idle2.away !== void 0 || at3 === void 0) return false;
-    return Array.from({ length: Math.max(0, lasts - idle2.t) }, (_, i) => at3(idle2.t + i, idle2.free ?? 0)).some((dx) => dx < -OWN);
+    const { at: at4, lasts } = IDLES[idle2?.which ?? -1] ?? { lasts: 0 };
+    if (idle2 === void 0 || idle2.away !== void 0 || at4 === void 0) return false;
+    return Array.from({ length: Math.max(0, lasts - idle2.t) }, (_, i) => at4(idle2.t + i, idle2.free ?? 0)).some((dx) => dx < -OWN);
   };
   var isOnFeet = (live2) => seatOf(live2.scene, 0) === -1 && (live2.swap === void 0 || live2.swap >= DUCK || isDressing(live2) || isSameSeat(live2) && isAway(live2));
   var isShowingEnd = ({ leftOn: leftOn3, scene: scene2, wanted }) => leftOn3?.over !== void 0 && leftOn3.over < showsEnd(leftOn3.how) && seatOf(scene2, 0) === -1 && seatOf(wanted, 0) !== -1;
@@ -5699,11 +5768,11 @@
     if (live2.scene === "nap") live2.shown = { act: "zeds", t: FULL_PAGE };
     live2.clock = hasAlarm(live2) ? CLOCK_UP : 0;
   };
-  var hasAlarm = ({ alarm }) => alarm?.until !== void 0;
+  var hasAlarm = ({ alarm: alarm2 }) => alarm2?.until !== void 0;
   var setClock = (live2, spent) => {
-    const { alarm, clock: clock3, now } = live2;
-    if (live2.isAgain === true || JSON.stringify(spent) === JSON.stringify(alarm)) return;
-    if (clock3 >= CLOCK_UP && isOutOfUsage(live2) && alarm?.until !== void 0 && now >= alarm.until && spent.until !== alarm.until) Object.assign(live2, { rung: 0, isAgain: true });
+    const { alarm: alarm2, clock: clock3, now } = live2;
+    if (live2.isAgain === true || JSON.stringify(spent) === JSON.stringify(alarm2)) return;
+    if (clock3 >= CLOCK_UP && isOutOfUsage(live2) && alarm2?.until !== void 0 && now >= alarm2.until && spent.until !== alarm2.until) Object.assign(live2, { rung: 0, isAgain: true });
     else live2.alarm = spent;
   };
   var hear = (live2, doing) => {
@@ -5891,7 +5960,7 @@
     if (live2.off !== void 0 && isSpent(live2.wanted)) live2.off = Math.min(GOES_OFF, live2.off + 1);
     else if (live2.off !== void 0 && --live2.off <= 0) delete live2.off;
     const isKept = (scene2) => live2.scene === scene2 && (live2.wanted === scene2 || live2.wanted === "sleep" || live2.rung !== void 0 && live2.finishing === void 0);
-    const towards3 = (at3, isWanted) => isStill ? Number(isWanted) : Math.max(0, Math.min(1, at3 + (isWanted ? 1 / DON : -1 / DOFF)));
+    const towards3 = (at4, isWanted) => isStill ? Number(isWanted) : Math.max(0, Math.min(1, at4 + (isWanted ? 1 / DON : -1 / DOFF)));
     const hasCap = (live2.swap === void 0 || isDressing(live2)) && (isKept("spent") || live2.cap > 0 && isKept("sleep"));
     live2.cap = towards3(live2.cap, hasCap);
     live2.cocoa = towards3(live2.cocoa, hasCap && live2.cap === 1 && live2.isLookingUp !== true && live2.scene === "spent" && live2.wanted === "spent");
@@ -5923,7 +5992,7 @@
       delete live2.isAgain;
     }
   };
-  var near = (at3, to, frames) => at3 < to ? Math.min(to, at3 + 1 / frames) : Math.max(to, at3 - 1 / frames);
+  var near = (at4, to, frames) => at4 < to ? Math.min(to, at4 + 1 / frames) : Math.max(to, at4 - 1 / frames);
   var pressOn = (live2, isStill) => {
     const { press: press3, scene: scene2, swap, wanted, doing } = live2;
     if (press3 === void 0 || scene2 !== "compact" || swap !== void 0) return;
@@ -6151,13 +6220,13 @@
   var timeOf = (live2) => live2.since + (isJumping(live2) || isGesturing(live2.scene, live2.since) || isSpent(live2.scene) && isStirring2(live2) ? live2.part : 0);
   var stillTimeOf = ({ scene: scene2 }) => scene2 === "nap" || scene2 === "flop" ? STILL_ASLEEP : scene2 === "bar" ? STILL_BAR : 18;
   var terminalOf = ({ leftOn: leftOn3 }) => leftOn3 && { t: leftOn3.age, over: leftOn3.over, how: leftOn3.how, drop: TERMINAL_HEIGHT * (leftOn3.ducked > 0 ? duck(leftOn3.ducked / DUCK) : 1 - popUp2(leftOn3.risen / RISE)) };
-  var clockOf = ({ alarm, clock: clock3, now, isTwelve: isTwelve3, rung, finishing }) => {
-    if (alarm?.until === void 0 || clock3 <= 0) return void 0;
-    const { from, until } = alarm;
-    return { text: untilText(until, now, isTwelve3 && alarm.isTwelve === true), gone: Math.max(0, Math.min(1, (now - from) / Math.max(1, until - from))), up: popUp2(clock3 / CLOCK_UP), rung: finishing === void 0 ? rung : void 0 };
+  var clockOf = ({ alarm: alarm2, clock: clock3, now, isTwelve: isTwelve3, rung, finishing }) => {
+    if (alarm2?.until === void 0 || clock3 <= 0) return void 0;
+    const { from, until } = alarm2;
+    return { text: untilText(until, now, isTwelve3 && alarm2.isTwelve === true), gone: Math.max(0, Math.min(1, (now - from) / Math.max(1, until - from))), up: popUp2(clock3 / CLOCK_UP), rung: finishing === void 0 ? rung : void 0 };
   };
   var betweenOf = (live2) => {
-    const { beat, isResting, cover, aloft, finishing, stop = 0, show: show3, planes, off = 0, cap: cap2, cocoa, shake } = live2;
+    const { beat, isResting, cover, aloft, finishing, stop = 0, show: show3, planes, off = 0, cap: cap3, cocoa, shake } = live2;
     return {
       beat,
       isResting: isResting === true,
@@ -6165,7 +6234,7 @@
       aloft: aloft / ALOFT,
       leaving: show3 === void 0 ? Math.min(1, (finishing ?? stop) / PUT_AWAY) : holdsWork(show3),
       off: off / GOES_OFF,
-      cap: cap2,
+      cap: cap3,
       cocoa,
       leftOn: terminalOf(live2),
       press: live2.press,
@@ -6182,8 +6251,8 @@
     };
   };
   var stillOf = (live2) => {
-    const { cap: cap2, cocoa, leftOn: leftOn3, show: show3, outfit, clock: clock3, guests } = betweenOf(live2);
-    return { beat: 0, isResting: true, show: show3, cap: cap2, cocoa, outfit, clock: clock3, guests, cheer: -1, press: { n: 0, p: 0, up: 1, sat: 1 }, leftOn: leftOn3 && { ...leftOn3, t: 18, ...leftOn3.over !== void 0 && { over: 5 } } };
+    const { cap: cap3, cocoa, leftOn: leftOn3, show: show3, outfit, clock: clock3, guests } = betweenOf(live2);
+    return { beat: 0, isResting: true, show: show3, cap: cap3, cocoa, outfit, clock: clock3, guests, cheer: -1, press: { n: 0, p: 0, up: 1, sat: 1 }, leftOn: leftOn3 && { ...leftOn3, t: 18, ...leftOn3.over !== void 0 && { over: 5 } } };
   };
   var dropOf = ({ swap }) => swap === void 0 ? 0 : HEIGHT * downAt2(swap);
 
@@ -6246,16 +6315,16 @@
     if (isScreenAct(scene2) || isAsleep) live2.isLookingUp = true;
     if (live2.silly !== void 0) live2.silly.away ??= 0;
     live2.untilSilly = Math.max(live2.untilSilly, WAVE);
-    const at3 = idle2 === void 0 ? now : restInIdle(idle2, idle2.t + live2.part);
-    him5.hello = { age: 0, lasts: isStanding ? WAVE : SMILE, isWaving: isStanding, at: at3, scene: scene2, computer: computer3, idle: idle2 };
+    const at4 = idle2 === void 0 ? now : restInIdle(idle2, idle2.t + live2.part);
+    him5.hello = { age: 0, lasts: isStanding ? WAVE : SMILE, isWaving: isStanding, at: at4, scene: scene2, computer: computer3, idle: idle2 };
     if (isAsleep) him5.hello.zs = parts.filter(([x, , , , color]) => x >= his2 + LEFT + 42 && color === LINE).sort(([, a], [, b]) => a - b);
   };
   var greetMini = (live2, helper) => {
     const { minis } = of(live2);
     const mini = minis.get(helper.id) ?? { rested: 0 };
     if (mini.hello !== void 0 || helper.leaving !== void 0 || helper.reads !== void 0 || (helper.drop ?? 0) !== 0) return;
-    const at3 = restOfMini(helper.id, helper.age - mini.rested);
-    minis.set(helper.id, { ...mini, hello: { age: 0, lasts: WAVE, isWaving: true, at: at3, isStopping: true } });
+    const at4 = restOfMini(helper.id, helper.age - mini.rested);
+    minis.set(helper.id, { ...mini, hello: { age: 0, lasts: WAVE, isWaving: true, at: at4, isStopping: true } });
   };
   var press = (live2, room, event, draw2, open = () => void 0) => {
     if (event.type !== "down" || event.button !== "left" && event.button !== "right") return;
@@ -6299,13 +6368,13 @@
     const { him: him5, minis } = of(live2);
     const { hello } = him5;
     if (hello !== void 0) {
-      const { scene: scene2, computer: computer3, idle: idle2, at: at3, age } = hello;
+      const { scene: scene2, computer: computer3, idle: idle2, at: at4, age } = hello;
       if (live2.idle !== void 0 && live2.idle !== idle2) {
         const { frames = 0 } = hello;
         Object.assign(hello, { idle: live2.idle, at: 0, isWaving: false, lasts: Math.max(SMILE, frames + TURN), letGo: { arm: armOf(hello), turn: 1, since: 0, isAll: false } });
       }
       const own = idle2 === void 0 ? timeOf(live2) : live2.idle === void 0 ? Number.POSITIVE_INFINITY : live2.idle.t + live2.part;
-      const isReady = own >= at3 && live2.silly === void 0 && live2.stop === void 0 && (!isScreenAct(scene2 ?? "idle") || live2.isResting === true) && (scene2 !== "compact" || hasMoment(live2)) && (live2.lids.shut === 0 || age >= LONGEST_WAIT);
+      const isReady = own >= at4 && live2.silly === void 0 && live2.stop === void 0 && (!isScreenAct(scene2 ?? "idle") || live2.isResting === true) && (scene2 !== "compact" || hasMoment(live2)) && (live2.lids.shut === 0 || age >= LONGEST_WAIT);
       const isOff = live2.finishing !== void 0 || live2.swap !== void 0 || hello.isPeeking === true && live2.rung !== void 0 || live2.scene !== scene2 || live2.computer !== computer3;
       advance(him5, timeOf(live2), isReady, isOff, isStill);
       if (him5.hello === void 0 || isOff) delete live2.isLookingUp;
@@ -6330,12 +6399,12 @@
   var half4 = (n) => Math.round(n * 2) / 2;
   var isMiniBody = ([, , w, , color]) => w === 12 && color === CLAY;
   var lift = (w, h, color, by) => {
-    const at3 = paint.parts.findLastIndex((part) => part[2] === w && part[3] === h && part[4] === color);
-    if (at3 === -1) return;
-    const [x, y] = paint.parts[at3];
+    const at4 = paint.parts.findLastIndex((part) => part[2] === w && part[3] === h && part[4] === color);
+    if (at4 === -1) return;
+    const [x, y] = paint.parts[at4];
     if (by > 3 && w === 5) paint.parts.push([x, y + 3 - by, 2, by - 2, HAND]);
     const has = 1 + (w === 5 ? dressed.sleeve ?? 0 : 0);
-    paint.parts.slice(at3, at3 + has).forEach(([x2, y2, ...rest], i) => paint.parts[at3 + i] = [x2, y2 - by, ...rest]);
+    paint.parts.slice(at4, at4 + has).forEach(([x2, y2, ...rest], i) => paint.parts[at4 + i] = [x2, y2 - by, ...rest]);
   };
   var drawHim = (hello, isStill, left, y, gap3) => {
     const { frames = -1, letGo, zs = [], age } = hello;
@@ -6354,8 +6423,8 @@
     if (turn === 0) return false;
     const to = { left: paint.head[0] + 4, y: paint.head[1] + 4, gap: 14 };
     const isThere = turn === 1 || left === to.left && y === to.y;
-    const mix12 = (from, end) => from + (end - from) * turn;
-    eyes(mix12(left, to.left), mix12(y, to.y), isThere && letGo?.isAll !== true ? "happy" : "open", mix12(gap3, to.gap));
+    const mix13 = (from, end) => from + (end - from) * turn;
+    eyes(mix13(left, to.left), mix13(y, to.y), isThere && letGo?.isAll !== true ? "happy" : "open", mix13(gap3, to.gap));
     return true;
   };
   var drawMini = (hello, isStill) => {
@@ -6364,10 +6433,10 @@
     const turn = isStill ? 0 : turnOf(hello);
     const smile = (by2) => miniEyes().forEach((eye) => {
       if (paint.isCoarse) return put(eye, top + 2, 1, 2, INK);
-      const q = eye - by2;
-      put(q - 1, top + 3, 1, 1, INK);
-      put(q, top + 2, 1, 1, INK);
-      put(q + 1, top + 3, 1, 1, INK);
+      const q2 = eye - by2;
+      put(q2 - 1, top + 3, 1, 1, INK);
+      put(q2, top + 2, 1, 1, INK);
+      put(q2 + 1, top + 3, 1, 1, INK);
     });
     if (isStill && frames >= 0) {
       clicked.face?.(4, top + 2);
@@ -6375,15 +6444,15 @@
     }
     if (isStill) return frames >= 0;
     const by = half4(armOf(hello) / 2);
-    clicked.arm?.forEach((at3) => {
-      const piece = paint.parts[at3];
-      if (piece !== void 0) paint.parts[at3] = [piece[0], piece[1] - by, piece[2], piece[3], piece[4]];
+    clicked.arm?.forEach((at4) => {
+      const piece = paint.parts[at4];
+      if (piece !== void 0) paint.parts[at4] = [piece[0], piece[1] - by, piece[2], piece[3], piece[4]];
     });
     clicked.sew?.(by);
     if (turn === 0 || letGo?.isAll === true) return false;
     clicked.face?.(half4(4 - turn), top + 2);
     if (turn === 1) smile(1);
-    else miniEyes().forEach((q) => put(half4(q - turn), top + 2, 1, 2, INK));
+    else miniEyes().forEach((q2) => put(half4(q2 - turn), top + 2, 1, 2, INK));
     return true;
   };
   var greet = (live2, isStill) => {
@@ -6422,8 +6491,8 @@
   var isForSession = (mail) => mail.to === void 0;
   var helperOf = (live2, id) => live2.helpers.find((helper) => helper.id === id);
   var canSee = (live2, room, id) => {
-    const at3 = live2.helpers.findIndex((helper) => helper.id === id);
-    return at3 >= 0 && at3 < besideHim(live2, room);
+    const at4 = live2.helpers.findIndex((helper) => helper.id === id);
+    return at4 >= 0 && at4 < besideHim(live2, room);
   };
   var arrive2 = (live2, room, id, how, t = 0) => {
     const helper = helperOf(live2, id);
@@ -6473,8 +6542,8 @@
   var flyOn = (live2, room) => {
     live2.planes = live2.planes.filter((plane3) => {
       plane3.t += FRAME;
-      const at3 = helperOf(live2, plane3.to)?.place ?? plane3.place ?? 0;
-      plane3.place = plane3.place === void 0 ? at3 : plane3.place + Math.max(-GLIDE, Math.min(GLIDE, at3 - plane3.place));
+      const at4 = helperOf(live2, plane3.to)?.place ?? plane3.place ?? 0;
+      plane3.place = plane3.place === void 0 ? at4 : plane3.place + Math.max(-GLIDE, Math.min(GLIDE, at4 - plane3.place));
       if (plane3.fallen === void 0 && !canSee(live2, room, plane3.to)) plane3.fallen = 0;
       if (plane3.fallen !== void 0) return (plane3.fallen += 1 / FALL) < 1;
       if (!plane3.isDiving && plane3.t >= landsAt(plane3) - 1.5) {
@@ -6892,14 +6961,14 @@
   var MIDNIGHT = 24 * 60;
   var dayOf = (year, month, date) => Date.UTC(year, month - 1, date) / A_DAY;
   var dateOf = (day) => {
-    const at3 = new Date(day * A_DAY);
-    return { year: at3.getUTCFullYear(), month: at3.getUTCMonth() + 1, date: at3.getUTCDate() };
+    const at4 = new Date(day * A_DAY);
+    return { year: at4.getUTCFullYear(), month: at4.getUTCMonth() + 1, date: at4.getUTCDate() };
   };
   var weekdayOf = (day) => ((day + 4) % 7 + 7) % 7;
   var HERE = {
     at: (ms) => {
-      const at3 = new Date(ms);
-      return { day: dayOf(at3.getFullYear(), at3.getMonth() + 1, at3.getDate()), minutes: at3.getHours() * 60 + at3.getMinutes() };
+      const at4 = new Date(ms);
+      return { day: dayOf(at4.getFullYear(), at4.getMonth() + 1, at4.getDate()), minutes: at4.getHours() * 60 + at4.getMinutes() };
     },
     ms: (day, minutes) => {
       const { year, month, date } = dateOf(day);
@@ -6908,8 +6977,8 @@
   };
   var momentOf = (zone, day, minutes) => {
     const ms = zone.ms(day, minutes);
-    const past = (at3) => {
-      const wall = zone.at(at3);
+    const past = (at4) => {
+      const wall = zone.at(at4);
       return (wall.day - day) * MIDNIGHT + wall.minutes - minutes;
     };
     let [before, after] = [-Math.max(0, past(ms)), 0];
@@ -7103,6 +7172,7 @@
     }
     art;
     live;
+    reactions = new Reactions();
     steps = 0;
     limit = 5;
     still = false;
@@ -7110,11 +7180,12 @@
     spent;
     afterShell;
     update(doing) {
+      if (this.art !== cloud_exports) this.reactions.update(doing, this.steps);
       const { COMPUTER: COMPUTER3, SILLY: SILLY3, SPENT: SPENT3, hear: hear3, tickedOf: tickedOf3, pickPlace: pickPlace3, pick: pick5 } = this.art;
       const { chosen, doing: previous } = this.live;
       this.afterShell = void 0;
-      const terminal = doing.shell === "running" || this.live.ended || this.live.leftOn || doing.shell && previous.shell === "running";
-      if (doing.act === "think" && terminal && !doing.helpers.length && !this.live.show && !this.live.post.waiting.length && !doing.mail?.some((m) => m.id > this.live.post.seen)) {
+      const terminal2 = doing.shell === "running" || this.live.ended || this.live.leftOn || doing.shell && previous.shell === "running";
+      if (doing.act === "think" && terminal2 && !doing.helpers.length && !this.live.show && !this.live.post.waiting.length && !doing.mail?.some((m) => m.id > this.live.post.seen)) {
         if (doing.shell !== "running") this.afterShell = doing;
         doing = { ...doing, act: "idle" };
       }
@@ -7144,21 +7215,21 @@
       return WIDTH + this.room * HELPER_WIDTH;
     }
     advance() {
-      const { FRAMES_PER_TICK: FRAMES_PER_TICK3, tick: tick5, deliver: deliver3, move: move3, step: step3 } = this.art;
+      const { FRAMES_PER_TICK: FRAMES_PER_TICK3, tick: tick6, deliver: deliver3, move: move3, step: step3 } = this.art;
       const { live: live2, still } = this;
       live2.most = this.limit;
       live2.now = Date.now();
-      if (++this.steps % FRAMES_PER_TICK3 === 0) tick5(live2, !still, this.room);
+      if (++this.steps % FRAMES_PER_TICK3 === 0) tick6(live2, !still, this.room);
       deliver3(live2, this.room, still);
       move3(live2, this.room, still);
       step3(live2, still);
       if (this.afterShell && !live2.leftOn && !live2.ended) this.update(this.afterShell);
       if (live2.doing.act === "sleep" && live2.wanted === "idle" && !live2.isLookingUp) live2.wanted = "sleep";
     }
-    draw(terminal, separate = false) {
+    draw(terminal2, separate = false) {
       const { paint: paint3, greet: greet3, frame: frame3, stillTimeOf: stillTimeOf3, timeOf: timeOf4, typing: typing3, dropOf: dropOf3, idleOf: idleOf3, stillOf: stillOf3, betweenOf: betweenOf3 } = this.art;
-      paint3.isCoarse = !!terminal;
-      paint3.isCoarsest = terminal === "quarters";
+      paint3.isCoarse = !!terminal2;
+      paint3.isCoarsest = terminal2 === "quarters";
       const { live: live2, still } = this;
       greet3(live2, still);
       const shown = still && live2.shown ? { ...live2.shown, t: 18 } : live2.shown;
@@ -7264,7 +7335,7 @@
     Object.assign(paint2, { parts, origin, drop, window: window2, fit });
     return drawn;
   };
-  var widened2 = (q) => q < 8 ? q : q > 16 ? q + paint2.wider : q + Math.round(paint2.wider / 2);
+  var widened2 = (q2) => q2 < 8 ? q2 : q2 > 16 ? q2 + paint2.wider : q2 + Math.round(paint2.wider / 2);
   var cutFor2 = (x, draw2) => {
     if (paint2.wider === 0) return draw2();
     drawnBy2(draw2).forEach(([left, y, w, h, color]) => put2(x + widened2(left - x), y, widened2(left + w - x) - widened2(left - x), h, color));
@@ -7325,14 +7396,14 @@
     const up = paint2.shrug + paint2.raised[isRight ? 1 : 0];
     const left = isRight ? beside(x + 1 + paint2.lean) - 1 : beside(x + paint2.lean);
     r2(left, y - up, 5, 4, CLAY2);
-    const at3 = [Math.round(left), Math.round(y - up)];
-    paint2.arms = isRight ? [paint2.arms[0], at3] : [at3, paint2.arms[1]];
+    const at4 = [Math.round(left), Math.round(y - up)];
+    paint2.arms = isRight ? [paint2.arms[0], at4] : [at4, paint2.arms[1]];
     if (dressed3.arm === void 0) return;
     const { length } = paint2.parts;
-    dressed3.arm(at3[0], at3[1], isRight);
+    dressed3.arm(at4[0], at4[1], isRight);
     dressed3.sleeve = paint2.parts.length - length;
   };
-  var legs2 = (x, y) => [2, 6, 16, 20].forEach((q) => r2(beside(x) + q, y - 1, 2, 5, CLAY2));
+  var legs2 = (x, y) => [2, 6, 16, 20].forEach((q2) => r2(beside(x) + q2, y - 1, 2, 5, CLAY2));
   var hand2 = (x, y) => r2(x, y - paint2.shrug, 4, 4, HAND2);
   var keys2 = (x, y, n, gap3) => times2(n, (i) => r2(x + i * gap3, y, gap3 > 3 ? 2 : 1, 1, GRAY2));
   var REACH2 = { open: [0, 2], shut: [1, 3], happy: [2, 4], peek: [1, 3], stir: [1, 3] };
@@ -7362,80 +7433,24 @@
   };
 
   // src/halo.ts
-  var TAU = 2 * Math.PI;
+  var violet = "#bd97ed";
+  var asleep = "#a5a5a5";
+  var loop = [
+    "...####..........####...",
+    "..######........######..",
+    ".##...####....####...##.",
+    "##......###...##......##",
+    "##........###.........##",
+    "##.........###........##",
+    "##......##...###......##",
+    ".##...####....####...##.",
+    "..######........######..",
+    "...####..........####..."
+  ];
+  var ribbon = loop.flatMap((row2, y) => Array.from(row2.matchAll(/#+/g), (m) => ({ x: m.index - 12, y: y - 10, w: m[0].length })));
   var FRAMES = 60;
-  var active = {
-    crossing: "#64429b",
-    inner: "#ab78ff66",
-    middle: "#a56eff32",
-    outer: "#ac75fa16",
-    rim: "#8457c5",
-    shadow: "#b28afb",
-    edge: "#efdaff",
-    face: "#d2acff",
-    fold: "#e6b4f9",
-    back: "#c290f1",
-    glint: "#fffaff",
-    light: "#ffe1fd"
-  };
-  var resting = {
-    crossing: "#535353",
-    inner: "#b0b0b047",
-    middle: "#ababab21",
-    outer: "#ababab10",
-    rim: "#686868",
-    shadow: "#909090",
-    edge: "#cccccc",
-    face: "#acacac",
-    fold: "#b6b6b6",
-    back: "#979797",
-    glint: "#e2e2e2",
-    light: "#c9c9c9"
-  };
-  var pixels;
-  var awakeFrames = [];
-  var sleepFrames = [];
-  function ribbon() {
-    const map = /* @__PURE__ */ new Map();
-    for (let i = 0; i < 256; i++) {
-      const phase = (i / 256 + 0.25) % 1;
-      const t = TAU * phase;
-      const cx = 10.5 * Math.sin(t), cy = 3.25 * Math.sin(2 * t);
-      const radius = 0.55 + 0.9 * Math.abs(Math.cos(t / 2 - 0.32));
-      for (let y = Math.floor(cy * 2) - 6; y <= cy * 2 + 6; y++) {
-        for (let x = Math.floor(cx * 2) - 6; x <= cx * 2 + 6; x++) {
-          const dx = (x + 0.5) / 2 - cx, dy = (y + 0.5) / 2 - cy;
-          const edge3 = Math.hypot(dx, dy) - radius;
-          if (edge3 > 1.6) continue;
-          const key2 = y * 64 + x, prev = map.get(key2);
-          const over = prev && Math.abs(prev.phase - phase) > 0.3 && Math.abs(prev.phase - phase) < 0.7;
-          if (prev && (over ? edge3 > 0.48 : edge3 >= prev.edge)) continue;
-          const facing2 = dy * 10.5 * Math.cos(t) - dx * 6.5 * Math.cos(2 * t);
-          const ink3 = edge3 > 0 ? over ? "crossing" : edge3 < 0.6 ? "inner" : edge3 < 1.1 ? "middle" : "outer" : facing2 > 0 ? edge3 > -0.55 ? "rim" : "shadow" : Math.cos(t) > 0 ? edge3 > -0.55 ? "edge" : "face" : edge3 > -0.55 ? "fold" : "back";
-          map.set(key2, { x: x / 2, y: y / 2, phase, edge: edge3, ink: ink3 });
-        }
-      }
-    }
-    return [...map.values()].sort((a, b) => a.y - b.y || a.x - b.x);
-  }
-  function sprite(frame3, sleeping) {
-    const frames = sleeping ? sleepFrames : awakeFrames;
-    if (frames[frame3]) return frames[frame3];
-    const palette = sleeping ? resting : active;
-    const parts = [];
-    for (const { x, y, phase, edge: edge3, ink: ink3 } of pixels ??= ribbon()) {
-      const distance = Math.abs(frame3 / FRAMES - phase);
-      const arc7 = Math.min(distance, 1 - distance);
-      const color = palette[edge3 > 0 || ink3 === "rim" ? ink3 : arc7 < 0.023 ? "glint" : arc7 < 0.05 ? "light" : ink3];
-      const last2 = parts.at(-1);
-      if (last2 && last2[1] === y && last2[0] + last2[2] === x && last2[4] === color) {
-        parts[parts.length - 1] = [last2[0], y, last2[2] + 0.5, 0.5, color];
-      } else parts.push([x, y, 0.5, 0.5, color]);
-    }
-    return frames[frame3] = parts;
-  }
   function haloFrame(steps2, still, sleeping = false) {
-    return still ? 9 : Math.floor(steps2 / (sleeping ? 3 : 2)) % FRAMES;
+    return still ? 0 : Math.floor(steps2 / (sleeping ? 3 : 2)) % FRAMES;
   }
   function haloLayer(parts, start, top) {
     const body3 = parts.findLast(([x, , w, , color]) => x >= start && w === 24 && color === CLAY2);
@@ -7466,8 +7481,9 @@
         return [center + (x - center) * ratio, py, w * ratio, height, c];
       },
       draw(frame3, sleeping, paint3) {
-        for (const [x, y, w, h, c] of sprite(frame3, sleeping)) {
-          paint3([center + x * size, above + (y - 8.5) * size, w * size, h * size, c]);
+        const bottom = above - (4 + 0.5 * Math.sin(frame3 * 2 * Math.PI / FRAMES)) * size;
+        for (const { x, y, w } of ribbon) {
+          paint3([center + x * size, bottom + y * size, w * size, size, sleeping ? asleep : violet]);
         }
       }
     };
@@ -7475,17 +7491,17 @@
 
   // src/stage.ts
   function main(picture6, desk) {
-    const base = picture6.room * HELPER_WIDTH;
-    if (picture6.resting) return { desk, helper: 0, start: base + 8, units: picture6.resting === "idle" ? 48 : WIDTH - 8 };
+    const base2 = picture6.room * HELPER_WIDTH;
+    if (picture6.resting) return { desk, helper: 0, start: base2 + 8, units: picture6.resting === "idle" ? 48 : WIDTH - 8 };
     let first = WIDTH, last2 = 0;
     for (const [x, , w] of picture6.parts) {
-      if (x + w <= base) continue;
-      first = Math.min(first, x - base);
-      last2 = Math.max(last2, x + w - base);
+      if (x + w <= base2) continue;
+      first = Math.min(first, x - base2);
+      last2 = Math.max(last2, x + w - base2);
     }
     const left = first >= 8 ? 8 : 0;
     const right = last2 <= 56 ? 56 : last2 <= 68 ? 68 : WIDTH;
-    return { desk, helper: 0, start: base + left, units: right - left };
+    return { desk, helper: 0, start: base2 + left, units: right - left };
   }
   var total = (slots) => slots.reduce((n, s) => n + s.units, 0);
   function split(mains, minis, lane, zoom) {
@@ -7526,11 +7542,11 @@
       start: (room - i - 1) * HELPER_WIDTH,
       units: HELPER_WIDTH
     })));
-    const cap2 = Math.min(zoom, height / HEIGHT);
+    const cap3 = Math.min(zoom, height / HEIGHT);
     const lane = gap3 ? (width2 - gap3) / 2 : width2;
-    const splitRow = gap3 > 0 && (gap3 > 80 || (total(mains) + total(minis)) * cap2 > lane);
-    const { left, right } = splitRow && mains.length ? split(mains, minis, lane, cap2) : { left: [], right: [...mains, ...minis] };
-    const scale = Math.min(cap2, lane / Math.max(1, total(left), total(right)));
+    const splitRow = gap3 > 0 && (gap3 > 80 || (total(mains) + total(minis)) * cap3 > lane);
+    const { left, right } = splitRow && mains.length ? split(mains, minis, lane, cap3) : { left: [], right: [...mains, ...minis] };
+    const scale = Math.min(cap3, lane / Math.max(1, total(left), total(right)));
     const places = [];
     const inset = Math.min(22, width2 * 0.045);
     let end = width2 - Math.min(inset, Math.max(0, lane - total(right) * scale));
@@ -7579,6 +7595,7 @@
       const { start, units, x, desk, helper } = slot2;
       const picture6 = pictures[desk];
       let l = Infinity, t = Infinity, r3 = -Infinity, b = -Infinity;
+      if (!helper && picture6.drawnHalo) halos++;
       const layer = !helper && picture6.haloFrame !== void 0 ? haloLayer(picture6.parts, start, -y / scale) : void 0;
       const paint3 = ([left, top, w, h, color], interactive = true) => {
         const a = Math.max(start, left), z = Math.min(start + units, left + w);
@@ -7594,7 +7611,14 @@
       };
       for (const part of picture6.parts) {
         const projected = layer?.project(part) ?? part;
-        paint3(projected, projected === part);
+        paint3(projected, projected === part && (!picture6.reaction || !!helper));
+      }
+      if (!helper && picture6.reaction) {
+        const origin = picture6.room * HELPER_WIDTH + 36;
+        l = x + (origin - start - 16) * scale;
+        r3 = l + 32 * scale;
+        t = y + 24 * scale;
+        b = y + HEIGHT * scale;
       }
       if (!helper && picture6.unread) {
         const dot3 = picture6.room * HELPER_WIDTH + (picture6.haloFrame === void 0 ? 48 : 50);
@@ -7615,410 +7639,6 @@
     if (!slot2 || y < layout2.y || y >= layout2.y + HEIGHT * layout2.scale) return;
     return { desk: slot2.desk, x: slot2.start + (x - slot2.x) / layout2.scale, y: (y - layout2.y) / layout2.scale };
   }
-
-  // src/zh.ts
-  var zh = {
-    "Wardrobe": "\u8863\u67DC",
-    "Crews": "\u56E2\u961F",
-    "Favorites": "\u6536\u85CF",
-    "Schedule": "\u5B9A\u65F6\u6362\u88C5",
-    "Motion": "\u52A8\u4F5C",
-    "Preferences": "\u8BBE\u7F6E",
-    "Done": "\u5B8C\u6210",
-    "Animated Codex companion": "Codex \u52A8\u753B\u4F19\u4F34",
-    "Standing by": "\u7B49\u4F60\u56DE\u6765",
-    "Waiting for a timer": "\u5B9A\u65F6\u7B49\u5F85\u4E2D\uFF0C\u6B63\u5728\u6253\u76F9",
-    "Thinking": "\u6B63\u5728\u601D\u8003",
-    "Paused": "\u5DF2\u6682\u505C",
-    "Disconnected": "\u8FDE\u63A5\u4E2D\u65AD",
-    "Usage limit": "\u5DF2\u8FBE\u7528\u91CF\u4E0A\u9650",
-    "Compacting": "\u6B63\u5728\u538B\u7F29\u4E0A\u4E0B\u6587",
-    "Finished": "\u4EFB\u52A1\u5B8C\u6210",
-    "Running a command": "\u6B63\u5728\u8FD0\u884C\u547D\u4EE4",
-    "Editing": "\u6B63\u5728\u4FEE\u6539\u6587\u4EF6",
-    "Reading": "\u6B63\u5728\u9605\u8BFB",
-    "Browsing": "\u6B63\u5728\u6D4F\u89C8\u7F51\u9875",
-    "Writing": "\u6B63\u5728\u5199\u56DE\u590D",
-    "Coordinating": "\u6B63\u5728\u534F\u8C03\u5B50\u4EE3\u7406",
-    "Retrying": "\u6B63\u5728\u91CD\u8BD5",
-    "Dress": "\u9009\u62E9\u6210\u5458",
-    "Hats": "\u5E3D\u5B50",
-    "Clothes": "\u8863\u670D",
-    "Extras": "\u914D\u9970",
-    "\u2605 Saved": "\u2605 \u5DF2\u6536\u85CF",
-    "\u2606 Save crew": "\u2606 \u6536\u85CF\u56E2\u961F",
-    "None": "\u65E0",
-    "Original": "\u539F\u59CB\u88C5\u626E",
-    "Save a crew in Wardrobe to keep its six outfits here.": "\u5728\u8863\u67DC\u4E2D\u6536\u85CF\u56E2\u961F\uFF0C\u5C31\u80FD\u628A\u516D\u4F4D\u6210\u5458\u7684\u88C5\u626E\u4E00\u8D77\u4FDD\u5B58\u5230\u8FD9\u91CC\u3002",
-    "Choose a look for Codex and all five agents.": "\u4E3A Codex \u548C\u4E94\u4F4D\u5C0F\u52A9\u624B\u9009\u62E9\u4E00\u5957\u88C5\u626E\u3002",
-    "Remove selected crew": "\u79FB\u9664\u5F53\u524D\u6536\u85CF",
-    "Schedule the current outfits in local time. The first matching schedule wins.": "\u6309\u672C\u5730\u65F6\u95F4\u81EA\u52A8\u6362\u4E0A\u5F53\u524D\u88C5\u626E\u3002\u65F6\u6BB5\u91CD\u53E0\u65F6\u4F18\u5148\u4F7F\u7528\u6392\u5728\u524D\u9762\u7684\u65B9\u6848\u3002",
-    "Days": "\u65E5\u671F",
-    "Every day": "\u6BCF\u5929",
-    "Weekdays": "\u5DE5\u4F5C\u65E5",
-    "Weekends": "\u5468\u672B",
-    "From": "\u5F00\u59CB",
-    "To": "\u7ED3\u675F",
-    "to": "\u81F3",
-    "Add schedule": "\u6DFB\u52A0\u65F6\u6BB5",
-    "On": "\u542F\u7528",
-    "Off": "\u505C\u7528",
-    "Move to top": "\u7F6E\u9876",
-    "Remove": "\u79FB\u9664",
-    "Animation": "\u52A8\u753B",
-    "System motion": "\u8DDF\u968F\u7CFB\u7EDF",
-    "Always animate": "\u59CB\u7EC8\u64AD\u653E",
-    "Hold still": "\u9759\u6B62",
-    "Agent limit": "\u5C0F\u52A9\u624B\u4E0A\u9650",
-    "Hide agents": "\u9690\u85CF\u5C0F\u52A9\u624B",
-    "Reset motion": "\u91CD\u7F6E\u52A8\u4F5C",
-    "Turning up": "\u51FA\u573A\u65B9\u5F0F",
-    "At the computer": "\u4F7F\u7528\u7535\u8111",
-    "Lost in thought": "\u601D\u8003\u65F6\u7684\u5C0F\u52A8\u4F5C",
-    "Waiting for you": "\u7B49\u5F85\u65F6\u7684\u5C0F\u52A8\u4F5C",
-    "Messaging a subagent": "\u8054\u7CFB\u5B50\u4EE3\u7406",
-    "Letters between sessions": "\u4F1A\u8BDD\u4E4B\u95F4\u4F20\u4FE1",
-    "Out of usage": "\u7528\u91CF\u8017\u5C3D",
-    "Character": "\u89D2\u8272",
-    "Builder\u2019s helmet": "\u5DE5\u4EBA\u5B89\u5168\u5E3D",
-    "Foreman\u2019s helmet": "\u5DE5\u5934\u5B89\u5168\u5E3D",
-    "Welding mask": "\u710A\u63A5\u9762\u7F69",
-    "Business suit": "\u5546\u52A1\u897F\u88C5",
-    "Navy suit": "\u85CF\u9752\u897F\u88C5",
-    "Grey suit": "\u7070\u8272\u897F\u88C5",
-    "Brown suit": "\u68D5\u8272\u897F\u88C5",
-    "Green suit": "\u7EFF\u8272\u897F\u88C5",
-    "Burgundy suit": "\u9152\u7EA2\u897F\u88C5",
-    "Builder\u2019s dungarees": "\u5DE5\u88C5\u80CC\u5E26\u88E4",
-    "Check shirt and tool belt": "\u683C\u5B50\u886C\u8863\u4E0E\u5DE5\u5177\u8170\u5E26",
-    "Foreman\u2019s vest and tie": "\u5DE5\u5934\u9A6C\u7532\u4E0E\u9886\u5E26",
-    "Painter\u2019s overalls": "\u6CB9\u6F06\u5DE5\u8FDE\u4F53\u670D",
-    "Leather apron": "\u76AE\u56F4\u88D9",
-    "Builder\u2019s hammer": "\u94C1\u9524",
-    "Wrench": "\u6273\u624B",
-    "Paint roller": "\u6EDA\u7B52\u5237",
-    "Clipboard": "\u5199\u5B57\u677F",
-    "Welding torch": "\u710A\u67AA",
-    "Gentleclawds": "\u7EC5\u58EB Clawd",
-    "Clawd the Builder": "\u5EFA\u7B51\u5C0F\u961F",
-    "Serious Business": "\u5546\u52A1\u7CBE\u82F1",
-    "Dr Clawd": "Clawd \u533B\u751F",
-    "Let Him Cook": "\u53A8\u623F\u5C0F\u961F",
-    "Shiver Me Tokens": "\u6D77\u76D7\u5C0F\u961F",
-    "God Save the Clawd": "\u7687\u5BB6\u536B\u961F",
-    "Builders (old)": "\u5EFA\u7B51\u5C0F\u961F\uFF08\u65E7\u7248\uFF09",
-    "Shivers": "\u6253\u5BD2\u6218",
-    "Blue cloud": "\u7ECF\u5178\u84DD\u4E91",
-    "Peach cloud": "\u665A\u971E\u6A59\u4E91",
-    "Agent 1": "\u52A9\u624B 1",
-    "1 agent": "1 \u4F4D\u5C0F\u52A9\u624B",
-    "Agent 2": "\u52A9\u624B 2",
-    "2 agents": "2 \u4F4D\u5C0F\u52A9\u624B",
-    "Agent 3": "\u52A9\u624B 3",
-    "3 agents": "3 \u4F4D\u5C0F\u52A9\u624B",
-    "Agent 4": "\u52A9\u624B 4",
-    "4 agents": "4 \u4F4D\u5C0F\u52A9\u624B",
-    "Agent 5": "\u52A9\u624B 5",
-    "5 agents": "5 \u4F4D\u5C0F\u52A9\u624B",
-    "Santa hat": "\u5723\u8BDE\u5E3D",
-    "Chef\u2019s hat": "\u53A8\u5E08\u5E3D",
-    "Hard hat": "\u5B89\u5168\u5E3D",
-    "Cowboy hat": "\u725B\u4ED4\u5E3D",
-    "Wizard\u2019s hat": "\u5DEB\u5E08\u5E3D",
-    "Space helmet": "\u592A\u7A7A\u5934\u76D4",
-    "Crown": "\u738B\u51A0",
-    "Graduation cap": "\u5B66\u58EB\u5E3D",
-    "Headband": "\u53D1\u5E26",
-    "Antennae": "\u89E6\u89D2",
-    "Big bow": "\u5927\u8774\u8776\u7ED3",
-    "Top hat": "\u9AD8\u9876\u793C\u5E3D",
-    "Bowler hat": "\u5706\u9876\u793C\u5E3D",
-    "Straw hat": "\u8349\u5E3D",
-    "Frog hood": "\u9752\u86D9\u5934\u5957",
-    "Rubber duck": "\u5C0F\u9EC4\u9E2D",
-    "Beret": "\u8D1D\u96F7\u5E3D",
-    "Pumpkin": "\u5357\u74DC",
-    "Reindeer antlers": "\u9A6F\u9E7F\u89D2",
-    "Christmas tree": "\u5723\u8BDE\u6811",
-    "Beanie": "\u6BDB\u7EBF\u5E3D",
-    "Cap": "\u9E2D\u820C\u5E3D",
-    "Flower": "\u5C0F\u82B1",
-    "Sprout": "\u5AE9\u82BD",
-    "Bright idea": "\u7075\u611F\u706F\u6CE1",
-    "Mushroom": "\u8611\u83C7",
-    "Pirate hat": "\u6D77\u76D7\u5E3D",
-    "Viking helmet": "\u7EF4\u4EAC\u5934\u76D4",
-    "Party hat": "\u6D3E\u5BF9\u5E3D",
-    "Propeller cap": "\u87BA\u65CB\u6868\u5E3D",
-    "Headphones": "\u8033\u673A",
-    "Halo": "\u5149\u73AF",
-    "Bunny ears": "\u5154\u8033",
-    "Cat ears": "\u732B\u8033",
-    "Fried egg": "\u714E\u86CB",
-    "Stack of books": "\u4E00\u645E\u4E66",
-    "Traffic cone": "\u8DEF\u9525",
-    "Umbrella hat": "\u96E8\u4F1E\u5E3D",
-    "Sailor\u2019s cap": "\u6C34\u624B\u5E3D",
-    "Headscarf": "\u5934\u5DFE",
-    "Nurse\u2019s cap": "\u62A4\u58EB\u5E3D",
-    "Doctor\u2019s mirror": "\u533B\u751F\u989D\u955C",
-    "Jester\u2019s hat": "\u5C0F\u4E11\u5E3D",
-    "Elf\u2019s hat": "\u7CBE\u7075\u5E3D",
-    "Sheep\u2019s wool": "\u7F8A\u6BDB\u5377",
-    "Cow\u2019s horns": "\u725B\u89D2",
-    "Pig\u2019s ears": "\u732A\u8033",
-    "Hen\u2019s comb": "\u9E21\u51A0",
-    "Eggshell": "\u86CB\u58F3",
-    "Football": "\u8DB3\u7403",
-    "Clapperboard": "\u573A\u8BB0\u677F",
-    "New Year headband": "\u65B0\u5E74\u5934\u5E26",
-    "Alarm clock": "\u95F9\u949F",
-    "Nightcap": "\u7761\u5E3D",
-    "Hair curlers": "\u5377\u53D1\u7B52",
-    "Sleep mask": "\u7761\u7720\u773C\u7F69",
-    "Suit": "\u897F\u88C5",
-    "Chef\u2019s jacket": "\u53A8\u5E08\u670D",
-    "Hi-vis vest": "\u53CD\u5149\u80CC\u5FC3",
-    "Sheriff": "\u8B66\u957F\u5236\u670D",
-    "Wizard\u2019s robe": "\u5DEB\u5E08\u957F\u888D",
-    "Space suit": "\u822A\u5929\u670D",
-    "Royal robe": "\u738B\u5BA4\u957F\u888D",
-    "Graduation gown": "\u5B66\u4F4D\u670D",
-    "Karate suit": "\u7A7A\u624B\u9053\u670D",
-    "Bee": "\u871C\u8702\u88C5",
-    "Present": "\u793C\u7269\u76D2",
-    "Tuxedo": "\u71D5\u5C3E\u670D",
-    "Waistcoat and tie": "\u9A6C\u7532\u9886\u5E26",
-    "Holiday shirt": "\u5EA6\u5047\u886C\u886B",
-    "Raincoat": "\u96E8\u8863",
-    "Bathrobe": "\u6D74\u888D",
-    "Striped jumper": "\u6761\u7EB9\u6BDB\u8863",
-    "Skeleton": "\u9AB7\u9AC5\u88C5",
-    "Christmas jumper": "\u5723\u8BDE\u6BDB\u8863",
-    "Santa suit": "\u5723\u8BDE\u8001\u4EBA\u88C5",
-    "Glitter jacket": "\u4EAE\u7247\u5916\u5957",
-    "Hoodie": "\u8FDE\u5E3D\u886B",
-    "Varsity jacket": "\u68D2\u7403\u5939\u514B",
-    "Heart T-shirt": "\u7231\u5FC3\u77ED\u8896",
-    "Strawberry": "\u8349\u8393\u88C5",
-    "Lab coat": "\u5B9E\u9A8C\u670D",
-    "Scrubs": "\u624B\u672F\u670D",
-    "Dungarees": "\u80CC\u5E26\u88E4",
-    "Striped apron": "\u6761\u7EB9\u56F4\u88D9",
-    "Football shirt": "\u8DB3\u7403\u886B",
-    "Superhero": "\u8D85\u7EA7\u82F1\u96C4\u88C5",
-    "Pyjamas": "\u7761\u8863",
-    "Moon and stars pyjamas": "\u6708\u4EAE\u661F\u661F\u7761\u8863",
-    "Bear onesie": "\u5C0F\u718A\u8FDE\u4F53\u670D",
-    "Dinosaur onesie": "\u6050\u9F99\u8FDE\u4F53\u670D",
-    "Watermelon": "\u897F\u74DC\u88C5",
-    "Cardboard box": "\u7EB8\u7BB1",
-    "Rubber ring": "\u6E38\u6CF3\u5708",
-    "Snowman": "\u96EA\u4EBA\u88C5",
-    "Ghost": "\u5E7D\u7075\u88C5",
-    "Penguin": "\u4F01\u9E45\u88C5",
-    "Duck suit": "\u9E2D\u5B50\u88C5",
-    "Cow": "\u5976\u725B\u88C5",
-    "Fleece": "\u7F8A\u7F94\u7ED2",
-    "Monocle on a chain": "\u94FE\u5F0F\u5355\u7247\u955C",
-    "Plain monocle": "\u5355\u7247\u955C\u6846",
-    "Monocle with glass": "\u5355\u7247\u773C\u955C",
-    "Round glasses": "\u5706\u6846\u773C\u955C",
-    "Sunglasses": "\u58A8\u955C",
-    "3D glasses": "\u7ACB\u4F53\u773C\u955C",
-    "Heart glasses": "\u7231\u5FC3\u773C\u955C",
-    "Eyepatch": "\u72EC\u773C\u773C\u7F69",
-    "Hero mask": "\u82F1\u96C4\u9762\u7F69",
-    "Snorkel": "\u547C\u5438\u7BA1",
-    "Moustache": "\u5C0F\u80E1\u5B50",
-    "White beard": "\u767D\u80E1\u5B50",
-    "Red nose": "\u7EA2\u9F3B\u5B50",
-    "Rosy cheeks": "\u816E\u7EA2",
-    "Whiskers": "\u732B\u987B",
-    "Face mask": "\u53E3\u7F69",
-    "Pencil behind his ear": "\u8033\u540E\u94C5\u7B14",
-    "Scarf": "\u56F4\u5DFE",
-    "Bow tie": "\u9886\u7ED3",
-    "Tie": "\u9886\u5E26",
-    "Neckerchief": "\u65B9\u5DFE",
-    "Gold medal": "\u91D1\u724C",
-    "Work badge": "\u5DE5\u724C",
-    "Collar with a bell": "\u94C3\u94DB\u9879\u5708",
-    "Little bird": "\u5C0F\u9E1F",
-    "Angel wings": "\u5929\u4F7F\u7FC5\u8180",
-    "Bat wings": "\u8759\u8760\u7FC5\u8180",
-    "Stethoscope": "\u542C\u8BCA\u5668",
-    "Pig\u2019s snout": "\u732A\u9F3B\u5B50",
-    "Beak": "\u9E1F\u5599",
-    "Party horn": "\u6D3E\u5BF9\u5587\u53ED",
-    "Teddy": "\u6CF0\u8FEA\u718A",
-    "Sparkler": "\u4ED9\u5973\u68D2",
-    "Gentlemen": "\u7EC5\u58EB\u56E2",
-    "Pirates": "\u6D77\u76D7\u56E2",
-    "Dr Codex": "\u533B\u7597\u5C0F\u961F",
-    "Kitchen": "\u53A8\u623F",
-    "Building site": "\u5EFA\u7B51\u5DE5\u5730",
-    "Royal court": "\u738B\u5BA4",
-    "Wizard school": "\u9B54\u6CD5\u5B66\u6821",
-    "Santa\u2019s workshop": "\u5723\u8BDE\u5DE5\u574A",
-    "Space mission": "\u592A\u7A7A\u63A2\u7D22",
-    "Wild West": "\u897F\u90E8\u725B\u4ED4",
-    "Beehive": "\u8702\u5DE2",
-    "Farm": "\u519C\u573A",
-    "Mother duck": "\u9E2D\u5988\u5988",
-    "Halloween": "\u4E07\u5723\u8282",
-    "New Year": "\u65B0\u5E74",
-    "Snowman and penguins": "\u96EA\u4EBA\u548C\u4F01\u9E45",
-    "Laboratory": "\u5B9E\u9A8C\u5BA4",
-    "Football team": "\u8DB3\u7403\u961F",
-    "Garden": "\u82B1\u56ED",
-    "Film crew": "\u7535\u5F71\u5267\u7EC4",
-    "Classic": "\u7ECF\u5178",
-    "Sleepover": "\u7761\u8863\u6D3E\u5BF9",
-    "Looks around": "\u4E1C\u5F20\u897F\u671B",
-    "Looks at the message box": "\u770B\u5411\u8F93\u5165\u6846",
-    "Yawns": "\u6253\u54C8\u6B20",
-    "Stretches": "\u4F38\u61D2\u8170",
-    "Taps his foot": "\u811A\u5C16\u6253\u62CD\u5B50",
-    "Sways": "\u5DE6\u53F3\u6447\u6446",
-    "Hums a tune": "\u54FC\u5C0F\u66F2",
-    "Waves": "\u6325\u624B",
-    "Has a coffee": "\u559D\u5496\u5561",
-    "Reads a little book": "\u770B\u5C0F\u4E66",
-    "Meets a butterfly": "\u9047\u89C1\u8774\u8776",
-    "Sits down for a bit": "\u5750\u4E00\u4F1A\u513F",
-    "Goes for a little stroll": "\u6563\u6B65",
-    "Sneezes": "\u6253\u55B7\u568F",
-    "Balances on one side": "\u5355\u811A\u7AD9\u7ACB",
-    "Bounces a ball": "\u62CD\u7403",
-    "Watches a sprout grow": "\u770B\u5AE9\u82BD\u957F\u5927",
-    "Listens to music": "\u542C\u97F3\u4E50",
-    "Catches a leaf on his head": "\u5934\u9876\u843D\u53F6",
-    "Hides, then peeks": "\u8EB2\u8D77\u6765\u518D\u63A2\u5934",
-    "Scratches his head": "\u6320\u5934",
-    "Turns round": "\u8F6C\u4E2A\u8EAB",
-    "Blows a bubble": "\u5439\u6CE1\u6CE1",
-    "Sweeps up": "\u626B\u5730",
-    "Moonwalks": "\u592A\u7A7A\u6B65",
-    "Trips over nothing": "\u5E73\u5730\u7ECA\u4E00\u8DE4",
-    "Laptop": "\u7B14\u8BB0\u672C\u7535\u8111",
-    "Giant keyboard": "\u5DE8\u578B\u952E\u76D8",
-    "Big keyboard": "\u5927\u952E\u76D8",
-    "Small keyboard": "\u5C0F\u952E\u76D8",
-    "Behind the laptop": "\u8EB2\u5728\u7535\u8111\u540E\u9762",
-    "Hops twice": "\u8FDE\u8DF3\u4E24\u4E0B",
-    "Climbs up": "\u722C\u4E0A\u6765",
-    "Drops in": "\u4ECE\u5929\u800C\u964D",
-    "Switches on": "\u5F00\u673A",
-    "Comes up in a lift": "\u5750\u7535\u68AF",
-    "Pops up and waves": "\u63A2\u5934\u6325\u624B",
-    "Springs up": "\u5F39\u4E0A\u6765",
-    "Sprouts": "\u53D1\u82BD",
-    "Builds up": "\u62FC\u8D77\u6765",
-    "Is delivered": "\u5FEB\u9012\u9001\u8FBE",
-    "Bonks his forehead on the desk": "\u8111\u95E8\u78D5\u684C\u5B50",
-    "Spins slowly round": "\u6162\u60A0\u60A0\u8F6C\u5708",
-    "Juggles his three dots": "\u629B\u63A5\u4E09\u4E2A\u70B9",
-    "Gets tangled in his thought": "\u88AB\u601D\u7EEA\u7F20\u4F4F",
-    "Blows it up until it pops": "\u5439\u7834\u6C14\u6CE1",
-    "Gets rained on": "\u5934\u9876\u4E0B\u96E8",
-    "A paper plane": "\u7EB8\u98DE\u673A",
-    "A call": "\u6253\u7535\u8BDD",
-    "Pushed through the screen": "\u7A7F\u8FC7\u5C4F\u5E55",
-    "Handed over": "\u4EB2\u624B\u9012\u4FE1",
-    "Asleep on his keyboard": "\u8DB4\u5728\u952E\u76D8\u4E0A\u7761\u89C9",
-    "Nightcap and cocoa": "\u7761\u5E3D\u4E0E\u70ED\u53EF\u53EF",
-    "At the bar": "\u5750\u5728\u5427\u53F0\u65C1"
-  };
-  function chinese(value) {
-    if (Object.hasOwn(zh, value)) return zh[value];
-    return value.replace(/^Crew (\d+)$/, "\u56E2\u961F $1").replace(/^Every day,? /, "\u6BCF\u5929 ").replace(/^Weekdays,? /, "\u5DE5\u4F5C\u65E5 ").replace(/^Weekends,? /, "\u5468\u672B ").replace(/midnight/g, "00:00").replace("all day", "\u5168\u5929").replace(" to ", " \u81F3 ");
-  }
-
-  // src/clawd.ts
-  var clawd_exports = {};
-  __export(clawd_exports, {
-    ARRIVE: () => ARRIVE2,
-    CHEER: () => CHEER2,
-    COMPUTER: () => COMPUTER2,
-    CREWS: () => CREWS2,
-    FRAMES_PER_TICK: () => FRAMES_PER_TICK2,
-    IDLE: () => IDLE2,
-    LETTER: () => LETTER2,
-    MESSAGE: () => MESSAGE2,
-    NOBODY: () => NOBODY2,
-    SILLY: () => SILLY2,
-    SPENT: () => SPENT2,
-    WARDROBE: () => WARDROBE2,
-    begin: () => begin2,
-    betweenOf: () => betweenOf2,
-    chosenFrom: () => chosenFrom2,
-    deliver: () => deliver2,
-    dropOf: () => dropOf2,
-    everyoneFrom: () => everyoneFrom2,
-    favouritesFrom: () => favouritesFrom2,
-    frame: () => frame2,
-    greet: () => greet2,
-    hear: () => hear2,
-    idleOf: () => idleOf2,
-    isSameEveryone: () => isSameEveryone2,
-    isTicked: () => isTicked2,
-    move: () => move2,
-    nextArrival: () => nextArrival2,
-    paint: () => paint2,
-    pick: () => pick4,
-    pickPlace: () => pickPlace2,
-    press: () => press2,
-    step: () => step2,
-    stepped: () => stepped2,
-    stillOf: () => stillOf2,
-    stillTimeOf: () => stillTimeOf2,
-    tick: () => tick4,
-    tickedOf: () => tickedOf2,
-    timeOf: () => timeOf3,
-    timetableFrom: () => timetableFrom2,
-    toggle: () => tick3,
-    typing: () => typing2,
-    wearsAt: () => wearsAt2
-  });
-
-  // vendor/busy-clawd/hooks/repertoire.ts
-  var fits = (isInTerminal = false) => ({ isInApp }) => !isInTerminal || isInApp !== true;
-  var keyOf2 = (kind, turn) => `${kind.id}/${turn.id}`;
-  var restOf3 = (kind) => `${kind.id}/*`;
-  var comes2 = (turn) => turn.isExtra !== true;
-  var isOnElse2 = (kind, turn, chosen) => chosen[restOf3(kind)] ?? comes2(turn);
-  var isTicked2 = (kind, turn, chosen) => chosen[keyOf2(kind, turn)] ?? isOnElse2(kind, turn, chosen);
-  var firstOf2 = (turns) => turns.find(comes2) ?? turns[0];
-  var tickedOf2 = (kind, chosen) => {
-    const ticked = kind.turns.filter((turn) => turn.isGone !== true && isTicked2(kind, turn, chosen));
-    return ticked.length > 0 || kind.mayBeNone === true ? ticked : kind.turns.filter((turn) => turn === firstOf2(kind.turns));
-  };
-  var asItCame2 = (kind, chosen) => Object.fromEntries(Object.entries(chosen).filter(([key2]) => !key2.startsWith(`${kind.id}/`)));
-  var tick3 = (kind, turn, chosen) => {
-    const isOn2 = !isTicked2(kind, turn, chosen);
-    if (!isOn2 && kind.mayBeNone !== true && tickedOf2(kind, chosen).length === 1) return chosen;
-    const { [keyOf2(kind, turn)]: _, ...others } = chosen;
-    const next2 = isOn2 === isOnElse2(kind, turn, chosen) ? others : { ...others, [keyOf2(kind, turn)]: isOn2 };
-    return kind.turns.every((one) => isTicked2(kind, one, next2) === comes2(one)) ? asItCame2(kind, next2) : next2;
-  };
-  var pick4 = (kind, chosen, last2, can = () => true, random = Math.random) => {
-    const able = kind.turns.filter((turn) => turn.isGone !== true && can(turn));
-    const ticked = able.filter((turn) => isTicked2(kind, turn, chosen));
-    if (ticked.length === 0) return kind.mayBeNone === true ? void 0 : firstOf2(able);
-    const others = ticked.filter(({ id }) => id !== last2);
-    const from = others.length > 0 ? others : ticked;
-    if (from.length === 1) return from[0];
-    const alike = (list3, share) => list3.filter((one) => (one.share ?? 1) === share).length;
-    const chances = from.map(({ share = 1 }) => share * alike(ticked, share) / alike(from, share));
-    let at3 = random() * chances.reduce((sum, chance) => sum + chance, 0);
-    return from.find((_, i) => (at3 -= chances[i] ?? 0) < 0) ?? from[from.length - 1];
-  };
-  var pickPlace2 = (kind, ...rest) => {
-    const turn = pick4(kind, ...rest);
-    return turn && kind.turns.indexOf(turn);
-  };
-  var chosenFrom2 = (kept) => typeof kept === "object" && kept !== null && !Array.isArray(kept) ? Object.fromEntries(Object.entries(kept).filter((one) => typeof one[1] === "boolean").slice(0, 500)) : {};
 
   // vendor/busy-clawd/hooks/caps.ts
   var INKS2 = { r: "#C8323C", w: "#D8DED8", o: "#F2BD4B", v: "#8A5FD0", k: "#5A5D70" };
@@ -9184,15 +8804,15 @@
       front(x + paint2.turned, y + COLLAR4, y + h);
     })
   });
-  var allRound2 = (at3, spots, draw2) => [-24, 0, 24].forEach((by) => spots.forEach(([x, down], i) => draw2(at3 + by + x, down, i)));
+  var allRound2 = (at4, spots, draw2) => [-24, 0, 24].forEach((by) => spots.forEach(([x, down], i) => draw2(at4 + by + x, down, i)));
   var sleeve3 = (letter3, cuff = letter3, color = ink2(letter3)) => (x, y, isRight) => {
     const from = isRight ? x : x + 2;
     if (letter3 === "w") r2(from, y, 3, 4, LINE3);
     put2(from, letter3 === "w" ? y + thin2() : y, 3, letter3 === "w" ? 4 - 2 * thin2() : 4, color);
     if (cuff !== letter3) r2(x + 2, y, 1, 4, ink2(cuff));
   };
-  var vee2 = (at3, top, wide, rows, letter3, lapel = "") => times2(rows, (i) => {
-    const [x, w] = [at3 + 12 - wide / 2 + i, wide - i * 2];
+  var vee2 = (at4, top, wide, rows, letter3, lapel = "") => times2(rows, (i) => {
+    const [x, w] = [at4 + 12 - wide / 2 + i, wide - i * 2];
     if (lapel !== "") r2(x - 2, top + i, w + 4, 1, ink2(lapel));
     if (w > 0) r2(x, top + i, w, 1, ink2(letter3));
   });
@@ -9266,13 +8886,13 @@
       arm: sleeve3("j", "p", suit3.jacket),
       body: (x, y, h) => within2(x, y + COLLAR4, x + 24, y + h, () => {
         r2(x, y + COLLAR4, 24, 20, suit3.jacket);
-        const at3 = x + paint2.turned;
+        const at4 = x + paint2.turned;
         if (paint2.turned !== 0)
-          [at3 - 24, at3 + 24].forEach((behind3) => {
+          [at4 - 24, at4 + 24].forEach((behind3) => {
             r2(behind3 + 7, y + COLLAR4, 10, 1, suit3.lapel);
             put2(behind3 + 11.5, y + COLLAR4 + 3, 1, 20, suit3.lapel);
           });
-        (dressed3.isTied === true ? open : tied)(at3, y + COLLAR4);
+        (dressed3.isTied === true ? open : tied)(at4, y + COLLAR4);
       })
     };
   };
@@ -9282,33 +8902,33 @@
       "Chef\u2019s jacket",
       ["wwwppppwww", "wwwwwwwwww", "wwwkwwkwww", "wwwwwwwwww", "wwwkwwkwww", "wwwwwwwwww"],
       "w",
-      (at3, top) => {
-        r2(at3 + 6, top, 12, 1, PALE3);
+      (at4, top) => {
+        r2(at4 + 6, top, 12, 1, PALE3);
         times2(4, (i) => {
-          r2(at3 + 8, top + 2 + i * 2, 1, 1, ink2("k"));
-          r2(at3 + 15, top + 2 + i * 2, 1, 1, ink2("k"));
+          r2(at4 + 8, top + 2 + i * 2, 1, 1, ink2("k"));
+          r2(at4 + 15, top + 2 + i * 2, 1, 1, ink2("k"));
         });
-        put2(at3 + 17.5, top + 1, 0.5, 16, LINE3);
+        put2(at4 + 17.5, top + 1, 0.5, 16, LINE3);
       },
       sleeve3("w")
     ),
-    hivis: clothes3("Hi-vis vest", ["LyLxxxxLyL", "LyLLkkLLyL", "yyyyyyyyyy", "yyyyyyyyyy", "LyLLkkLLyL", "LyLLkkLLyL"], "", (at3, top) => {
-      r2(at3 - 24, top, 72, 20, ink2("L"));
-      [4, 18].forEach((x) => r2(at3 + x, top, 2, 20, GRAY2));
-      r2(at3 - 24, top + 3, 72, 2, GRAY2);
-      r2(at3 + 8, top, 8, 1, CLAY2);
-      r2(at3 + 11.5, top + 1, 1, 20, ink2("k"));
+    hivis: clothes3("Hi-vis vest", ["LyLxxxxLyL", "LyLLkkLLyL", "yyyyyyyyyy", "yyyyyyyyyy", "LyLLkkLLyL", "LyLLkkLLyL"], "", (at4, top) => {
+      r2(at4 - 24, top, 72, 20, ink2("L"));
+      [4, 18].forEach((x) => r2(at4 + x, top, 2, 20, GRAY2));
+      r2(at4 - 24, top + 3, 72, 2, GRAY2);
+      r2(at4 + 8, top, 8, 1, CLAY2);
+      r2(at4 + 11.5, top + 1, 1, 20, ink2("k"));
     }),
     sheriff: clothes3(
       "Sheriff",
       ["TTTxxxxTTT", "TTThhhhToT", "TTThhhhooo", "TTThhhhToT", "TTThhhhTTT", "TTThhhhTTT"],
       "T",
-      (at3, top) => {
-        r2(at3 + 8, top, 8, 20, ink2("h"));
-        r2(at3 + 10, top, 4, 1, CLAY2);
-        r2(at3 + 7, top, 1, 20, ink2("d"));
-        r2(at3 + 16, top, 1, 20, ink2("d"));
-        STAR2(at3 + 18, top + 1);
+      (at4, top) => {
+        r2(at4 + 8, top, 8, 20, ink2("h"));
+        r2(at4 + 10, top, 4, 1, CLAY2);
+        r2(at4 + 7, top, 1, 20, ink2("d"));
+        r2(at4 + 16, top, 1, 20, ink2("d"));
+        STAR2(at4 + 18, top + 1);
       },
       sleeve3("h")
     ),
@@ -9316,10 +8936,10 @@
       "Wizard\u2019s robe",
       ["vvoxxxxovv", "vvvoxxovvv", "vYvvoovvvv", "vvvvoovvYv", "vvYvoovvvv", "vvvvoovvvv"],
       "v",
-      (at3, top) => {
-        vee2(at3, top, 8, 3, "x", "o");
-        r2(at3 + 11, top + 4, 2, 14, GOLD2);
-        allRound2(at3, [[3, 2], [19, 3], [6, 5]], (x, down) => r2(x, top + down, 1, 1, ink2("Y")));
+      (at4, top) => {
+        vee2(at4, top, 8, 3, "x", "o");
+        r2(at4 + 11, top + 4, 2, 14, GOLD2);
+        allRound2(at4, [[3, 2], [19, 3], [6, 5]], (x, down) => r2(x, top + down, 1, 1, ink2("Y")));
       },
       sleeve3("v", "o")
     ),
@@ -9327,12 +8947,12 @@
       "Space suit",
       ["yyyyyyyyyy", "wwwwwwwwww", "wyyyyyyyyw", "wyryoybbyw", "wyyyyyyyyw", "wwwwwwwwww"],
       "w",
-      (at3, top) => {
-        r2(at3 - 24, top, 72, 1, GRAY2);
-        r2(at3 + 6, top + 2, 12, 4, GRAY2);
-        r2(at3 + 7, top + 3, 2, 2, RED2);
-        r2(at3 + 10, top + 3, 2, 2, GOLD2);
-        r2(at3 + 13, top + 3, 4, 2, BLUE2);
+      (at4, top) => {
+        r2(at4 - 24, top, 72, 1, GRAY2);
+        r2(at4 + 6, top + 2, 12, 4, GRAY2);
+        r2(at4 + 7, top + 3, 2, 2, RED2);
+        r2(at4 + 10, top + 3, 2, 2, GOLD2);
+        r2(at4 + 13, top + 3, 4, 2, BLUE2);
       },
       sleeve3("w", "b")
     ),
@@ -9341,28 +8961,28 @@
       icon: small2([".wkwwwwkw.", ".wwkwwkww.", ".rrroorrr.", "rrrroorrrr", "rrrroorrrr", "wwwwwwwwww"]),
       arm: sleeve3("r", "w"),
       body: (x, y, h) => {
-        const at3 = x + paint2.turned;
+        const at4 = x + paint2.turned;
         flare2(x, y, h, RED2, PAPER2);
         within2(x, y + COLLAR4, x + 24, y + h, () => {
           r2(x, y + 10, 24, 20, RED2);
-          r2(at3 + 11, y + 12, 2, 20, GOLD2);
+          r2(at4 + 11, y + 12, 2, 20, GOLD2);
         });
         r2(x, y + 10, 24, 2, PAPER2);
-        [2, 7, 16, 21].forEach((spot, i) => within2(x, y, x + 24, y + 30, () => r2(at3 + spot, y + 10 + i % 2, 1, 1, ink2("k"))));
+        [2, 7, 16, 21].forEach((spot, i) => within2(x, y, x + 24, y + 30, () => r2(at4 + spot, y + 10 + i % 2, 1, 1, ink2("k"))));
       }
     },
     gown: clothes3(
       "Graduation gown",
       ["kkokxxkokk", "kkookkookk", "kkookkookk", "kkookkookk", "kkookkookk", "kkkkkkkkkk"],
       "k",
-      (at3, top) => {
-        vee2(at3, top, 6, 3, "x");
+      (at4, top) => {
+        vee2(at4, top, 6, 3, "x");
         times2(6, (i) => {
-          r2(at3 + 5 + Math.min(i, 3), top + i, 3, 1, GOLD2);
-          r2(at3 + 16 - Math.min(i, 3), top + i, 3, 1, GOLD2);
+          r2(at4 + 5 + Math.min(i, 3), top + i, 3, 1, GOLD2);
+          r2(at4 + 16 - Math.min(i, 3), top + i, 3, 1, GOLD2);
         });
-        r2(at3 + 8, top + 6, 3, 10, GOLD2);
-        r2(at3 + 13, top + 6, 3, 10, GOLD2);
+        r2(at4 + 8, top + 6, 3, 10, GOLD2);
+        r2(at4 + 13, top + 6, 3, 10, GOLD2);
       },
       sleeve3("k")
     ),
@@ -9370,11 +8990,11 @@
       "Karate suit",
       ["wwlxxxxlww", "wwwlxxlwww", "wwwwllwwww", "kkkkkkkkkk", "wwwkwwkwww", "wwwkwwkwww"],
       "w",
-      (at3, top) => {
-        vee2(at3, top, 6, 3, "x", "l");
-        r2(at3 - 24, top + 3, 72, 2, ink2("k"));
-        r2(at3 + 9, top + 5, 2, 3, ink2("k"));
-        r2(at3 + 13, top + 5, 2, 3, ink2("k"));
+      (at4, top) => {
+        vee2(at4, top, 6, 3, "x", "l");
+        r2(at4 - 24, top + 3, 72, 2, ink2("k"));
+        r2(at4 + 9, top + 5, 2, 3, ink2("k"));
+        r2(at4 + 13, top + 5, 2, 3, ink2("k"));
       },
       sleeve3("w")
     ),
@@ -9382,7 +9002,7 @@
       "Bee",
       ["oooooooooo", "oooooooooo", "dddddddddd", "dddddddddd", "oooooooooo", "oooooooooo", "dddddddddd"],
       "o",
-      (at3, top) => times2(4, (i) => r2(at3 - 24, top + 1 + i * 4, 72, 2, ink2("d")))
+      (at4, top) => times2(4, (i) => r2(at4 - 24, top + 1 + i * 4, 72, 2, ink2("d")))
     ),
     gift: {
       name: "Present",
@@ -9397,11 +9017,11 @@
       "Tuxedo",
       ["kkrrWWrrkk", "kkrrRRrrkk", "kkrrWWrrkk", "kkKWWWWKkk", "kkKWiiWKkk", "kkKWWWWKkk"],
       "k",
-      (at3, top) => {
-        r2(at3 + 7, top, 10, 20, ink2("K"));
-        r2(at3 + 8, top, 8, 20, PAPER2);
-        if (dressed3.isTied !== true) BOW2(at3 + 8, top);
-        [4, 6, 8].forEach((down) => r2(at3 + 11.5, top + down, 1, 1, INK2));
+      (at4, top) => {
+        r2(at4 + 7, top, 10, 20, ink2("K"));
+        r2(at4 + 8, top, 8, 20, PAPER2);
+        if (dressed3.isTied !== true) BOW2(at4 + 8, top);
+        [4, 6, 8].forEach((down) => r2(at4 + 11.5, top + down, 1, 1, INK2));
       },
       sleeve3("k", "w")
     ),
@@ -9409,15 +9029,15 @@
       "Waistcoat and tie",
       ["TdWWggWWdT", "TTdWggWdTT", "TTTdggdTTT", "TTTTggTTTT", "TTTTooTTTT", "TTTTTTTTTT"],
       "T",
-      (at3, top) => {
-        vee2(at3, top, 8, 4, "W", "d");
+      (at4, top) => {
+        vee2(at4, top, 8, 4, "W", "d");
         if (dressed3.isTied !== true) {
-          r2(at3 + 11, top, 2, 5, GREEN2);
-          r2(at3 + 10, top + 5, 4, 1, GREEN2);
+          r2(at4 + 11, top, 2, 5, GREEN2);
+          r2(at4 + 10, top + 5, 4, 1, GREEN2);
         }
         ;
-        [7, 9].forEach((down) => r2(at3 + 11, top + down, 2, 1, GOLD2));
-        [3, 17].forEach((x) => r2(at3 + x, top + 4, 4, 1, ink2("d")));
+        [7, 9].forEach((down) => r2(at4 + 11, top + down, 2, 1, GOLD2));
+        [3, 17].forEach((x) => r2(at4 + x, top + 4, 4, 1, ink2("d")));
       },
       sleeve3("w")
     ),
@@ -9425,9 +9045,9 @@
       "Holiday shirt",
       ["qWqxxxxqqq", "WWWqxxqqoq", "qWqqqqqooo", "qqqoqqqqoq", "qqoooqqWqq", "qqqoqqWWWq", "qqqqqqqWqq"],
       "q",
-      (at3, top) => {
-        vee2(at3, top, 8, 3, "x");
-        allRound2(at3, [[2, 1], [19, 0], [15, 3], [6, 4], [21, 5], [12, 7]], (x, down, i) => {
+      (at4, top) => {
+        vee2(at4, top, 8, 3, "x");
+        allRound2(at4, [[2, 1], [19, 0], [15, 3], [6, 4], [21, 5], [12, 7]], (x, down, i) => {
           const color = i % 2 === 0 ? PAPER2 : GOLD2;
           r2(x, top + down, 3, 1, color);
           r2(x + 1, top + down - 1, 1, 3, color);
@@ -9439,12 +9059,12 @@
       "Raincoat",
       ["YOOxxxxOOY", "YYOOOOOOYY", "YYYYOOYYYY", "YYYYOOYYYY", "YOOYOOYOOY", "YYYYOOYYYY"],
       "Y",
-      (at3, top) => {
-        r2(at3 + 4, top, 16, 2, ink2("O"));
-        r2(at3 + 9, top, 6, 1, CLAY2);
-        r2(at3 + 11, top + 2, 2, 14, ink2("O"));
-        r2(at3 + 2, top + 5, 6, 1, ink2("O"));
-        r2(at3 + 16, top + 5, 6, 1, ink2("O"));
+      (at4, top) => {
+        r2(at4 + 4, top, 16, 2, ink2("O"));
+        r2(at4 + 9, top, 6, 1, CLAY2);
+        r2(at4 + 11, top + 2, 2, 14, ink2("O"));
+        r2(at4 + 2, top + 5, 6, 1, ink2("O"));
+        r2(at4 + 16, top + 5, 6, 1, ink2("O"));
       },
       sleeve3("Y", "O")
     ),
@@ -9452,11 +9072,11 @@
       "Bathrobe",
       ["bbWxxxxWbb", "bbbWxxWbbb", "bbbbWWbbbb", "WWWWWWWWWW", "bbbbWWbbbb", "bbbbbWbbbb"],
       "b",
-      (at3, top) => {
-        vee2(at3, top, 6, 4, "x", "w");
-        r2(at3 - 24, top + 4, 72, 1, PAPER2);
-        r2(at3 + 10, top + 4, 4, 2, PAPER2);
-        r2(at3 + 13, top + 5, 1, 3, PAPER2);
+      (at4, top) => {
+        vee2(at4, top, 6, 4, "x", "w");
+        r2(at4 - 24, top + 4, 72, 1, PAPER2);
+        r2(at4 + 10, top + 4, 4, 2, PAPER2);
+        r2(at4 + 13, top + 5, 1, 3, PAPER2);
       },
       sleeve3("b", "w")
     ),
@@ -9464,7 +9084,7 @@
       "Striped jumper",
       ["wwwwwwwwww", "nnnnnnnnnn", "wwwwwwwwww", "nnnnnnnnnn", "wwwwwwwwww", "nnnnnnnnnn", "wwwwwwwwww"],
       "w",
-      (at3, top) => times2(5, (i) => r2(at3 - 24, top + 1 + i * 2, 72, 1, ink2("n"))),
+      (at4, top) => times2(5, (i) => r2(at4 - 24, top + 1 + i * 2, 72, 1, ink2("n"))),
       (x, y, isRight) => {
         sleeve3("w")?.(x, y, isRight);
         r2(isRight ? x : x + 2, y + 1, 3, 1, ink2("n"));
@@ -9475,10 +9095,10 @@
       "Skeleton",
       ["kkkkWWkkkk", "kWWWWWWWWk", "kkkkWWkkkk", "kWWWWWWWWk", "kkkkWWkkkk", "kkWWWWWWkk"],
       "k",
-      (at3, top) => {
-        r2(at3 + 11, top, 2, 20, PAPER2);
-        [16, 14, 10].forEach((w, i) => r2(at3 + 12 - w / 2, top + 1 + i * 2, w, 1, PAPER2));
-        r2(at3 + 7, top + 8, 10, 2, PAPER2);
+      (at4, top) => {
+        r2(at4 + 11, top, 2, 20, PAPER2);
+        [16, 14, 10].forEach((w, i) => r2(at4 + 12 - w / 2, top + 1 + i * 2, w, 1, PAPER2));
+        r2(at4 + 7, top + 8, 10, 2, PAPER2);
       },
       (x, y, isRight) => {
         sleeve3("k")?.(x, y, isRight);
@@ -9489,11 +9109,11 @@
       "Christmas jumper",
       ["rrrrrrrrrr", "WWrrrWWrrr", "rrWWWrrWWW", "rrrrrrrrrr", "gggggggggg", "rWWrrrWWrr"],
       "r",
-      (at3, top) => {
-        times2(12, (i) => r2(at3 - 24 + i * 6, top + 2, 3, 1, PAPER2));
-        times2(12, (i) => r2(at3 - 21 + i * 6, top + 3, 3, 1, PAPER2));
-        r2(at3 - 24, top + 5, 72, 2, GREEN2);
-        times2(12, (i) => r2(at3 - 23 + i * 6, top + 8, 2, 1, PAPER2));
+      (at4, top) => {
+        times2(12, (i) => r2(at4 - 24 + i * 6, top + 2, 3, 1, PAPER2));
+        times2(12, (i) => r2(at4 - 21 + i * 6, top + 3, 3, 1, PAPER2));
+        r2(at4 - 24, top + 5, 72, 2, GREEN2);
+        times2(12, (i) => r2(at4 - 23 + i * 6, top + 8, 2, 1, PAPER2));
       },
       sleeve3("r", "g")
     ),
@@ -9501,11 +9121,11 @@
       "Santa suit",
       ["rrWWWWWWrr", "rrrrWWrrrr", "kkkooookkk", "kkkooookkk", "rrrrWWrrrr", "rrrrWWrrrr"],
       "r",
-      (at3, top) => {
-        r2(at3 + 10, top, 4, 20, PAPER2);
-        r2(at3 + 6, top, 12, 1, PAPER2);
-        r2(at3 - 24, top + 3, 72, 2, ink2("k"));
-        r2(at3 + 9, top + 3, 6, 2, GOLD2);
+      (at4, top) => {
+        r2(at4 + 10, top, 4, 20, PAPER2);
+        r2(at4 + 6, top, 12, 1, PAPER2);
+        r2(at4 - 24, top + 3, 72, 2, ink2("k"));
+        r2(at4 + 9, top + 3, 6, 2, GOLD2);
       },
       sleeve3("r", "w")
     ),
@@ -9513,12 +9133,12 @@
       "Glitter jacket",
       ["OYkWWWWkOO", "OOkrRRrkYO", "OOkWWWWkOO", "YOkWkkWkOY", "OOkWWWWkOO", "OYkWkkWkYO"],
       "O",
-      (at3, top) => {
-        allRound2(at3, [[2, 1], [5, 3], [1, 5], [4, 7], [19, 0], [22, 2], [18, 4], [21, 6]], (x, down) => r2(x, top + down, 1, 1, ink2("Y")));
-        r2(at3 + 7, top, 10, 20, ink2("k"));
-        r2(at3 + 8, top, 8, 20, PAPER2);
-        if (dressed3.isTied !== true) BOW2(at3 + 8, top);
-        [4, 6, 8].forEach((down) => r2(at3 + 11.5, top + down, 1, 1, INK2));
+      (at4, top) => {
+        allRound2(at4, [[2, 1], [5, 3], [1, 5], [4, 7], [19, 0], [22, 2], [18, 4], [21, 6]], (x, down) => r2(x, top + down, 1, 1, ink2("Y")));
+        r2(at4 + 7, top, 10, 20, ink2("k"));
+        r2(at4 + 8, top, 8, 20, PAPER2);
+        if (dressed3.isTied !== true) BOW2(at4 + 8, top);
+        [4, 6, 8].forEach((down) => r2(at4 + 11.5, top + down, 1, 1, INK2));
       },
       sleeve3("O", "k")
     ),
@@ -9526,12 +9146,12 @@
       "Hoodie",
       ["vVVxxxxVVv", "vvVWVVWVvv", "vvvWvvWvvv", "vvvvvvvvvv", "vvVVVVVVvv", "vVVVVVVVVv"],
       "v",
-      (at3, top) => {
-        r2(at3 + 4, top, 16, 2, ink2("V"));
-        r2(at3 + 8, top, 8, 1, CLAY2);
-        r2(at3 + 9, top + 1, 1, 3, PAPER2);
-        r2(at3 + 14, top + 1, 1, 3, PAPER2);
-        r2(at3 + 6, top + 5, 12, 9, ink2("V"));
+      (at4, top) => {
+        r2(at4 + 4, top, 16, 2, ink2("V"));
+        r2(at4 + 8, top, 8, 1, CLAY2);
+        r2(at4 + 9, top + 1, 1, 3, PAPER2);
+        r2(at4 + 14, top + 1, 1, 3, PAPER2);
+        r2(at4 + 6, top + 5, 12, 9, ink2("V"));
       },
       sleeve3("v")
     ),
@@ -9539,10 +9159,10 @@
       "Varsity jacket",
       ["rrrWWWWrrr", "rrrrWWrooo", "rrrrWWrorr", "rrrrWWrorr", "rrrrWWrooo", "rrrrWWrrrr"],
       "r",
-      (at3, top) => {
-        r2(at3 + 6, top, 12, 1, PAPER2);
-        r2(at3 + 11, top + 1, 2, 20, PAPER2);
-        picture3("oooo", "oo..", "oo..", "oooo")(at3 + 16, top + 2);
+      (at4, top) => {
+        r2(at4 + 6, top, 12, 1, PAPER2);
+        r2(at4 + 11, top + 1, 2, 20, PAPER2);
+        picture3("oooo", "oo..", "oo..", "oooo")(at4 + 16, top + 2);
       },
       sleeve3("w", "r")
     ),
@@ -9550,29 +9170,29 @@
       "Heart T-shirt",
       ["wwwxxxxwww", "wwrrwwrrww", "wwrrrrrrww", "wwrrrrrrww", "wwwrrrrwww", "wwwwrrwwww", "wwwwwwwwww"],
       "w",
-      (at3, top) => {
-        r2(at3 + 8, top, 8, 1, CLAY2);
-        picture3(".rr.rr.", "rrrrrrr", ".rrrrr.", "..rrr..", "...r...")(at3 + 8.5, top + 1);
+      (at4, top) => {
+        r2(at4 + 8, top, 8, 1, CLAY2);
+        picture3(".rr.rr.", "rrrrrrr", ".rrrrr.", "..rrr..", "...r...")(at4 + 8.5, top + 1);
       },
       sleeve3("w")
     ),
-    strawberry: clothes3("Strawberry", ["GGGGGGGGGG", "rGGrGGrGGr", "rrrrrrrrrr", "rYrrrYrrYr", "rrrYrrrYrr", "rrrrrrrrrr", "rrYrrrYrrr"], "r", (at3, top) => {
-      r2(at3 - 24, top, 72, 1, ink2("G"));
-      times2(12, (i) => r2(at3 - 24 + i * 6, top + 1, 4, 1, ink2("G")));
-      times2(12, (i) => r2(at3 - 23 + i * 6, top + 2, 2, 1, ink2("G")));
-      allRound2(at3, [[4, 4], [10, 3], [16, 4], [21, 3], [7, 6], [13, 6], [19, 6]], (x, down) => r2(x, top + down, 1, 1, ink2("Y")));
+    strawberry: clothes3("Strawberry", ["GGGGGGGGGG", "rGGrGGrGGr", "rrrrrrrrrr", "rYrrrYrrYr", "rrrYrrrYrr", "rrrrrrrrrr", "rrYrrrYrrr"], "r", (at4, top) => {
+      r2(at4 - 24, top, 72, 1, ink2("G"));
+      times2(12, (i) => r2(at4 - 24 + i * 6, top + 1, 4, 1, ink2("G")));
+      times2(12, (i) => r2(at4 - 23 + i * 6, top + 2, 2, 1, ink2("G")));
+      allRound2(at4, [[4, 4], [10, 3], [16, 4], [21, 3], [7, 6], [13, 6], [19, 6]], (x, down) => r2(x, top + down, 1, 1, ink2("Y")));
     }),
     lab: clothes3(
       "Lab coat",
       ["wwqqqqqqww", "wwwqqqqwww", "wwwwqqwwww", "wwwwlwwrww", "wwwwlwpppw", "wwwwlwwwww"],
       "w",
-      (at3, top, hem) => {
-        vee2(at3, top, 8, 4, "q", "l");
-        vee2(at3, top, 8, 4, "q");
-        times2(4, (i) => r2(at3 + 6 + i, top + i, 1, 1, PALE3));
-        put2(at3 + 11.5, top + 4, 1, hem - top - 4, LINE3);
-        r2(at3 + 17, top + 3, 4, 2, PALE3);
-        r2(at3 + 18, top + 2, 1, 2, RED2);
+      (at4, top, hem) => {
+        vee2(at4, top, 8, 4, "q", "l");
+        vee2(at4, top, 8, 4, "q");
+        times2(4, (i) => r2(at4 + 6 + i, top + i, 1, 1, PALE3));
+        put2(at4 + 11.5, top + 4, 1, hem - top - 4, LINE3);
+        r2(at4 + 17, top + 3, 4, 2, PALE3);
+        r2(at4 + 18, top + 2, 1, 2, RED2);
       },
       sleeve3("w")
     ),
@@ -9580,39 +9200,39 @@
       "Scrubs",
       ["mmgxxxxgmm", "mmmgxxgmmm", "mmmmggmmmm", "mmmmmmmmmm", "mmmmmmgggm", "mmmmmmmmmm"],
       "m",
-      (at3, top) => {
-        vee2(at3, top, 8, 4, "x", "g");
-        r2(at3 + 17, top + 3, 4, 4, GREEN2);
-        r2(at3 + 17, top + 4, 4, 3, MINT2);
+      (at4, top) => {
+        vee2(at4, top, 8, 4, "x", "g");
+        r2(at4 + 17, top + 3, 4, 4, GREEN2);
+        r2(at4 + 17, top + 4, 4, 3, MINT2);
       },
       sleeve3("m")
     ),
-    dungarees: clothes3("Dungarees", [".uu....uu.", ".uo....ou.", ".uuuuuuuu.", ".uubbbbuu.", "uuubbbbuuu", "uuuuuuuuuu", "uuuuuuuuuu"], "", (at3, top, hem) => {
-      const x = at3 - paint2.turned;
+    dungarees: clothes3("Dungarees", [".uu....uu.", ".uo....ou.", ".uuuuuuuu.", ".uubbbbuu.", "uuubbbbuuu", "uuuuuuuuuu", "uuuuuuuuuu"], "", (at4, top, hem) => {
+      const x = at4 - paint2.turned;
       r2(x + 4, top, 3, 4, ink2("u"));
       r2(x + 17, top, 3, 4, ink2("u"));
-      r2(at3 + 4, top + 2, 16, 14, ink2("u"));
+      r2(at4 + 4, top + 2, 16, 14, ink2("u"));
       r2(x, Math.min(top + 4, hem - 1), 24, 14, ink2("u"));
-      r2(at3 + 5, top + 2, 1, 1, GOLD2);
-      r2(at3 + 18, top + 2, 1, 1, GOLD2);
-      r2(at3 + 9, top + 3, 6, 3, ink2("b"));
+      r2(at4 + 5, top + 2, 1, 1, GOLD2);
+      r2(at4 + 18, top + 2, 1, 1, GOLD2);
+      r2(at4 + 9, top + 3, 6, 3, ink2("b"));
     }),
-    apron: clothes3("Striped apron", [".u......u.", "uuwwuuwwuu", "uuwwuuwwuu", "uuwwuuwwuu", "uuwwuuwwuu", "uuwwuuwwuu", "uuwwuuwwuu"], "", (at3, top, hem) => {
-      r2(at3 + 6, top, 1, 3, PAPER2);
-      r2(at3 + 17, top, 1, 3, PAPER2);
-      const x = at3 - paint2.turned;
+    apron: clothes3("Striped apron", [".u......u.", "uuwwuuwwuu", "uuwwuuwwuu", "uuwwuuwwuu", "uuwwuuwwuu", "uuwwuuwwuu", "uuwwuuwwuu"], "", (at4, top, hem) => {
+      r2(at4 + 6, top, 1, 3, PAPER2);
+      r2(at4 + 17, top, 1, 3, PAPER2);
+      const x = at4 - paint2.turned;
       r2(x, Math.min(top + 4, hem - 1), 24, 1, PAPER2);
       if (isBack2()) STRINGS2(x + 9.5, top + 3);
-      times2(7, (i) => r2(at3 + 5 + i * 2, top + 1, 2, 20, i % 2 === 0 ? ink2("u") : PAPER2));
+      times2(7, (i) => r2(at4 + 5 + i * 2, top + 1, 2, 20, i % 2 === 0 ? ink2("u") : PAPER2));
     }),
     football: clothes3(
       "Football shirt",
       ["uuWxxxxWuu", "uuuuuuuuuu", "uuWuWWWuuu", "uuWuWuWuuu", "uuWuWuWuuu", "uuWuWWWuuu", "uuuuuuuuuu"],
       "u",
-      (at3, top) => {
-        r2(at3 + 7, top, 10, 1, PAPER2);
-        r2(at3 + 9, top, 6, 1, CLAY2);
-        TEN2(at3 + 9, top + 2);
+      (at4, top) => {
+        r2(at4 + 7, top, 10, 1, PAPER2);
+        r2(at4 + 9, top, 6, 1, CLAY2);
+        TEN2(at4 + 9, top + 2);
       },
       sleeve3("u", "w")
     ),
@@ -9634,11 +9254,11 @@
       "Pyjamas",
       ["bWbWxxWbWb", "bWbbuubbWb", "bWbbbbbbWb", "bWbbuubbWb", "bWbbbbbbWb", "bWbbuubbWb"],
       "b",
-      (at3, top) => {
-        times2(24, (i) => put2(at3 - 24 + i * 3, top, 1, 20, ink2("p")));
-        vee2(at3, top, 6, 2, "x", "w");
-        r2(at3 + 11, top + 3, 2, 1, PAPER2);
-        r2(at3 + 11, top + 5, 2, 1, PAPER2);
+      (at4, top) => {
+        times2(24, (i) => put2(at4 - 24 + i * 3, top, 1, 20, ink2("p")));
+        vee2(at4, top, 6, 2, "x", "w");
+        r2(at4 + 11, top + 3, 2, 1, PAPER2);
+        r2(at4 + 11, top + 5, 2, 1, PAPER2);
       },
       sleeve3("b", "w")
     ),
@@ -9646,11 +9266,11 @@
       "Moon and stars pyjamas",
       ["nnxxxxxxnn", "nYYnnnnnYn", "nYnnwwnnnn", "nYYnnnnYYn", "nnnnwwnnYn", "nYnnnnnYYn"],
       "n",
-      (at3, top) => {
-        vee2(at3, top, 8, 2, "x", "N");
-        [3, 5].forEach((down) => r2(at3 + 11, top + down, 2, 1, PAPER2));
-        MOON2(at3 + 4, top + 2);
-        allRound2(at3, [[1, 0], [2, 7], [16, 1], [21, 2], [17, 5], [20, 7], [9, 6]], (x, down) => r2(x, top + down, 1, 1, ink2("Y")));
+      (at4, top) => {
+        vee2(at4, top, 8, 2, "x", "N");
+        [3, 5].forEach((down) => r2(at4 + 11, top + down, 2, 1, PAPER2));
+        MOON2(at4 + 4, top + 2);
+        allRound2(at4, [[1, 0], [2, 7], [16, 1], [21, 2], [17, 5], [20, 7], [9, 6]], (x, down) => r2(x, top + down, 1, 1, ink2("Y")));
       },
       sleeve3("n", "N")
     ),
@@ -9674,10 +9294,10 @@
         hooded2(x, y, h, "G", "L");
       }
     },
-    melon: clothes3("Watermelon", ["rrrrrrrrrr", "rirrrirrir", "rrrrrrrrrr", "rrrirrrirr", "rrrrrrrrrr", "WWWWWWWWWW", "gggggggggg"], "r", (at3, top, hem) => {
-      allRound2(at3, [[3, 1], [9, 2], [15, 1], [20, 2], [6, 4], [12, 5], [18, 4]], (x, down) => r2(x, top + down, 1, 1, INK2));
-      r2(at3 - 24, hem - 2, 72, 1, PAPER2);
-      r2(at3 - 24, hem - 1, 72, 1, GREEN2);
+    melon: clothes3("Watermelon", ["rrrrrrrrrr", "rirrrirrir", "rrrrrrrrrr", "rrrirrrirr", "rrrrrrrrrr", "WWWWWWWWWW", "gggggggggg"], "r", (at4, top, hem) => {
+      allRound2(at4, [[3, 1], [9, 2], [15, 1], [20, 2], [6, 4], [12, 5], [18, 4]], (x, down) => r2(x, top + down, 1, 1, INK2));
+      r2(at4 - 24, hem - 2, 72, 1, PAPER2);
+      r2(at4 - 24, hem - 1, 72, 1, GREEN2);
     }),
     box: {
       name: "Cardboard box",
@@ -9706,12 +9326,12 @@
       icon: small2([".wwwwwwww.", "wwwwkkwwww", "wwwwwwwwww", "wwwwkkwwww", "wwwwwwwwww", "wwwwkkwwww", ".wwwwwwww."]),
       arm: sleeve3("w"),
       body: (x, y, h) => {
-        const at3 = x + paint2.turned;
+        const at4 = x + paint2.turned;
         r2(x - 1, y + 11, 26, h - 11, LINE3);
         r2(x, y + 10, 24, h - 10, LINE3);
         put2(x + thin2(), y + 10, 24 - 2 * thin2(), h - 10 - thin2(), PAPER2);
         put2(x - 1 + thin2(), y + 11 + thin2(), 26 - 2 * thin2(), h - 12 - thin2() * 2, PAPER2);
-        within2(x, y + 10, x + 24, y + h, () => [1, 4, 7].forEach((down) => r2(at3 + 11, y + 10 + down, 2, 2, ink2("k"))));
+        within2(x, y + 10, x + 24, y + h, () => [1, 4, 7].forEach((down) => r2(at4 + 11, y + 10 + down, 2, 2, ink2("k"))));
       }
     },
     ghost: {
@@ -9743,8 +9363,8 @@
       view: HOOD2,
       body: (x, y, h) => hooded2(x, y, h, "Y", "h")
     },
-    cow: clothes3("Cow", ["wwwwwwwwkk", "wkkwwwwwkk", "kkkkwwwwww", "wkkwwwkkww", "wwwwwkkkkw", "wwwwwwkkww"], "w", (at3, top) => {
-      allRound2(at3, [[0, 0]], (x) => {
+    cow: clothes3("Cow", ["wwwwwwwwkk", "wkkwwwwwkk", "kkkkwwwwww", "wkkwwwkkww", "wwwwwkkkkw", "wwwwwwkkww"], "w", (at4, top) => {
+      allRound2(at4, [[0, 0]], (x) => {
         r2(x + 1, top + 1, 6, 4, ink2("k"));
         r2(x + 2, top, 4, 6, ink2("k"));
         r2(x + 13, top + 3, 7, 3, ink2("k"));
@@ -9788,12 +9408,12 @@
       "Check shirt and tool belt",
       ["rrRrrrrRrr", "RRRRRRRRRR", "rrRrrrrRrr", "ddddoodddd", "dttdoodttd", "rttrrrrttr"],
       "r",
-      (at3, top) => {
-        times2(12, (i) => r2(at3 - 24 + i * 6, top, 2, 3, ink2("R")));
-        r2(at3 - 24, top + 1, 72, 1, ink2("R"));
-        r2(at3 - 24, top + 3, 72, 2, ink2("d"));
-        r2(at3 + 10, top + 3, 4, 2, GOLD2);
-        [2, 17].forEach((x) => r2(at3 + x, top + 3, 5, 5, ink2("t")));
+      (at4, top) => {
+        times2(12, (i) => r2(at4 - 24 + i * 6, top, 2, 3, ink2("R")));
+        r2(at4 - 24, top + 1, 72, 1, ink2("R"));
+        r2(at4 - 24, top + 3, 72, 2, ink2("d"));
+        r2(at4 + 10, top + 3, 4, 2, GOLD2);
+        [2, 17].forEach((x) => r2(at4 + x, top + 3, 5, 5, ink2("t")));
       },
       sleeve3("r")
     ),
@@ -9801,13 +9421,13 @@
       "Foreman\u2019s vest and tie",
       ["LLWWuuWWLL", "LLWWuuWWLL", "ppWWuuWWpp", "ppWWuuWWpp", "LLWuuuuWLL", "LLWuuuuWLL"],
       "",
-      (at3, top) => {
-        r2(at3 - 24, top, 72, 20, ink2("L"));
-        r2(at3 - 24, top + 3, 72, 2, PALE3);
-        r2(at3 + 7, top, 10, 20, PAPER2);
+      (at4, top) => {
+        r2(at4 - 24, top, 72, 20, ink2("L"));
+        r2(at4 - 24, top + 3, 72, 2, PALE3);
+        r2(at4 + 7, top, 10, 20, PAPER2);
         if (dressed3.isTied === true) return;
-        r2(at3 + 11, top, 2, 5, ink2("u"));
-        r2(at3 + 10, top + 4, 4, 2, ink2("u"));
+        r2(at4 + 11, top, 2, 5, ink2("u"));
+        r2(at4 + 10, top + 4, 4, 2, ink2("u"));
       },
       sleeve3("w")
     ),
@@ -9815,13 +9435,13 @@
       "Painter\u2019s overalls",
       ["wwwxxxxwww", "wbbwwwwooo", "bbbbwwwwow", "wwwwwccwww", "wwwwwccwww", "wwwwwwwwww"],
       "w",
-      (at3, top) => {
-        r2(at3 + 8, top, 8, 1, CLAY2);
-        r2(at3 + 3, top + 2, 4, 2, BLUE2);
-        r2(at3 + 4, top + 1, 2, 1, BLUE2);
-        r2(at3 + 12, top + 3, 3, 2, ink2("c"));
-        r2(at3 + 18, top + 1, 4, 2, GOLD2);
-        r2(at3 + 19, top + 3, 2, 1, GOLD2);
+      (at4, top) => {
+        r2(at4 + 8, top, 8, 1, CLAY2);
+        r2(at4 + 3, top + 2, 4, 2, BLUE2);
+        r2(at4 + 4, top + 1, 2, 1, BLUE2);
+        r2(at4 + 12, top + 3, 3, 2, ink2("c"));
+        r2(at4 + 18, top + 1, 4, 2, GOLD2);
+        r2(at4 + 19, top + 3, 2, 1, GOLD2);
       },
       sleeve3("w")
     ),
@@ -9829,13 +9449,13 @@
       "Leather apron",
       ["wdwxxxxwdw", "wdwwwwwwdw", "wTTTTTTTTw", "wTTddddTTw", "wTTddddTTw", "wTTTTTTTTw"],
       "w",
-      (at3, top) => {
+      (at4, top) => {
         ;
-        [5, 17].forEach((x) => r2(at3 + x, top, 2, 3, ink2("d")));
-        r2(at3 + 9, top, 6, 1, CLAY2);
-        r2(at3 + 4, top + 2, 16, 20, ink2("T"));
-        r2(at3 + 9, top + 3, 6, 2, ink2("d"));
-        if (isBack2()) APRON_STRINGS(at3 - paint2.turned, top + 2);
+        [5, 17].forEach((x) => r2(at4 + x, top, 2, 3, ink2("d")));
+        r2(at4 + 9, top, 6, 1, CLAY2);
+        r2(at4 + 4, top + 2, 16, 20, ink2("T"));
+        r2(at4 + 9, top + 3, 6, 2, ink2("d"));
+        if (isBack2()) APRON_STRINGS(at4 - paint2.turned, top + 2);
       },
       sleeve3("w")
     )
@@ -10000,7 +9620,7 @@
       icon: small2(["w........w", "w..wwww..w", "wwwwwwwwww", "wwwwwwwwww", ".wwwwwwww.", "..wwwwww..", "....ww...."]),
       view: [2, 22, 8],
       mouth: 14,
-      body: (x, y) => onFront2(x, (at3) => BEARD2(at3, y + 6))
+      body: (x, y) => onFront2(x, (at4) => BEARD2(at4, y + 6))
     },
     redNose: {
       name: "Red nose",
@@ -10021,8 +9641,8 @@
       icon: small2(["xxxxxxxxxx", "xxixxxxixx", "xxixxxxixx", "iiixccxiii", "xxxxxxxxxx", "iiixxxxiii", "xxxxxxxxxx"]),
       isOnMouth: true,
       face: (left, y, gap3) => {
-        const at3 = nose3(left, gap3);
-        r2(at3 - 1.5, y + 4, 3, 2, ink2("c"));
+        const at4 = nose3(left, gap3);
+        r2(at4 - 1.5, y + 4, 3, 2, ink2("c"));
         [5, 7].forEach((down, i) => {
           r2(left - 3 - i, y + down, 5, 1, INK2);
           r2(left + gap3 + i, y + down, 5, 1, INK2);
@@ -10039,10 +9659,10 @@
         r2(x, y + 12, 24, 1, PAPER2);
       },
       face: (left, y, gap3) => {
-        const at3 = nose3(left, gap3);
-        r2(at3 - 7, y + 4.5, 14, 6, ink2("b"));
-        put2(at3 - 5, y + 6.5, 10, 0.5, PAPER2);
-        put2(at3 - 5, y + 8.5, 10, 0.5, PAPER2);
+        const at4 = nose3(left, gap3);
+        r2(at4 - 7, y + 4.5, 14, 6, ink2("b"));
+        put2(at4 - 5, y + 6.5, 10, 0.5, PAPER2);
+        put2(at4 - 5, y + 8.5, 10, 0.5, PAPER2);
       }
     },
     pencil: {
@@ -10056,7 +9676,7 @@
       icon: small2(["rrhhrrhhrr", "rrhhrrhhrr", "rrhhrrhhrr", ".....rrr..", ".....hhh..", ".....rrr..", ".....hhh.."]),
       ...NECK2,
       body: (x, y) => {
-        onFront2(x, (at3) => times2(3, (i) => r2(at3 + 15, y + 12 + i * 2, 5, 2, i % 2 === 0 ? RED2 : ink2("h"))));
+        onFront2(x, (at4) => times2(3, (i) => r2(at4 + 15, y + 12 + i * 2, 5, 2, i % 2 === 0 ? RED2 : ink2("h"))));
         times2(5, (i) => r2(x - 1 + i * 6, y + 9, i === 4 ? 2 : 6, 3, i % 2 === 0 ? RED2 : ink2("h")));
       }
     },
@@ -10064,29 +9684,29 @@
       name: "Bow tie",
       icon: small2(["uu......uu", "uuuunnuuuu", "uuuunnuuuu", "uuuunnuuuu", "uu......uu"]),
       ...NECK2,
-      body: (x, y) => onFront2(x, (at3) => BOW_TIE2(at3 + 6, y + 9))
+      body: (x, y) => onFront2(x, (at4) => BOW_TIE2(at4 + 6, y + 9))
     },
-    tie: { name: "Tie", icon: small2([".uuuu.", "..uu..", ".bbbb.", ".uuuu.", ".bbbb.", ".uuuu.", "..uu.."]), ...NECK2, body: (x, y) => onFront2(x, (at3) => TIE2(at3 + 9, y + 9)) },
+    tie: { name: "Tie", icon: small2([".uuuu.", "..uu..", ".bbbb.", ".uuuu.", ".bbbb.", ".uuuu.", "..uu.."]), ...NECK2, body: (x, y) => onFront2(x, (at4) => TIE2(at4 + 9, y + 9)) },
     bandana: {
       name: "Neckerchief",
       icon: small2(["rrrrrrrrrr", "rrrrrrrrrr", "...rRRr...", "..rrRRrr..", ".rrr..rrr.", ".rr....rr."]),
       ...NECK2,
       body: (x, y) => {
         r2(x, y + 9, 24, 2, RED2);
-        onFront2(x, (at3) => KNOT3(at3 + 6, y + 10));
+        onFront2(x, (at4) => KNOT3(at4 + 6, y + 10));
       }
     },
     medal: {
       name: "Gold medal",
       icon: small2([".uu....uu.", "..uu..uu..", "...uoou...", "..oOOOOo..", "..oOooOo..", "..oOOOOo..", "...oooo..."]),
       ...NECK2,
-      body: (x, y) => onFront2(x, (at3) => MEDAL2(at3 + 7, y + 9))
+      body: (x, y) => onFront2(x, (at4) => MEDAL2(at4 + 7, y + 9))
     },
     badge: {
       name: "Work badge",
       icon: small2([".gg....gg.", "..gg..gg..", ".wwwwwwww.", ".wuuwllww.", ".wuuwwwww.", ".wuuwllww.", ".wwwwwwww."]),
       ...NECK2,
-      body: (x, y) => onFront2(x, (at3) => BADGE2(at3 + 7, y + 9))
+      body: (x, y) => onFront2(x, (at4) => BADGE2(at4 + 7, y + 9))
     },
     bell: {
       name: "Collar with a bell",
@@ -10094,7 +9714,7 @@
       ...NECK2,
       body: (x, y) => {
         r2(x, y + 9, 24, 2, RED2);
-        onFront2(x, (at3) => BELL2(at3 + 10, y + 10));
+        onFront2(x, (at4) => BELL2(at4 + 10, y + 10));
       }
     },
     bird: {
@@ -10109,7 +9729,7 @@
       name: "Stethoscope",
       icon: small2(["k........k", "kk......kk", ".kk....kk.", "..kkkkkk..", "....kk....", "....pppp..", "....pppp.."]),
       view: [0, 24, 9],
-      body: (x, y) => onFront2(x, (at3) => STETHOSCOPE2(at3 + 5, y + 9))
+      body: (x, y) => onFront2(x, (at4) => STETHOSCOPE2(at4 + 5, y + 9))
     },
     snout: {
       name: "Pig\u2019s snout",
@@ -10185,46 +9805,46 @@
   var ESCAPED = { '"': '"', "\\": "\\", "/": "/", b: "\b", f: "\f", n: "\n", r: "\r", t: "	" };
   var RESERVED = ["__proto__", "constructor", "prototype"];
   var readJson = (text) => {
-    let at3 = text.startsWith("\uFEFF") ? 1 : 0;
-    const wrong = (says3, where = at3) => {
+    let at4 = text.startsWith("\uFEFF") ? 1 : 0;
+    const wrong = (says3, where = at4) => {
       throw new Wrong(`line ${text.slice(0, where).split("\n").length}: ${says3}`);
     };
     const skip = () => {
       for (; ; ) {
-        while (/\s/.test(text[at3] ?? "x")) at3 += 1;
-        if (!text.startsWith("//", at3)) return text[at3];
-        while (at3 < text.length && text[at3] !== "\n") at3 += 1;
+        while (/\s/.test(text[at4] ?? "x")) at4 += 1;
+        if (!text.startsWith("//", at4)) return text[at4];
+        while (at4 < text.length && text[at4] !== "\n") at4 += 1;
       }
     };
     const string = () => {
-      const from = at3;
+      const from = at4;
       let all4 = "";
-      for (at3 += 1; text[at3] !== '"'; at3 += 1) {
-        const one = text[at3];
+      for (at4 += 1; text[at4] !== '"'; at4 += 1) {
+        const one = text[at4];
         if (one === void 0 || one === "\n") return wrong('the " at the end of a text is missing', from);
         if (one !== "\\") all4 += one;
-        else if (text[at3 + 1] === "u" && /^[\da-f]{4}$/i.test(text.slice(at3 + 2, at3 + 6))) {
-          all4 += String.fromCharCode(parseInt(text.slice(at3 + 2, at3 + 6), 16));
-          at3 += 5;
+        else if (text[at4 + 1] === "u" && /^[\da-f]{4}$/i.test(text.slice(at4 + 2, at4 + 6))) {
+          all4 += String.fromCharCode(parseInt(text.slice(at4 + 2, at4 + 6), 16));
+          at4 += 5;
         } else {
-          at3 += 1;
-          all4 += ESCAPED[text[at3] ?? ""] ?? wrong("a \\ in a text has to be written \\\\");
+          at4 += 1;
+          all4 += ESCAPED[text[at4] ?? ""] ?? wrong("a \\ in a text has to be written \\\\");
         }
       }
-      at3 += 1;
+      at4 += 1;
       return all4;
     };
     const list3 = (end, one) => {
-      const from = at3;
-      at3 += 1;
+      const from = at4;
+      at4 += 1;
       for (let next2 = skip(); next2 !== end; next2 = skip()) {
         if (next2 === void 0) return wrong(`the ${end} that belongs to this is missing`, from);
         one();
         const after = skip();
-        if (after === ",") at3 += 1;
+        if (after === ",") at4 += 1;
         else if (after !== end) wrong(after === void 0 ? `the ${end} at the end is missing` : "there is a comma missing before this");
       }
-      at3 += 1;
+      at4 += 1;
     };
     const value = (deep) => {
       const next2 = skip();
@@ -10238,23 +9858,23 @@
       if (next2 === "{") {
         const all4 = /* @__PURE__ */ new Map();
         list3("}", () => {
-          const from = at3;
-          if (text[at3] !== '"') wrong('a name in " " is expected here');
+          const from = at4;
+          if (text[at4] !== '"') wrong('a name in " " is expected here');
           const key2 = string();
           if (RESERVED.includes(key2) || all4.has(key2)) wrong(all4.has(key2) ? `\u201C${plain(key2)}\u201D is there twice` : "nothing can have this name", from);
           if (skip() !== ":") wrong(`there is a : missing after \u201C${plain(key2)}\u201D`);
-          at3 += 1;
+          at4 += 1;
           all4.set(key2, value(deep + 1));
         });
         return Object.fromEntries(all4);
       }
-      const [word = ""] = /^[\w+.-]+/.exec(text.slice(at3, at3 + 40)) ?? [];
+      const [word = ""] = /^[\w+.-]+/.exec(text.slice(at4, at4 + 40)) ?? [];
       if (word === "true" || word === "false" || word === "null") {
-        at3 += word.length;
+        at4 += word.length;
         return word === "null" ? null : word === "true";
       }
       if (!/^-?\d+(\.\d+)?$/.test(word)) return wrong(next2 === void 0 ? "something is missing at the end" : 'this is neither a text in " ", a number, nor a list');
-      at3 += word.length;
+      at4 += word.length;
       return Number(word);
     };
     const all3 = value(0);
@@ -10262,8 +9882,8 @@
     return all3;
   };
   var plain = (text, most = 30) => {
-    const line = [...text.replace(/[\p{C}\p{Z}\s]+/gu, " ").trim()];
-    return line.length > most ? `${line.slice(0, most - 1).join("")}\u2026` : line.join("");
+    const line2 = [...text.replace(/[\p{C}\p{Z}\s]+/gu, " ").trim()];
+    return line2.length > most ? `${line2.slice(0, most - 1).join("")}\u2026` : line2.join("");
   };
 
   // vendor/busy-clawd/hooks/format.ts
@@ -10501,10 +10121,10 @@
   var [TIPS, HOPS2] = [1.25, 2];
   var FLOOR = 48;
   var BESIDE_HIM = 6;
-  var tipping = (pieces, u, [x, y], at3) => {
+  var tipping = (pieces, u, [x, y], at4) => {
     const tall = Math.max(0, ...pieces.map(([, top]) => -top));
     const under = Math.min(0, ...pieces.map(([left]) => left));
-    const end = Math.max(at3, tall - LEFT2);
+    const end = Math.max(at4, tall - LEFT2);
     if (u >= LANDS3) {
       const hop = HOPS2 * Math.sin((u - LANDS3) / (1 - LANDS3) * Math.PI);
       return pieces.forEach(([left, top, w, h, color]) => put2(end + top, FLOOR - Math.round(hop) + under - left - w, h, w, color));
@@ -10518,10 +10138,10 @@
     const hidden3 = Math.max(0, -LEFT2 - Math.min(...rows.map(([left]) => left)));
     rows.forEach(([left, top, w, h, color]) => put2(left + hidden3, top, w, h, color));
   };
-  var lettingGo = (u, at3, draw2, from, isBehind = false) => {
+  var lettingGo = (u, at4, draw2, from, isBehind = false) => {
     const falls = dressed3.falls;
     if (u <= 0 || falls === void 0) return draw2();
-    const fall = () => falls(Math.min(1, u), at3, from);
+    const fall = () => falls(Math.min(1, u), at4, from);
     if (isBehind) fall();
     paint2.isLetGo = true;
     draw2();
@@ -10538,16 +10158,16 @@
   var suit2 = (x, y, h) => within2(x, y + COLLAR6, x + 24, y + h, () => {
     const top = y + COLLAR6;
     r2(x, top, 24, 20, JACKET2);
-    const at3 = x + paint2.turned;
+    const at4 = x + paint2.turned;
     times2(3, (i) => {
-      r2(at3 + 8 + i, top + i * 2, 8 - i * 2, 2, PAPER2);
-      r2(at3 + 7 + i, top + i * 2, 1, 2, LAPEL2);
-      r2(at3 + 16 - i, top + i * 2, 1, 2, LAPEL2);
+      r2(at4 + 8 + i, top + i * 2, 8 - i * 2, 2, PAPER2);
+      r2(at4 + 7 + i, top + i * 2, 1, 2, LAPEL2);
+      r2(at4 + 16 - i, top + i * 2, 1, 2, LAPEL2);
     });
     if (dressed3.isTied === true) return;
-    r2(at3 + 11, top, 2, 5, RED2);
-    r2(at3 + 11, top + 2, 2, 1, KNOT4);
-    r2(at3 + 10, top + 5, 4, 2, RED2);
+    r2(at4 + 11, top, 2, 5, RED2);
+    r2(at4 + 11, top + 2, 2, 1, KNOT4);
+    r2(at4 + 10, top + 5, 4, 2, RED2);
   });
   var sleeve4 = (x, y, isRight) => r2(isRight ? x + 1 : x + 2, y, 2, 4, JACKET2);
   var santa2 = (x, y) => {
@@ -10564,11 +10184,11 @@
   var LEAST2 = 4;
   var FOREHEAD2 = 2;
   var squash2 = (x, y, pieces, room) => {
-    const top = Math.max(...pieces.map(([, at3]) => -at3));
-    const hangs = Math.max(0, ...pieces.filter(([left, , w]) => left < 21 && left + w > 3).map(([, at3, , h]) => Math.floor(at3 + h)));
+    const top = Math.max(...pieces.map(([, at4]) => -at4));
+    const hangs = Math.max(0, ...pieces.filter(([left, , w]) => left < 21 && left + w > 3).map(([, at4, , h]) => Math.floor(at4 + h)));
     const low = 1 + Math.max(0, Math.min(FOREHEAD2, FOREHEAD2 + 1 - hangs, LEAST2 - 1 - room));
-    const to = (at3) => half5(at3 >= 1 ? at3 + low - 1 : low - (1 - at3) * (room + low) / (top + 1));
-    pieces.forEach(([left, at3, w, h, color]) => put2(x + left, y + to(at3), w, Math.max(0.5, to(at3 + h) - to(at3)), color));
+    const to = (at4) => half5(at4 >= 1 ? at4 + low - 1 : low - (1 - at4) * (room + low) / (top + 1));
+    pieces.forEach(([left, at4, w, h, color]) => put2(x + left, y + to(at4), w, Math.max(0.5, to(at4 + h) - to(at4)), color));
   };
   var WARDROBE2 = {
     hat: { santa: { name: "Santa hat", draw: santa2 }, ...Object.fromEntries(Object.entries(HATS3).map(([key2, { draw: draw2, ...rest }]) => [key2, { ...rest, draw: (x, y) => draw2(x, y, 0) }])) },
@@ -10610,14 +10230,14 @@
   var isAtCollar = (view = COLLARED2) => view[2] >= COLLAR6 - 2 && view[2] <= COLLAR6;
   var between2 = (views) => views.reduce((one, other3) => one === void 0 || other3 === void 0 ? one ?? other3 : [Math.max(one[0], other3[0]), Math.min(one[1], other3[1]), Math.min(one[2], other3[2]), Math.max(one[3] ?? 0, other3[3] ?? 0)], void 0);
   var APART3 = 14;
-  var spanOf3 = once2((face) => {
-    const pieces = piecesOf3((x, y) => face(x, y, APART3));
+  var spanOf3 = once2((face2) => {
+    const pieces = piecesOf3((x, y) => face2(x, y, APART3));
     return [Math.min(...pieces.map(([x]) => x)), Math.min(6, Math.max(...pieces.map(([x, , w]) => x + w)) - APART3)];
   });
-  var beardOf2 = once2((face) => Math.max(...piecesOf3((x, y) => face(x, y, APART3)).map(([, y, , h]) => y + h)));
-  var staysOn2 = (face, left, gap3) => {
+  var beardOf2 = once2((face2) => Math.max(...piecesOf3((x, y) => face2(x, y, APART3)).map(([, y, , h]) => y + h)));
+  var staysOn2 = (face2, left, gap3) => {
     if (paint2.turned !== 0) return left;
-    const [before, after] = spanOf3(face);
+    const [before, after] = spanOf3(face2);
     const side = paint2.head[0];
     return Math.max(side - before, Math.min(side + 24 + paint2.wider - gap3 - after, left));
   };
@@ -10629,7 +10249,7 @@
     const garment = paint2.isCoarse ? void 0 : find3(WARDROBE2.clothes, look.clothes);
     const extra = paint2.isCoarse ? void 0 : find3(WARDROBE2.accessory, look.accessory);
     const hat5 = !hasHat ? void 0 : find3(paint2.isCoarse ? CAPS : WARDROBE2.hat, look.hat);
-    const line = lineAround2(accessory, clothes5, hat5 && under);
+    const line2 = lineAround2(accessory, clothes5, hat5 && under);
     const view = between2([garment && (garment.view ?? COLLARED2), extra?.view, hat5?.view]);
     const reaches4 = extra?.mouth ?? view?.[2];
     const mouth = reaches4 === Infinity ? void 0 : reaches4;
@@ -10640,7 +10260,7 @@
       garment,
       extra,
       hat: hat5,
-      line,
+      line: line2,
       view,
       mouth,
       // Up above a collar there is no room for his mouth under what is on his face, nor in his beard under the rim of a helmet, so that stays shut.
@@ -10656,16 +10276,16 @@
   var [hatted2, hatless2] = [fitOf2(true), fitOf2(false)];
   var sleeves2 = [];
   var shoulders2;
-  var dress2 = (look = NOTHING2, cap2 = 0) => {
+  var dress2 = (look = NOTHING2, cap3 = 0) => {
     for (const key2 in dressed3) delete dressed3[key2];
     paint2.isLetGo = false;
     sleeves2 = [];
     shoulders2 = void 0;
     if (isSameLook2(look, NOTHING2)) return;
     const hasNightcap = look.hat === "nightcap";
-    const gone = hasNightcap ? 0 : Math.min(1, cap2 / 0.8);
-    const { garment, extra, hat: hat5, line, view, mouth, isCovered, isSealed, its, held, tall, low, top } = (gone < 1 ? hatted2 : hatless2)(look);
-    Object.assign(dressed3, { isCovered, isSealed, isTied: extra?.isTied === true, hasNightcap, ...view && { view }, ...mouth !== void 0 && { mouth }, ...held && { held }, ...paint2.isCoarse && look.hat !== void 0 && Object.hasOwn(CAPS, look.hat) && { isTakenOff: true, ...cap2 < OFF_BY && { cap: CAPS[look.hat]?.tall } } });
+    const gone = hasNightcap ? 0 : Math.min(1, cap3 / 0.8);
+    const { garment, extra, hat: hat5, line: line2, view, mouth, isCovered, isSealed, its, held, tall, low, top } = (gone < 1 ? hatted2 : hatless2)(look);
+    Object.assign(dressed3, { isCovered, isSealed, isTied: extra?.isTied === true, hasNightcap, ...view && { view }, ...mouth !== void 0 && { mouth }, ...held && { held }, ...paint2.isCoarse && look.hat !== void 0 && Object.hasOwn(CAPS, look.hat) && { isTakenOff: true, ...cap3 < OFF_BY && { cap: CAPS[look.hat]?.tall } } });
     let floor;
     dressed3.arm = (x, y, isRight) => {
       const { length } = paint2.parts;
@@ -10674,12 +10294,12 @@
       if (paint2.parts.length > length) sleeves2.push([length, paint2.parts.length - length]);
     };
     dressed3.hang = (x, y, isRight) => drawnBy2(() => garment?.arm?.(20, 20, isRight)).forEach(([left, top2, w, h, color]) => put2(x + half5((top2 - 20) * 1.25), y + (isRight ? left - 21 : 24 - left - w), half5(h * 1.25), w, color));
-    const { face, over } = extra ?? {};
-    if (face !== void 0) {
-      dressed3.beard = beardOf2(face);
+    const { face: face2, over } = extra ?? {};
+    if (face2 !== void 0) {
+      dressed3.beard = beardOf2(face2);
       dressed3.face = (left, y, gap3) => {
         const apart = Number.isInteger(gap3) ? gap3 : Math.round(left + gap3) - Math.round(left);
-        lined2(() => face(staysOn2(face, Math.round(left), apart), Math.round(y), apart), line);
+        lined2(() => face2(staysOn2(face2, Math.round(left), apart), Math.round(y), apart), line2);
       };
     }
     if (over !== void 0 && extra?.isHeld !== true) dressed3.over = () => over(paint2.head[0], paint2.head[1], floor ?? paint2.head[1] + 8);
@@ -10691,14 +10311,14 @@
       dressed3.hold = (x, y) => {
         if (paint2.isLetGo !== true) over(x + 4, paint2.head[1], y - paint2.shrug);
       };
-      dressed3.falls = (u, at3, from = arm()) => tipping(piecesHeld(extra), u, from, at3);
+      dressed3.falls = (u, at4, from = arm()) => tipping(piecesHeld(extra), u, from, at4);
     }
     const draw2 = (x, y) => {
       if (hat5 === void 0 || hat5.tall !== void 0 && dressed3.cap === void 0) return;
       if (dressed3.cap !== void 0) {
         const [left, high] = settled(x, y);
         if (high < y) put2(left, high, 24, y - high, CLAY2);
-        return hat5.draw(left, high - STEP * Math.round(ease3(cap2, 0, OFF_BY) * (high + half5(paint2.drop)) / STEP));
+        return hat5.draw(left, high - STEP * Math.round(ease3(cap3, 0, OFF_BY) * (high + half5(paint2.drop)) / STEP));
       }
       const room = y + half5(paint2.drop);
       if (gone > 0) {
@@ -10718,8 +10338,8 @@
         const slips = collar - y - COLLAR6;
         within2(-WIDTH2, collar - Math.round((COLLAR6 - begins[2]) * (1 - down)), 2 * WIDTH2, HEIGHT2, () => draw3(y + slips + Math.round((COLLAR6 - begins[2]) * down), h - slips));
       };
-      if (garment !== void 0) cutFor2(x, () => under(garment.view ?? COLLARED2, (at3, high) => garment.body(x, at3, high)));
-      if (extra?.body !== void 0) cutFor2(x, () => under(extra.view, (at3, high) => lined2(() => extra.body?.(x, at3, high), line)));
+      if (garment !== void 0) cutFor2(x, () => under(garment.view ?? COLLARED2, (at4, high) => garment.body(x, at4, high)));
+      if (extra?.body !== void 0) cutFor2(x, () => under(extra.view, (at4, high) => lined2(() => extra.body?.(x, at4, high), line2)));
       const on = x + Math.round(paint2.wider / 2);
       if (dressed3.hat !== void 0) Object.assign(dressed3.hat, { x: on, y });
       draw2(on, y);
@@ -10729,187 +10349,24 @@
   var sew2 = () => {
     if (shoulders2 === void 0) return;
     const [high, left, right] = shoulders2;
-    for (const [at3, count] of sleeves2.reverse()) {
-      const [x, y, w, h, color] = paint2.parts[at3] ?? [0, HEIGHT2, 0, 0, CLAY2];
+    for (const [at4, count] of sleeves2.reverse()) {
+      const [x, y, w, h, color] = paint2.parts[at4] ?? [0, HEIGHT2, 0, 0, CLAY2];
       const from = Math.max(x < left ? x : right, 0);
       const wide = (x < left ? left : x + w) - from;
       const long = Math.min(HEIGHT2, high) - (y + h);
       if (long <= 0 || wide <= 0) continue;
       const more = [[from, y + h, wide, long, color]];
-      const white = paint2.parts.slice(at3, at3 + count).find((part) => part[4] === PAPER2);
+      const white = paint2.parts.slice(at4, at4 + count).find((part) => part[4] === PAPER2);
       if (color === LINE3 && white !== void 0) more.push([from + (x < left ? 0.5 : 0), y + h - 0.5, wide - 0.5, long + 0.5, PAPER2]);
-      const [stripe, next2] = paint2.parts.slice(at3, at3 + count).filter((part) => part[2] === w && part[3] === 1);
+      const [stripe, next2] = paint2.parts.slice(at4, at4 + count).filter((part) => part[2] === w && part[3] === 1);
       if (stripe !== void 0 && next2 !== void 0 && next2[1] > stripe[1]) {
         const apart = next2[1] - stripe[1];
         for (let row2 = next2[1] + apart; row2 < y + h + long; row2 += apart) if (row2 >= y + h) more.push([from, row2, wide, 1, stripe[4]]);
       }
-      paint2.parts.splice(at3 + count, 0, ...more);
+      paint2.parts.splice(at4 + count, 0, ...more);
     }
     sleeves2 = [];
   };
-
-  // vendor/busy-clawd/hooks/arrivals.ts
-  var arc3 = (t, from, to) => t <= from || t >= to ? 0 : Math.sin((t - from) / (to - from) * Math.PI);
-  var along2 = (t, from, to) => Math.min(1, Math.max(0, (t - from) / (to - from)));
-  var tallest2 = () => dressed3.hat?.tall ?? 0;
-  var hidden2 = () => 20 + tallest2();
-  var him3 = ({ down = 0, squash: squash3 = 0, arms = 0, wave: wave5 = 0, look = "open", ex = 0, ey = 0 } = {}) => {
-    paint2.drop += down;
-    legs2(12, 44);
-    stub2(8, 36 - arms + squash3);
-    stub2(35, 36 - arms - wave5 + squash3, true);
-    body2(12, 28 + squash3, 16 - squash3);
-    eyes2(16 + ex, 32 + squash3 + ey, look, 14);
-    paint2.drop -= down;
-  };
-  var popsUp2 = (t) => ({ down: hidden2() * (1 - ease3(t, 0, 7)) - 4 * arc3(t, 5, 13), squash: 3 * arc3(t, 12, 18) });
-  var PEEKING2 = 11;
-  var climbsUp2 = (t) => {
-    const grip = 3 * ease3(t, 0, 4) * (1 - along2(t, 33, 36));
-    if (t >= 9) {
-      const hop = 3 * arc3(t, 34, 43);
-      const down = t < 32 ? hidden2() - (hidden2() - PEEKING2) * ease3(t, 9, 14) : PEEKING2 * (1 - ease3(t, 32, 39)) - hop;
-      const squash3 = 3 * arc3(t, 42, 49) + 1.5 * arc3(t, 28, 33);
-      const [ex, look] = [t >= 16 && t < 22 ? -3 : t >= 24 && t < 30 ? 3 : 0, t >= 22 && t < 24 ? "shut" : "open"];
-      if (t > 33) him3({ down, squash: squash3, arms: hop, ex, look });
-      else {
-        paint2.drop += down;
-        body2(12, 28 + squash3, 16 - squash3);
-        eyes2(16 + ex, 32 + squash3, look, 14);
-        paint2.drop -= down;
-      }
-    }
-    if (grip > 0) [6, 37].forEach((x) => r2(x, 48 - grip, 5, 3, HAND2));
-  };
-  var dropsIn2 = (t) => {
-    him3({ down: t < 9 ? -50 * (1 - along2(t, 0, 9) ** 2) : -5 * arc3(t, 14, 22), squash: 6 * arc3(t, 8, 15) + 2.5 * arc3(t, 21, 27), arms: t < 9 ? 5 : 0, look: t >= 9 && t < 15 ? "shut" : "open" });
-    const late2 = t - 9;
-    if (late2 < 0 || late2 > 7) return;
-    for (const side of [-1, 1]) {
-      r2(24 + side * (17 + late2 * 1.3) - 1, 46 - late2 * 0.35, late2 < 3 ? 2 : 1, late2 < 3 ? 2 : 1, LINE3);
-      r2(24 + side * (14 + late2 * 0.7) - 1, 44 - late2 * 0.7, 1, 1, LINE3);
-    }
-  };
-  var switchesOn2 = (t) => {
-    if (t < 8) {
-      const wide = 2 + 30 * ease3(t, 2, 7);
-      return r2(24 - wide / 2, 36, wide, 1, PAPER2);
-    }
-    const open = ease3(t, 8, 14);
-    const [top, low] = [36 - (8 + tallest2()) * open, 37 + 11 * open];
-    within2(-12, top, 84, low, () => him3({ look: t < 21 || t >= 25 && t < 27 ? "shut" : "open" }));
-    if (open < 1) [top, low - 1].forEach((y) => r2(8, y, 32, 1, PAPER2));
-  };
-  var comesInALift2 = (t) => {
-    const up = ease3(t, 0, 12) * (1 - ease3(t, 44, 56));
-    const [low, open] = [44 * (1 - up), ease3(t, 18, 27)];
-    const lift3 = (draw2) => {
-      paint2.drop += low;
-      draw2();
-      paint2.drop -= low;
-    };
-    lift3(() => {
-      r2(2, 4, 44, 44, GRAY2);
-      r2(5, 9, 38, 39, INK2);
-      r2(20, paint2.isCoarse ? 4 : 5, 8, paint2.isCoarse ? 5 : 2, t < 13 ? RED2 : GREEN2);
-    });
-    const door = Math.round(19 * (1 - open));
-    if (door === 0) him3({ look: t >= 29 && t < 31 ? "shut" : "open", arms: 4 * arc3(t, 32, 42) });
-    else within2(5 + door, -20, 43 - door, 60, () => him3());
-    if (door > 0) {
-      lift3(() => {
-        r2(5, 9, door, 39, PALE3);
-        r2(43 - door, 9, door, 39, PALE3);
-        if (door > 2) [4 + door, 43 - door].forEach((x) => r2(x, 9, 1, 39, LINE3));
-      });
-    }
-  };
-  var popsUpAndWaves2 = (t) => {
-    const up = ease3(t, 13, 17) * (1 - ease3(t, 34, 38));
-    him3({ ...popsUp2(t), wave: up * (9 + 1.5 * Math.sin((t - 15) * 0.9)), look: up > 0.5 ? "happy" : "open" });
-  };
-  var springsUp2 = (t) => {
-    const x = paint2.isCoarse && t >= 33.75 ? 0 : (hidden2() + 1) * Math.exp(-t / 12) * Math.cos(Math.PI * t / 7.5);
-    const up = x < 0 ? Math.min(11, -x) : 0;
-    if (up > 1) for (let y = 0; y < up + 1; y += 2) r2(19 + y / 2 % 2 * 2, 47 - y, 8, 1, y % 4 === 0 ? GRAY2 : LINE3);
-    him3({ down: t <= 7 && x > 0 ? x : -up, squash: t > 7 && x > 0 ? Math.min(6, x) : 0, arms: Math.min(6, up * 0.8), look: up > 5 ? "happy" : "open" });
-  };
-  var sprouts2 = (t) => {
-    const down = hidden2() * (1 - ease3(t, 22, 31)) - 3 * arc3(t, 28, 38);
-    const squash3 = 2.5 * arc3(t, 37, 43);
-    const small3 = 1 - ease3(t, 47, 53);
-    if (t > 21) him3({ down, squash: squash3, ey: t > 38 && t < 47 ? -2 : 0, look: t > 45 && t < 48 ? "shut" : "open" });
-    const foot2 = t > 21 ? Math.min(48, 28 + squash3 - tallest2() + down) : 48;
-    const tall = 7 * ease3(t, 0, 7) * small3;
-    if (tall < 1) return;
-    const sway = t > 12 && t < 23 ? Math.round(Math.sin(t * 0.9) * 1.2) : 0;
-    r2(23, foot2 - tall, 2, tall, GREEN2);
-    const wide = Math.round(5 * ease3(t, 6, 12) * small3);
-    if (wide < 1) return;
-    r2(23 - wide + sway, foot2 - tall - 1, wide, 2, MINT2);
-    r2(25 + sway, foot2 - tall - 2, wide, 2, GREEN2);
-    if (wide > 3 && !paint2.isCoarse) {
-      r2(22 - wide + sway, foot2 - tall - 2, 2, 2, MINT2);
-      r2(24 + wide + sway, foot2 - tall - 3, 2, 2, GREEN2);
-    }
-  };
-  var SLABS2 = [[44, 48], [40, 44], [36, 40], [32, 36], [-20, 32]];
-  var buildsUp2 = (t) => {
-    if (t >= 27) return him3({ squash: paint2.isCoarse ? 0 : 2 * arc3(t, 31, 37), look: t < 31 ? "shut" : "open" });
-    SLABS2.forEach(([top, low], i) => {
-      const near3 = along2(t, i * 5, i * 5 + 4);
-      if (near3 === 0) return;
-      const off = Math.round(-8 * (1 - near3 * near3));
-      paint2.drop += off;
-      within2(-12, top, 84, low, () => him3({ look: "shut" }));
-      paint2.drop -= off;
-    });
-  };
-  var BOX3 = { side: "#c49a66", lid: "#a5784a", print: "#8f6a41" };
-  var isDelivered2 = (t) => {
-    const up = 18 * ease3(t, 0, 7) * (1 - ease3(t, 42, 51));
-    const rim = 48 - up;
-    if (t >= 22) {
-      const down = Math.round(hidden2() * (1 - ease3(t, 22, 29)) - 9 * ease3(t, 26, 30) * (1 - ease3(t, 42, 50)));
-      const how = { down, squash: 2 * arc3(t, 29, 35) + 2 * arc3(t, 49, 55), look: t < 40 ? "happy" : "open" };
-      if (up === 0) him3(how);
-      else {
-        within2(-12, -40, 84, Math.round(rim) - down, () => him3(how));
-        dress2();
-      }
-    }
-    if (up === 0) return;
-    const shake = t > 9 && t < 20 ? Math.round(Math.sin(t * 1.7) * 1.4) : 0;
-    if (t >= 21) [3, 38].forEach((x) => r2(x, rim - 1, 7, 2, BOX3.lid));
-    else r2(9 + shake, rim - 1, 30, 1, BOX3.lid);
-    r2(10 + shake, rim, 28, up, BOX3.side);
-    r2(10 + shake, rim, 28, 2, BOX3.lid);
-    r2(22 + shake, rim, 4, 7, PAPER2);
-    r2(14 + shake, rim + 11, 5, 1, BOX3.print);
-    r2(14 + shake, rim + 13, 3, 1, BOX3.print);
-  };
-  var LONG2 = 0.4;
-  var ARRIVE2 = {
-    id: "arrive",
-    title: "Turning up",
-    when: "When a session starts, or is switched on again",
-    mayBeNone: true,
-    without: "He is simply there.",
-    turns: [
-      { id: "climb", name: "Climbs up", lasts: 51, draw: climbsUp2 },
-      { id: "drop", name: "Drops in", lasts: 29, still: 11, draw: dropsIn2 },
-      { id: "switch", name: "Switches on", lasts: 30, still: 11, draw: switchesOn2 },
-      { id: "lift", name: "Comes up in a lift", lasts: 58, still: 24, share: LONG2, draw: comesInALift2 },
-      { id: "wave", name: "Pops up and waves", lasts: 40, still: 23, draw: popsUpAndWaves2 },
-      { id: "spring", name: "Springs up", lasts: 44, still: 8, draw: springsUp2 },
-      { id: "sprout", name: "Sprouts", lasts: 55, still: 34, share: LONG2, draw: sprouts2 },
-      { id: "build", name: "Builds up", lasts: 39, still: 17, draw: buildsUp2 },
-      { id: "parcel", name: "Is delivered", lasts: 57, still: 32, share: LONG2, draw: isDelivered2 }
-    ]
-  };
-  var ARRIVALS2 = ARRIVE2.turns;
-  var nextArrival2 = (last2, chosen = {}) => pickPlace2(ARRIVE2, chosen, typeof last2 === "number" ? ARRIVALS2[last2]?.id : String(last2));
-  var arrive3 = (which, t) => ARRIVALS2[which]?.draw(t);
 
   // vendor/busy-clawd/hooks/idles.ts
   var OWN2 = 20;
@@ -10917,29 +10374,29 @@
   var during3 = (t, from, to, soft3 = 4) => ease3(t, from, from + soft3) - ease3(t, to - soft3, to);
   var wave3 = (t, period) => Math.sin(t / period * Math.PI * 2);
   var isIn3 = (t, from, to) => t >= from && t < to;
-  var him4 = ({ look = "open", ex = 0, ey = 0, left = 0, right = 0, squash: squash3 = 0, lean = 0, dx = 0, feet = [0, 0, 0, 0], slid = [0, 0, 0, 0], shoe, flat = 0, mouth } = {}) => {
+  var him3 = ({ look = "open", ex = 0, ey = 0, left = 0, right = 0, squash: squash3 = 0, lean = 0, dx = 0, feet = [0, 0, 0, 0], slid = [0, 0, 0, 0], shoe, flat = 0, mouth } = {}) => {
     const { into: into2 } = paint2;
-    const at3 = (dx + lean) * into2;
+    const at4 = (dx + lean) * into2;
     const give = Math.round(squash3 * into2);
-    [2, 6, 16, 20].forEach((q, i) => {
-      const x = 12 + dx * into2 + q + Math.round((slid[i] ?? 0) * into2);
+    [2, 6, 16, 20].forEach((q2, i) => {
+      const x = 12 + dx * into2 + q2 + Math.round((slid[i] ?? 0) * into2);
       const up = Math.round((feet[i] ?? 0) * into2);
-      if (paint2.isCoarse) return up < 2 ? r2(12 + at3 + q, 43, 2, 5, CLAY2) : void 0;
+      if (paint2.isCoarse) return up < 2 ? r2(12 + at4 + q2, 43, 2, 5, CLAY2) : void 0;
       r2(x, 43, 2, 5 - up, CLAY2);
       shoe?.(x, up);
     });
     const lies2 = flat * into2;
     const to = (stands, down) => stands + (down - stands) * lies2;
     const top = Math.round(to(28 + give, 40));
-    if (lies2 > 0.5) [41, 45].forEach((y) => r2(36 + at3, y, (lies2 - 0.5) * 12, 2, CLAY2));
-    stub2(8 + at3, to(36 - left * into2 + give, 44));
-    stub2(to(35, 29) + at3, to(36 - right * into2 + give, 44), true);
-    body2(12 + at3, top, Math.round(to(44, 48)) - top);
+    if (lies2 > 0.5) [41, 45].forEach((y) => r2(36 + at4, y, (lies2 - 0.5) * 12, 2, CLAY2));
+    stub2(8 + at4, to(36 - left * into2 + give, 44));
+    stub2(to(35, 29) + at4, to(36 - right * into2 + give, 44), true);
+    body2(12 + at4, top, Math.round(to(44, 48)) - top);
     if (mouth !== void 0 && dressed3.isCovered !== true) {
       const [size, y] = mouth;
       r2(24 - size / 2, dressed3.mouth === void 0 ? y : 28 + give + dressed3.mouth - size, size, size, INK2);
     }
-    if (look !== "none" && !(paint2.isCoarse && lies2 > 0.5 && look === "shut")) eyes2(16 + at3 + (paint2.isCoarse ? Math.max(-2, Math.min(2, ex)) : ex) * into2, top + 4 - Math.round(2 * lies2) + ey * into2, into2 < 0.5 ? "open" : look, 14);
+    if (look !== "none" && !(paint2.isCoarse && lies2 > 0.5 && look === "shut")) eyes2(16 + at4 + (paint2.isCoarse ? Math.max(-2, Math.min(2, ex)) : ex) * into2, top + 4 - Math.round(2 * lies2) + ey * into2, into2 < 0.5 ? "open" : look, 14);
   };
   var thing2 = (draw2, away = 24) => {
     const { drop } = paint2;
@@ -11000,9 +10457,9 @@
       r2(outer, top, 4, 3 * STEP, SHELL);
     });
     if (closes <= 0) return;
-    if (dressed3.hat !== void 0) return [x, x + 20].forEach((q) => r2(q, y, 4, STEP, SHELL));
+    if (dressed3.hat !== void 0) return [x, x + 20].forEach((q2) => r2(q2, y, 4, STEP, SHELL));
     const long = 2 + 4 * Math.round(3 * Math.min(1, closes));
-    [x - 4, x + 24].forEach((q) => r2(q, y, 4, STEP, SHELL));
+    [x - 4, x + 24].forEach((q2) => r2(q2, y, 4, STEP, SHELL));
     r2(x - 2, y - STEP, long, STEP, SHELL);
     r2(x + 26 - long, y - STEP, long, STEP, SHELL);
   };
@@ -11011,7 +10468,7 @@
     const nods2 = isIn3(t, 9, 73) && paint2.into === 1 && wave3(t - 9, 7) > 0.2;
     const down = nods2 ? STEP : 0;
     lettingGo(during3(t, 0, 84, 4) * paint2.into, BESIDE_HIM, () => {
-      him4({ look: "none", squash: down });
+      him3({ look: "none", squash: down });
       if (isIn3(t, 8, 75)) eyes2(17, 32 + down, "shut", 12);
       else eyes2(16, 32 + down, "open", 14);
     });
@@ -11024,15 +10481,15 @@
     within2(x, 0, x + 24, 48, () => dressed3.face?.(left + turned, y, gap3));
     const [from, to] = dressed3.view ?? [0, 24];
     [left, left + gap3].forEach((eye) => {
-      const at3 = eye + turned;
-      if (at3 >= x + Math.max(1, from) && at3 <= x - 2 + Math.min(23, to)) r2(at3, y, 2, 4, INK2);
+      const at4 = eye + turned;
+      if (at4 >= x + Math.max(1, from) && at4 <= x - 2 + Math.min(23, to)) r2(at4, y, 2, 4, INK2);
     });
   };
   var turning2 = (slide, pose = {}) => {
     const dx = Math.round((pose.dx ?? 0) * paint2.into);
     const high = 32 + Math.round((pose.squash ?? 0) * paint2.into);
     paint2.turned = Math.round(slide);
-    him4({ ...pose, look: "none" });
+    him3({ ...pose, look: "none" });
     turnedFace2(12 + dx, 16 + dx, high, 14);
     paint2.turned = 0;
   };
@@ -11123,7 +10580,7 @@
     if (isBehind) wear2();
     const spin = isOff && free > 0 && p >= GLIDES2 ? (p - GLIDES2) / (1 - GLIDES2) : 0;
     if (spin > 0) turning2((spin < 0.5 ? spin * 48 : (spin - 1) * 48) * faces * paint2.into, it);
-    else him4(it);
+    else him3(it);
     if (!isBehind) wear2();
     const wide = Math.round(4 * has);
     if (wide === 0) return;
@@ -11168,7 +10625,7 @@
       });
     }
     const gone = Math.min((t - (hasNote() ? TRIPS2 : LANDS4 - 2)) / FALLS2, 1 - ease3(t, GETS_UP2 + 2, GETS_UP2 + 7));
-    lettingGo(gone * paint2.into, 10 + dx * paint2.into, () => him4({
+    lettingGo(gone * paint2.into, 10 + dx * paint2.into, () => him3({
       dx,
       ex,
       ey: isStumbling ? paint2.isCoarse ? 0 : 2 : isIn3(t, 69, 75) ? 3 : isIn3(t, 81, 105) ? -1 : 0,
@@ -11189,8 +10646,8 @@
     }
   };
   var IDLES2 = [
-    { id: "around", name: "Looks around", lasts: 36, still: 8, draw: (t) => him4({ ex: isIn3(t, 3, 13) ? -3 : isIn3(t, 17, 30) ? 3 : 0, look: isIn3(t, 14, 16) ? "shut" : "open" }) },
-    { id: "box", name: "Looks at the message box", lasts: 30, draw: (t) => him4({ ey: 3 * during3(t, 2, 26), look: isIn3(t, 13, 15) ? "shut" : "open" }) },
+    { id: "around", name: "Looks around", lasts: 36, still: 8, draw: (t) => him3({ ex: isIn3(t, 3, 13) ? -3 : isIn3(t, 17, 30) ? 3 : 0, look: isIn3(t, 14, 16) ? "shut" : "open" }) },
+    { id: "box", name: "Looks at the message box", lasts: 30, draw: (t) => him3({ ey: 3 * during3(t, 2, 26), look: isIn3(t, 13, 15) ? "shut" : "open" }) },
     {
       id: "yawn",
       name: "Yawns",
@@ -11198,7 +10655,7 @@
       lasts: 34,
       draw: (t) => {
         const open = during3(t, 4, 26, 7);
-        him4({ look: open > 0.25 ? "shut" : "open", squash: -1.6 * open, left: 2 * open, right: 2 * open, mouth: [Math.round(open * paint2.into * 5), 37 - open * 1.5] });
+        him3({ look: open > 0.25 ? "shut" : "open", squash: -1.6 * open, left: 2 * open, right: 2 * open, mouth: [Math.round(open * paint2.into * 5), 37 - open * 1.5] });
       }
     },
     {
@@ -11208,11 +10665,11 @@
       lasts: 36,
       draw: (t) => {
         const up = during3(t, 3, 30, 8);
-        him4({ look: up > 0.4 ? "shut" : "open", squash: -2.6 * up, left: 9 * up, right: 9 * up, lean: isIn3(t, 13, 21) ? wave3(t - 13, 8) : 0 });
+        him3({ look: up > 0.4 ? "shut" : "open", squash: -2.6 * up, left: 9 * up, right: 9 * up, lean: isIn3(t, 13, 21) ? wave3(t - 13, 8) : 0 });
       }
     },
-    { id: "tap", name: "Taps his foot", lasts: 40, still: 18, draw: (t) => him4({ feet: [0, 0, 0, isIn3(t, 4, 36) && Math.floor(t / 2) % 2 === 1 ? 2 : 0], ex: isIn3(t, 12, 28) ? 2 : 0 }) },
-    { id: "sway", name: "Sways", isInApp: true, lasts: 48, still: 18, draw: (t) => him4({ lean: 2 * wave3(t, 24), look: isIn3(t, 6, 42) ? "shut" : "open" }) },
+    { id: "tap", name: "Taps his foot", lasts: 40, still: 18, draw: (t) => him3({ feet: [0, 0, 0, isIn3(t, 4, 36) && Math.floor(t / 2) % 2 === 1 ? 2 : 0], ex: isIn3(t, 12, 28) ? 2 : 0 }) },
+    { id: "sway", name: "Sways", isInApp: true, lasts: 48, still: 18, draw: (t) => him3({ lean: 2 * wave3(t, 24), look: isIn3(t, 6, 42) ? "shut" : "open" }) },
     {
       id: "hum",
       name: "Hums a tune",
@@ -11220,14 +10677,14 @@
       lasts: 56,
       still: 24,
       draw: (t) => {
-        him4({ look: isIn3(t, 5, 50) ? "shut" : "open", squash: isIn3(t, 4, 50) ? Math.max(0, wave3(t, 6)) : 0 });
+        him3({ look: isIn3(t, 5, 50) ? "shut" : "open", squash: isIn3(t, 4, 50) ? Math.max(0, wave3(t, 6)) : 0 });
         [6, 20, 34].forEach((from, i) => {
           const u = t - from;
           if (u > 0 && u < 20 && paint2.into > 0.5) note2(41 + i * 3 + wave3(u, 12), 30 - u * 0.65, u > 1.5 && u < 18.5 && paint2.into === 1);
         });
       }
     },
-    { id: "wave", name: "Waves", lasts: 30, still: 16, draw: (t) => him4({ look: isIn3(t, 4, 26) ? "happy" : "open", right: 7 * during3(t, 2, 27) + (isIn3(t, 6, 23) ? 2 * wave3(t, 5) : 0) }) },
+    { id: "wave", name: "Waves", lasts: 30, still: 16, draw: (t) => him3({ look: isIn3(t, 4, 26) ? "happy" : "open", right: 7 * during3(t, 2, 27) + (isIn3(t, 6, 23) ? 2 * wave3(t, 5) : 0) }) },
     {
       id: "coffee",
       name: "Has a coffee",
@@ -11235,7 +10692,7 @@
       draw: (t) => {
         const has = during3(t, 0, 78, 5);
         const sip = during3(t, 18, 34, 6) + during3(t, 50, 64, 6);
-        him4({ look: sip > 0.7 ? "shut" : "open", right: sip - has });
+        him3({ look: sip > 0.7 ? "shut" : "open", right: sip - has });
         const x = HELD - sip * SIPS_BY;
         const y = 48 - has * 13 - sip;
         thing2(() => {
@@ -11249,7 +10706,7 @@
       lasts: 100,
       draw: (t) => {
         const y = 49 - 9 * during3(t, 0, 98, 6);
-        lettingGo(during3(t, 0, 98, 6) * paint2.into, BESIDE_HIM, () => him4({ ey: isIn3(t, 2, 96) && !paint2.isCoarse ? 1 : 0, ex: isIn3(t, 2, 96) ? Math.round(wave3(t, 26) * 2) : 0 }));
+        lettingGo(during3(t, 0, 98, 6) * paint2.into, BESIDE_HIM, () => him3({ ey: isIn3(t, 2, 96) && !paint2.isCoarse ? 1 : 0, ex: isIn3(t, 2, 96) ? Math.round(wave3(t, 26) * 2) : 0 }));
         if (paint2.isCoarse) {
           return thing2(() => {
             dotted(12, y, ["hhbbbssbbbhh", "..bbbssbbb.."], { b: BLUE2, s: SPINE, h: HAND2 });
@@ -11288,7 +10745,7 @@
         const x = 66 - come * 43 - go * 26 + wave3(t, 13) * flutter;
         const y = -7 + come * (31 - tall) - go * (33 - tall) + wave3(t, 9) * flutter;
         const isResting = come >= 1 && go <= 0 && paint2.into === 1;
-        him4({ ex: isIn3(t, 1, 97) && x > 34 ? 3 : 0, ey: isIn3(t, 1, 97) ? -2 : 0, look: isIn3(t, 46, 60) ? "happy" : "open" });
+        him3({ ex: isIn3(t, 1, 97) && x > 34 ? 3 : 0, ey: isIn3(t, 1, 97) ? -2 : 0, look: isIn3(t, 46, 60) ? "happy" : "open" });
         const wing = Math.floor((t + 9 * (1 - paint2.into)) / (isResting ? 6 : 1.5)) % 2 === 0 ? 2 : 1;
         if (paint2.isCoarse) {
           const isThere = come > 0.97 && go < 0.03;
@@ -11307,7 +10764,7 @@
       lasts: 96,
       draw: (t) => {
         const down = Math.round(4 * during3(t, 2, 92, 7) * paint2.into);
-        if (down === 0) return him4();
+        if (down === 0) return him3();
         legs2(12, 44);
         stub2(8, 35 + down);
         stub2(35, 35 + down, true);
@@ -11330,7 +10787,7 @@
         const isWalking = isIn3(t, 3, 27) || isIn3(t, 49, 73);
         const step3 = paint2.into < 1 && dx !== 0 ? Math.floor(paint2.into * 8) % 2 : isWalking ? Math.floor(t / 2) % 2 : -1;
         const up = (side) => step3 === side ? 2 : 0;
-        him4({ dx, ex: way * (isIn3(t, 1, 30) ? -3 : isIn3(t, 46, 75) ? 3 : 0), feet: [up(0), up(1), up(0), up(1)] });
+        him3({ dx, ex: way * (isIn3(t, 1, 30) ? -3 : isIn3(t, 46, 75) ? 3 : 0), feet: [up(0), up(1), up(0), up(1)] });
       }
     },
     {
@@ -11342,7 +10799,7 @@
       draw: (t) => {
         const breath = ease3(t, 3, 17) - ease3(t, 17.5, 18.5);
         const burst = ease3(t, 17.5, 18.5) - ease3(t, 19, 23);
-        him4({ look: isIn3(t, 7, 23) || isIn3(t, 28, 30) ? "shut" : "open", squash: -1.6 * breath + 3 * burst, lean: -2 * breath + 2 * burst });
+        him3({ look: isIn3(t, 7, 23) || isIn3(t, 28, 30) ? "shut" : "open", squash: -1.6 * breath + 3 * burst, lean: -2 * breath + 2 * burst });
         if (isIn3(t, 18, 27) && paint2.into > 0.5 && dressed3.isSealed !== true) times2(4, (i) => r2(40 + (t - 18) * (1 + i * 0.35), 36 + (i - 1.5) * (t - 17) * 0.4, 1, 1, PALE3));
       }
     },
@@ -11353,7 +10810,7 @@
       lasts: 56,
       draw: (t) => {
         const up = during3(t, 3, 52, 6);
-        him4({ feet: [3 * up, 3 * up, 0, 0], lean: 2 * up + during3(t, 9, 46) * wave3(t - 11, 11), left: 3 * up + up * wave3(t, 11), right: 3 * up - up * wave3(t, 11), ey: up > 0.5 ? 1 : 0 });
+        him3({ feet: [3 * up, 3 * up, 0, 0], lean: 2 * up + during3(t, 9, 46) * wave3(t - 11, 11), left: 3 * up + up * wave3(t, 11), right: 3 * up - up * wave3(t, 11), ey: up > 0.5 ? 1 : 0 });
       }
     },
     {
@@ -11366,12 +10823,12 @@
         const has = during3(t, 0, 72, 4);
         const y = 45 - 13 * 4 * p * (1 - p) * has;
         const isAt = isIn3(t, 1, 71);
-        him4({ ex: isAt ? 3 : 0, ey: isAt && y > 38 ? 2 : 0, right: (isIn3(p, 0.3, 0.7) ? 1 : -2) * has });
+        him3({ ex: isAt ? 3 : 0, ey: isAt && y > 38 ? 2 : 0, right: (isIn3(p, 0.3, 0.7) ? 1 : -2) * has });
         if (paint2.isCoarse) return thing2(() => dotted(44 + 14 * (1 - has), 36 - (45 - y) * 1.25 + 14 * (1 - during3(t, 0, 72, 2)), [".rrrr.", "rrkrrr", ".rrrr."], { r: RED2, k: PINK2 }));
         thing2(() => {
-          const at3 = 3.5 * (1 - during3(t, 0, 72, 2));
-          r2(42 + 14 * (1 - has), y + at3, 3, 3, RED2);
-          r2(42 + 14 * (1 - has), y + at3, 1, 1, PINK2);
+          const at4 = 3.5 * (1 - during3(t, 0, 72, 2));
+          r2(42 + 14 * (1 - has), y + at4, 3, 3, RED2);
+          r2(42 + 14 * (1 - has), y + at4, 1, 1, PINK2);
         });
       }
     },
@@ -11384,7 +10841,7 @@
         const tall = Math.round(9 * ease3(t, 6, 60) * (1 - ease3(t, 98, 109)) * paint2.into);
         const isAt = isIn3(t, 2, 108);
         const isGlad = isIn3(t, 66, 90);
-        him4({ ex: isGlad ? 2 : isAt ? 3 : 0, ey: isIn3(t, 10, 60) ? 2 : isAt ? 1 : 0, look: isGlad ? "happy" : "open" });
+        him3({ ex: isGlad ? 2 : isAt ? 3 : 0, ey: isIn3(t, 10, 60) ? 2 : isAt ? 1 : 0, look: isGlad ? "happy" : "open" });
         if (paint2.isCoarse) {
           const grown = GROWS[Math.min(GROWS.length, Math.ceil(tall * GROWS.length / 9)) - 1];
           return grown && dotted(48, 48 - STEP * grown.length, grown, { g: GREEN2, y: GOLD2 });
@@ -11417,7 +10874,7 @@
         const { hat: hat5 } = dressed3;
         const has = hat5?.isOnEars !== true;
         if (has && on < 1) headphones2();
-        him4({ look: isIn3(t, 7, 77) ? "shut" : "open", squash: nod, feet: [0, 0, 0, nod > 0.7 ? 1 : 0] });
+        him3({ look: isIn3(t, 7, 77) ? "shut" : "open", squash: nod, feet: [0, 0, 0, nod > 0.7 ? 1 : 0] });
         if (!has || on < 1) return;
         headphones2();
         hat5?.draw(hat5.x, hat5.y);
@@ -11434,7 +10891,7 @@
         const isDown = fall >= 1;
         const tall = landsOn(11, 15);
         const side = dressed3.hat === void 0 ? 1 : -1;
-        him4({ ey: isIn3(t, 1, 34) ? -2 : 0, ex: t < 34 ? Math.round(wave3(t, 18) * 2) : isIn3(t, 58, 80) ? 3 * side : 0, lean: isIn3(t, 52, 60) ? wave3(t, 4) : 0, look: isIn3(t, 37, 40) ? "shut" : "open" });
+        him3({ ey: isIn3(t, 1, 34) ? -2 : 0, ex: t < 34 ? Math.round(wave3(t, 18) * 2) : isIn3(t, 58, 80) ? 3 * side : 0, lean: isIn3(t, 52, 60) ? wave3(t, 4) : 0, look: isIn3(t, 37, 40) ? "shut" : "open" });
         const x = 23 + slip2 * (side > 0 ? 18 : -20) + (isDown ? 0 : wave3(t, 18) * 6 * (1 - slip2));
         if (paint2.isCoarse) {
           const [along4, down] = [Math.min(1, slip2 / 0.4), Math.max(0, (slip2 - 0.4) / 0.6)];
@@ -11458,7 +10915,7 @@
         const seen = paint2.isCoarse ? 13 : 9;
         const under = ((19 + tall) * during3(t, 2, 56, 6) - (seen + tall) * during3(t, 14, 46, 6)) * paint2.into;
         paint2.drop += under;
-        him4({ ex: isIn3(t, 18, 28) ? -3 : isIn3(t, 31, 42) ? 3 : 0, look: isIn3(t, 28, 31) ? "shut" : "open" });
+        him3({ ex: isIn3(t, 18, 28) ? -3 : isIn3(t, 31, 42) ? 3 : 0, look: isIn3(t, 28, 31) ? "shut" : "open" });
         paint2.drop -= under;
       }
     },
@@ -11466,7 +10923,7 @@
       id: "scratch",
       name: "Scratches his head",
       lasts: 36,
-      draw: (t) => him4({ right: 9 * during3(t, 2, 32) + (isIn3(t, 7, 27) ? paint2.isCoarse ? 2 * Math.sign(wave3(t, 6)) - 2 : 1.5 * wave3(t, 3) : 0), ex: isIn3(t, 5, 28) ? 2 : 0, ey: isIn3(t, 5, 28) ? -2 : 0 })
+      draw: (t) => him3({ right: 9 * during3(t, 2, 32) + (isIn3(t, 7, 27) ? paint2.isCoarse ? 2 * Math.sign(wave3(t, 6)) - 2 : 1.5 * wave3(t, 3) : 0), ex: isIn3(t, 5, 28) ? 2 : 0, ey: isIn3(t, 5, 28) ? -2 : 0 })
     },
     {
       id: "turn",
@@ -11488,7 +10945,7 @@
         const size = Math.round((1 + 8 * ease3(t, 8, 40)) * paint2.into);
         const isPopped = t >= 42;
         const mouth = dressed3.mouth === void 0 ? 40 : 26 + dressed3.mouth;
-        him4({ ey: isIn3(t, 14, 42) ? 1 : 0, look: isIn3(t, 42, 46) || isIn3(t, 50, 52) ? "shut" : "open" });
+        him3({ ey: isIn3(t, 14, 42) ? 1 : 0, look: isIn3(t, 42, 46) || isIn3(t, 50, 52) ? "shut" : "open" });
         if (dressed3.isSealed === true) return;
         if (isIn3(t, 7, 42)) {
           r2(24 - size / 2, mouth - size / 2, size, size, PINK2);
@@ -11505,7 +10962,7 @@
         const sweep3 = isIn3(t, 10, 70) ? wave3(t, 10) * 3 : 0;
         const y = 48 - 21 * has;
         const isAt = isIn3(t, 2, 76);
-        him4({ ex: isAt ? 3 : 0, ey: isAt ? 2 : 0, right: has });
+        him3({ ex: isAt ? 3 : 0, ey: isAt ? 2 : 0, right: has });
         if (paint2.isCoarse) thing2(() => {
           const stick2 = 2 * Math.round(23 + sweep3 / 2);
           dotted(stick2 - 2, y - 3, [".s.", ".s.", ".s.", ".s.", "yyy", "yyy"], { s: STICK, y: GOLD2 });
@@ -11530,11 +10987,212 @@
       still: 16,
       draw: (t) => {
         const cold = during3(t, 3, 40, 5);
-        him4({ lean: 1.5 * wave3(t, 2.5) * cold, squash: 1.6 * cold, left: 3 * cold, right: 3 * cold, look: isIn3(t, 6, 36) ? "shut" : "open" });
+        him3({ lean: 1.5 * wave3(t, 2.5) * cold, squash: 1.6 * cold, left: 3 * cold, right: 3 * cold, look: isIn3(t, 6, 36) ? "shut" : "open" });
       }
     }
   ];
   var IDLE2 = { id: "idle", title: "Waiting for you", when: "Now and then, while there is nothing to do", mayBeNone: true, without: "He just stands there.", turns: IDLES2 };
+
+  // vendor/busy-clawd/hooks/repertoire.ts
+  var fits = (isInTerminal = false) => ({ isInApp }) => !isInTerminal || isInApp !== true;
+  var keyOf2 = (kind, turn) => `${kind.id}/${turn.id}`;
+  var restOf3 = (kind) => `${kind.id}/*`;
+  var comes2 = (turn) => turn.isExtra !== true;
+  var isOnElse2 = (kind, turn, chosen) => chosen[restOf3(kind)] ?? comes2(turn);
+  var isTicked2 = (kind, turn, chosen) => chosen[keyOf2(kind, turn)] ?? isOnElse2(kind, turn, chosen);
+  var firstOf2 = (turns) => turns.find(comes2) ?? turns[0];
+  var tickedOf2 = (kind, chosen) => {
+    const ticked = kind.turns.filter((turn) => turn.isGone !== true && isTicked2(kind, turn, chosen));
+    return ticked.length > 0 || kind.mayBeNone === true ? ticked : kind.turns.filter((turn) => turn === firstOf2(kind.turns));
+  };
+  var asItCame2 = (kind, chosen) => Object.fromEntries(Object.entries(chosen).filter(([key2]) => !key2.startsWith(`${kind.id}/`)));
+  var tick3 = (kind, turn, chosen) => {
+    const isOn2 = !isTicked2(kind, turn, chosen);
+    if (!isOn2 && kind.mayBeNone !== true && tickedOf2(kind, chosen).length === 1) return chosen;
+    const { [keyOf2(kind, turn)]: _, ...others } = chosen;
+    const next2 = isOn2 === isOnElse2(kind, turn, chosen) ? others : { ...others, [keyOf2(kind, turn)]: isOn2 };
+    return kind.turns.every((one) => isTicked2(kind, one, next2) === comes2(one)) ? asItCame2(kind, next2) : next2;
+  };
+  var pick4 = (kind, chosen, last2, can = () => true, random = Math.random) => {
+    const able = kind.turns.filter((turn) => turn.isGone !== true && can(turn));
+    const ticked = able.filter((turn) => isTicked2(kind, turn, chosen));
+    if (ticked.length === 0) return kind.mayBeNone === true ? void 0 : firstOf2(able);
+    const others = ticked.filter(({ id }) => id !== last2);
+    const from = others.length > 0 ? others : ticked;
+    if (from.length === 1) return from[0];
+    const alike = (list3, share) => list3.filter((one) => (one.share ?? 1) === share).length;
+    const chances = from.map(({ share = 1 }) => share * alike(ticked, share) / alike(from, share));
+    let at4 = random() * chances.reduce((sum, chance) => sum + chance, 0);
+    return from.find((_, i) => (at4 -= chances[i] ?? 0) < 0) ?? from[from.length - 1];
+  };
+  var pickPlace2 = (kind, ...rest) => {
+    const turn = pick4(kind, ...rest);
+    return turn && kind.turns.indexOf(turn);
+  };
+  var chosenFrom2 = (kept) => typeof kept === "object" && kept !== null && !Array.isArray(kept) ? Object.fromEntries(Object.entries(kept).filter((one) => typeof one[1] === "boolean").slice(0, 500)) : {};
+
+  // vendor/busy-clawd/hooks/arrivals.ts
+  var arc3 = (t, from, to) => t <= from || t >= to ? 0 : Math.sin((t - from) / (to - from) * Math.PI);
+  var along2 = (t, from, to) => Math.min(1, Math.max(0, (t - from) / (to - from)));
+  var tallest2 = () => dressed3.hat?.tall ?? 0;
+  var hidden2 = () => 20 + tallest2();
+  var him4 = ({ down = 0, squash: squash3 = 0, arms = 0, wave: wave5 = 0, look = "open", ex = 0, ey = 0 } = {}) => {
+    paint2.drop += down;
+    legs2(12, 44);
+    stub2(8, 36 - arms + squash3);
+    stub2(35, 36 - arms - wave5 + squash3, true);
+    body2(12, 28 + squash3, 16 - squash3);
+    eyes2(16 + ex, 32 + squash3 + ey, look, 14);
+    paint2.drop -= down;
+  };
+  var popsUp2 = (t) => ({ down: hidden2() * (1 - ease3(t, 0, 7)) - 4 * arc3(t, 5, 13), squash: 3 * arc3(t, 12, 18) });
+  var PEEKING2 = 11;
+  var climbsUp2 = (t) => {
+    const grip = 3 * ease3(t, 0, 4) * (1 - along2(t, 33, 36));
+    if (t >= 9) {
+      const hop = 3 * arc3(t, 34, 43);
+      const down = t < 32 ? hidden2() - (hidden2() - PEEKING2) * ease3(t, 9, 14) : PEEKING2 * (1 - ease3(t, 32, 39)) - hop;
+      const squash3 = 3 * arc3(t, 42, 49) + 1.5 * arc3(t, 28, 33);
+      const [ex, look] = [t >= 16 && t < 22 ? -3 : t >= 24 && t < 30 ? 3 : 0, t >= 22 && t < 24 ? "shut" : "open"];
+      if (t > 33) him4({ down, squash: squash3, arms: hop, ex, look });
+      else {
+        paint2.drop += down;
+        body2(12, 28 + squash3, 16 - squash3);
+        eyes2(16 + ex, 32 + squash3, look, 14);
+        paint2.drop -= down;
+      }
+    }
+    if (grip > 0) [6, 37].forEach((x) => r2(x, 48 - grip, 5, 3, HAND2));
+  };
+  var dropsIn2 = (t) => {
+    him4({ down: t < 9 ? -50 * (1 - along2(t, 0, 9) ** 2) : -5 * arc3(t, 14, 22), squash: 6 * arc3(t, 8, 15) + 2.5 * arc3(t, 21, 27), arms: t < 9 ? 5 : 0, look: t >= 9 && t < 15 ? "shut" : "open" });
+    const late2 = t - 9;
+    if (late2 < 0 || late2 > 7) return;
+    for (const side of [-1, 1]) {
+      r2(24 + side * (17 + late2 * 1.3) - 1, 46 - late2 * 0.35, late2 < 3 ? 2 : 1, late2 < 3 ? 2 : 1, LINE3);
+      r2(24 + side * (14 + late2 * 0.7) - 1, 44 - late2 * 0.7, 1, 1, LINE3);
+    }
+  };
+  var switchesOn2 = (t) => {
+    if (t < 8) {
+      const wide = 2 + 30 * ease3(t, 2, 7);
+      return r2(24 - wide / 2, 36, wide, 1, PAPER2);
+    }
+    const open = ease3(t, 8, 14);
+    const [top, low] = [36 - (8 + tallest2()) * open, 37 + 11 * open];
+    within2(-12, top, 84, low, () => him4({ look: t < 21 || t >= 25 && t < 27 ? "shut" : "open" }));
+    if (open < 1) [top, low - 1].forEach((y) => r2(8, y, 32, 1, PAPER2));
+  };
+  var comesInALift2 = (t) => {
+    const up = ease3(t, 0, 12) * (1 - ease3(t, 44, 56));
+    const [low, open] = [44 * (1 - up), ease3(t, 18, 27)];
+    const lift3 = (draw2) => {
+      paint2.drop += low;
+      draw2();
+      paint2.drop -= low;
+    };
+    lift3(() => {
+      r2(2, 4, 44, 44, GRAY2);
+      r2(5, 9, 38, 39, INK2);
+      r2(20, paint2.isCoarse ? 4 : 5, 8, paint2.isCoarse ? 5 : 2, t < 13 ? RED2 : GREEN2);
+    });
+    const door = Math.round(19 * (1 - open));
+    if (door === 0) him4({ look: t >= 29 && t < 31 ? "shut" : "open", arms: 4 * arc3(t, 32, 42) });
+    else within2(5 + door, -20, 43 - door, 60, () => him4());
+    if (door > 0) {
+      lift3(() => {
+        r2(5, 9, door, 39, PALE3);
+        r2(43 - door, 9, door, 39, PALE3);
+        if (door > 2) [4 + door, 43 - door].forEach((x) => r2(x, 9, 1, 39, LINE3));
+      });
+    }
+  };
+  var popsUpAndWaves2 = (t) => {
+    const up = ease3(t, 13, 17) * (1 - ease3(t, 34, 38));
+    him4({ ...popsUp2(t), wave: up * (9 + 1.5 * Math.sin((t - 15) * 0.9)), look: up > 0.5 ? "happy" : "open" });
+  };
+  var springsUp2 = (t) => {
+    const x = paint2.isCoarse && t >= 33.75 ? 0 : (hidden2() + 1) * Math.exp(-t / 12) * Math.cos(Math.PI * t / 7.5);
+    const up = x < 0 ? Math.min(11, -x) : 0;
+    if (up > 1) for (let y = 0; y < up + 1; y += 2) r2(19 + y / 2 % 2 * 2, 47 - y, 8, 1, y % 4 === 0 ? GRAY2 : LINE3);
+    him4({ down: t <= 7 && x > 0 ? x : -up, squash: t > 7 && x > 0 ? Math.min(6, x) : 0, arms: Math.min(6, up * 0.8), look: up > 5 ? "happy" : "open" });
+  };
+  var sprouts2 = (t) => {
+    const down = hidden2() * (1 - ease3(t, 22, 31)) - 3 * arc3(t, 28, 38);
+    const squash3 = 2.5 * arc3(t, 37, 43);
+    const small3 = 1 - ease3(t, 47, 53);
+    if (t > 21) him4({ down, squash: squash3, ey: t > 38 && t < 47 ? -2 : 0, look: t > 45 && t < 48 ? "shut" : "open" });
+    const foot2 = t > 21 ? Math.min(48, 28 + squash3 - tallest2() + down) : 48;
+    const tall = 7 * ease3(t, 0, 7) * small3;
+    if (tall < 1) return;
+    const sway = t > 12 && t < 23 ? Math.round(Math.sin(t * 0.9) * 1.2) : 0;
+    r2(23, foot2 - tall, 2, tall, GREEN2);
+    const wide = Math.round(5 * ease3(t, 6, 12) * small3);
+    if (wide < 1) return;
+    r2(23 - wide + sway, foot2 - tall - 1, wide, 2, MINT2);
+    r2(25 + sway, foot2 - tall - 2, wide, 2, GREEN2);
+    if (wide > 3 && !paint2.isCoarse) {
+      r2(22 - wide + sway, foot2 - tall - 2, 2, 2, MINT2);
+      r2(24 + wide + sway, foot2 - tall - 3, 2, 2, GREEN2);
+    }
+  };
+  var SLABS2 = [[44, 48], [40, 44], [36, 40], [32, 36], [-20, 32]];
+  var buildsUp2 = (t) => {
+    if (t >= 27) return him4({ squash: paint2.isCoarse ? 0 : 2 * arc3(t, 31, 37), look: t < 31 ? "shut" : "open" });
+    SLABS2.forEach(([top, low], i) => {
+      const near3 = along2(t, i * 5, i * 5 + 4);
+      if (near3 === 0) return;
+      const off = Math.round(-8 * (1 - near3 * near3));
+      paint2.drop += off;
+      within2(-12, top, 84, low, () => him4({ look: "shut" }));
+      paint2.drop -= off;
+    });
+  };
+  var BOX3 = { side: "#c49a66", lid: "#a5784a", print: "#8f6a41" };
+  var isDelivered2 = (t) => {
+    const up = 18 * ease3(t, 0, 7) * (1 - ease3(t, 42, 51));
+    const rim = 48 - up;
+    if (t >= 22) {
+      const down = Math.round(hidden2() * (1 - ease3(t, 22, 29)) - 9 * ease3(t, 26, 30) * (1 - ease3(t, 42, 50)));
+      const how = { down, squash: 2 * arc3(t, 29, 35) + 2 * arc3(t, 49, 55), look: t < 40 ? "happy" : "open" };
+      if (up === 0) him4(how);
+      else {
+        within2(-12, -40, 84, Math.round(rim) - down, () => him4(how));
+        dress2();
+      }
+    }
+    if (up === 0) return;
+    const shake = t > 9 && t < 20 ? Math.round(Math.sin(t * 1.7) * 1.4) : 0;
+    if (t >= 21) [3, 38].forEach((x) => r2(x, rim - 1, 7, 2, BOX3.lid));
+    else r2(9 + shake, rim - 1, 30, 1, BOX3.lid);
+    r2(10 + shake, rim, 28, up, BOX3.side);
+    r2(10 + shake, rim, 28, 2, BOX3.lid);
+    r2(22 + shake, rim, 4, 7, PAPER2);
+    r2(14 + shake, rim + 11, 5, 1, BOX3.print);
+    r2(14 + shake, rim + 13, 3, 1, BOX3.print);
+  };
+  var LONG2 = 0.4;
+  var ARRIVE2 = {
+    id: "arrive",
+    title: "Turning up",
+    when: "When a session starts, or is switched on again",
+    mayBeNone: true,
+    without: "He is simply there.",
+    turns: [
+      { id: "climb", name: "Climbs up", lasts: 51, draw: climbsUp2 },
+      { id: "drop", name: "Drops in", lasts: 29, still: 11, draw: dropsIn2 },
+      { id: "switch", name: "Switches on", lasts: 30, still: 11, draw: switchesOn2 },
+      { id: "lift", name: "Comes up in a lift", lasts: 58, still: 24, share: LONG2, draw: comesInALift2 },
+      { id: "wave", name: "Pops up and waves", lasts: 40, still: 23, draw: popsUpAndWaves2 },
+      { id: "spring", name: "Springs up", lasts: 44, still: 8, draw: springsUp2 },
+      { id: "sprout", name: "Sprouts", lasts: 55, still: 34, share: LONG2, draw: sprouts2 },
+      { id: "build", name: "Builds up", lasts: 39, still: 17, draw: buildsUp2 },
+      { id: "parcel", name: "Is delivered", lasts: 57, still: 32, share: LONG2, draw: isDelivered2 }
+    ]
+  };
+  var ARRIVALS2 = ARRIVE2.turns;
+  var nextArrival2 = (last2, chosen = {}) => pickPlace2(ARRIVE2, chosen, typeof last2 === "number" ? ARRIVALS2[last2]?.id : String(last2));
+  var arrive3 = (which, t) => ARRIVALS2[which]?.draw(t);
 
   // vendor/busy-clawd/hooks/minis.ts
   var COLLAR7 = 5;
@@ -11609,7 +11267,7 @@
     const [thing3, smallThing] = [find4(ACCESSORIES2, look.accessory), find4(SMALL_ACCESSORIES2, look.accessory)];
     if ([hatOf6, smallHat, clothesOf2, smallClothes, thing3, smallThing].every((one) => one === void 0)) return void 0;
     const arm = clothesOf2?.arm ?? find4(SMALL_SLEEVES2, look.clothes);
-    const line = lineAround2(look.accessory, look.clothes, look.hat);
+    const line2 = lineAround2(look.accessory, look.clothes, look.hat);
     return {
       arm: (x, y, isRight) => onMini2(isRight ? x - 0.5 : x - 1, y, () => arm?.(0, 0, isRight)),
       side: (x, from, shoulder, isRight) => {
@@ -11627,20 +11285,20 @@
         else onMini2(x, top, () => clothesOf2?.body(0, 0, tall));
         dressed3.isTied = isTied;
         if (smallThing !== void 0) smallThing.body?.(x, top);
-        else onMini2(x, top, () => lined2(() => thing3?.body?.(0, 0, tall), line));
+        else onMini2(x, top, () => lined2(() => thing3?.body?.(0, 0, tall), line2));
         if (smallHat !== void 0) smallHat(x, top);
         else onMini2(x, top, () => hatOf6?.draw(0, 0, 0));
         onMini2(x, top, () => thing3?.over?.(0, 0, 8));
       },
       face: (eye, y) => {
         if (smallThing !== void 0) smallThing.face?.(eye, y);
-        else onMini2(eye, y, () => lined2(() => thing3?.face?.(0, 0, 14), line));
+        else onMini2(eye, y, () => lined2(() => thing3?.face?.(0, 0, 14), line2));
       }
     };
   };
   var miniLegs2 = (x, stride = 0) => {
-    if (paint2.isCoarse) [1, 9].forEach((q, i) => stride === i + 1 ? void 0 : r2(x + q, 44, 4, 4, CLAY2));
-    else [2, 4, 9, 11].forEach((q, i) => r2(x + q, 45, 1, 3 - (stride > 0 && i % 2 === stride - 1 ? 1 : 0), CLAY2));
+    if (paint2.isCoarse) [1, 9].forEach((q2, i) => stride === i + 1 ? void 0 : r2(x + q2, 44, 4, 4, CLAY2));
+    else [2, 4, 9, 11].forEach((q2, i) => r2(x + q2, 45, 1, 3 - (stride > 0 && i % 2 === stride - 1 ? 1 : 0), CLAY2));
   };
   var ownHat2 = (x, top, color) => {
     if (paint2.isCoarse) {
@@ -11673,12 +11331,12 @@
   var coarseHand = (up) => r2(13, KEYS - STEP * (1 + up), 4, STEP, HAND2);
   var coarseEyes = (top, look, up = 0) => {
     const y = top + STEP * (1 - up);
-    if (look === "shut") return [3, 9].forEach((q) => r2(q - 1, y + 2, 2, 1, INK2));
-    if (look === "open" || !paint2.isCoarsest) return [3, 9].forEach((q) => r2(q, y, 2, 4, INK2));
-    [3, 11].forEach((q) => {
-      r2(q - 1, y + 1, 1, 1, INK2);
-      r2(q, y, 1, 1, INK2);
-      r2(q + 1, y + 1, 1, 1, INK2);
+    if (look === "shut") return [3, 9].forEach((q2) => r2(q2 - 1, y + 2, 2, 1, INK2));
+    if (look === "open" || !paint2.isCoarsest) return [3, 9].forEach((q2) => r2(q2, y, 2, 4, INK2));
+    [3, 11].forEach((q2) => {
+      r2(q2 - 1, y + 1, 1, 1, INK2);
+      r2(q2, y, 1, 1, INK2);
+      r2(q2 + 1, y + 1, 1, 1, INK2);
     });
   };
 
@@ -11799,7 +11457,7 @@
     const beat = Math.floor((rung ?? 0) * 1.5) % 2;
     const [left, top] = [x + (rings2 ? beat / 2 : 0), 48 - high];
     const long = Math.round(TIME_WIDE2 * gone);
-    [4, wide - 8].forEach((q, i) => put2(left + q, top - 1 - (rings2 && beat === i ? 0.5 : 0), 4, 1.5, GRAY2));
+    [4, wide - 8].forEach((q2, i) => put2(left + q2, top - 1 - (rings2 && beat === i ? 0.5 : 0), 4, 1.5, GRAY2));
     put2(left, top, wide, tall, GRAY2);
     put2(left + 1, top + 1, wide - 2, tall - 2, INK2);
     timeAt2(left + 2, top + 2, text, PALE3);
@@ -11807,7 +11465,7 @@
     if (long > 0) put2(left + 2, top + 10, long, 1, GOLD2);
     if (!rings2) return;
     const u = (rung ?? 0) % RINGS_EVERY2 / RINGS2;
-    [2, 5, wide - 6, wide - 3].forEach((q, i) => put2(x + q + half5(i % 2 === 0 ? -u : u), top - 4 - half5(2 * u), 1, 2, LINE3));
+    [2, 5, wide - 6, wide - 3].forEach((q2, i) => put2(x + q2 + half5(i % 2 === 0 ? -u : u), top - 4 - half5(2 * u), 1, 2, LINE3));
   };
 
   // vendor/busy-clawd/hooks/bar.ts
@@ -11852,7 +11510,7 @@
     const on = worn2(look);
     const top = 33;
     const hem = top + 9;
-    [2, 4, 9, 11].forEach((q) => r2(x + q, hem - 1, 1, 3, CLAY2));
+    [2, 4, 9, 11].forEach((q2) => r2(x + q2, hem - 1, 1, 3, CLAY2));
     [[0, 0, 0], [12, 13, lift3]].forEach(([dx, sleeve5, up]) => {
       r2(x + dx, top + 4 - up, 2, 2, CLAY2);
       on?.arm(x + sleeve5, top + 4 - Math.round(up), dx > 0);
@@ -11862,8 +11520,8 @@
     if (on === void 0) ownHat2(x + 1, top, hat5);
     else on.body(x + 1, top, hem);
     on?.face(x + 3 + ex, top + 2);
-    [3, 10].forEach((q) => {
-      const eye = x + q + ex;
+    [3, 10].forEach((q2) => {
+      const eye = x + q2 + ex;
       if (isHappy) [-1, 0, 1].forEach((dx) => r2(eye + dx, top + 2 + Math.abs(dx), 1, 1, INK2));
       else if (isShut3) r2(eye - (ex > 0 ? 1 : 0), top + 3, 2, 1, INK2);
       else r2(eye, top + 2, 1, 2, INK2);
@@ -11884,7 +11542,7 @@
     const [his2, its, other3] = [sip(0), sip(1), sip(2)];
     const isHappy = cheers > 0.3;
     paint2.into = w;
-    lettingGo(w * Math.min(1, t / FALLS2), UNDER_BAR, () => him4({ look: his2 > 0.6 ? "shut" : isHappy ? "happy" : "open", ex: isIn3(p, 34, 46) ? -2 : isIn3(p, 56, 68) ? 2 : 0, right: Math.max(his2, 4 * cheers) }), HIS_HAND, true);
+    lettingGo(w * Math.min(1, t / FALLS2), UNDER_BAR, () => him3({ look: his2 > 0.6 ? "shut" : isHappy ? "happy" : "open", ex: isIn3(p, 34, 46) ? -2 : isIn3(p, 56, 68) ? 2 : 0, right: Math.max(his2, 4 * cheers) }), HIS_HAND, true);
     paint2.into = 1;
     [[-9, first, GOLD2, its, 10], [43, second, GREEN2, other3, 14]].forEach(([x, look, hat5, sips, from], i) => {
       const up2 = upBy2(moment, from, LEAVES_BAR2 + 2 + i * 2);
@@ -12033,7 +11691,7 @@
     const ink3 = (part) => part < lineLevelAt(t) ? BLUE2 : OUT;
     const under = Math.ceil((y + h) / DOWN) * DOWN - y - h;
     r2(x, y, w, h + (under <= 2 ? under : 0), INK2);
-    ARCS.forEach((arc7, i) => [...arc7].forEach((one, j) => put2(left + (i + j) * ACROSS2, top + i * DOWN, ACROSS2, DOWN, signed(ink3(2 - i), one))));
+    ARCS.forEach((arc8, i) => [...arc8].forEach((one, j) => put2(left + (i + j) * ACROSS2, top + i * DOWN, ACROSS2, DOWN, signed(ink3(2 - i), one))));
     r2(left + 8, top + 2 * DOWN, 4, 4, ink3(0));
     if (t >= THROUGH2) return;
     BIG_CROSS.forEach((row2, j) => {
@@ -12094,8 +11752,8 @@
     plate(cx, top, wide, high, PALE3);
     plate(cx, top + 2, wide - 4, high - 4.5, STEEL);
     if (glint === void 0) return;
-    const at3 = cx - wide + 2 * wide * (glint / GLINT);
-    plate(cx, top + 2, wide - 4, high - 4.5, SHINE, (y) => [half5(at3 - y / 2), half5(at3 - y / 2) + 3.5]);
+    const at4 = cx - wide + 2 * wide * (glint / GLINT);
+    plate(cx, top + 2, wide - 4, high - 4.5, SHINE, (y) => [half5(at4 - y / 2), half5(at4 - y / 2) + 3.5]);
   };
   var shield = (x, y, w, h, t, leaving, behind3) => {
     const there = Math.min(1, t / THUD) ** 2 * (1 - leaving ** 2);
@@ -12136,22 +11794,22 @@
   var WIDE_AWAKE2 = 150;
   var isStirring3 = (t) => isIn3(t % NIGHT2, ...SIPS4) || isIn3(t % NIGHT2, NODS3[0], NODS3[3]);
   var goodnight2 = (t, comes3, cocoa, leaving, isWoken = false) => {
-    const cap2 = dressed3.hasNightcap === true ? 1 : comes3;
+    const cap3 = dressed3.hasNightcap === true ? 1 : comes3;
     const p = t % NIGHT2;
     const has = ease3(cocoa, 0, 1);
     const sip = during3(p, ...SIPS4, 5) * (1 - leaving);
     const nod = (ease3(p, NODS3[0], NODS3[1]) - ease3(p, NODS3[2], NODS3[3])) * (1 - leaving);
     const isSettling = leaving === 0 && cocoa > 0 && cocoa < 0.5;
     const squash3 = (isSettling ? 1 : 0) + 2.4 * nod;
-    const isAwake = isWoken || cap2 < 1 || cocoa < 0.5 || leaving > 0 || isIn3(p, NODS3[3] - 1, WIDE_AWAKE2);
+    const isAwake = isWoken || cap3 < 1 || cocoa < 0.5 || leaving > 0 || isIn3(p, NODS3[3] - 1, WIDE_AWAKE2);
     const isShut3 = sip > 0.7 || nod > 0.6;
-    lettingGo(has, BESIDE_HIM, () => him4({ squash: squash3, right: sip - has, look: isShut3 ? "shut" : isAwake ? "open" : "none", ey: cap2 < 1 ? -2 * (1 - ease3(cap2, 0, 1)) : 0 }));
+    lettingGo(has, BESIDE_HIM, () => him3({ squash: squash3, right: sip - has, look: isShut3 ? "shut" : isAwake ? "open" : "none", ey: cap3 < 1 ? -2 * (1 - ease3(cap3, 0, 1)) : 0 }));
     const y = 28 + Math.round(squash3);
     if (!isShut3 && !isAwake && clicked2.him?.(16, y + 4, 14) !== true) {
       dressed3.face?.(16, y + 4, 14);
       [16, 30].forEach((x) => paint2.isBlinking ? r2(x - 1, y + 6, 4, 1, INK2) : r2(x, y + 6, 2, 2, INK2));
     }
-    nightcap2(y, cap2);
+    nightcap2(y, cap3);
     if (has <= 0) return;
     const [a, b] = [HELD - sip * SIPS_BY, 48 - has * 13 - sip + nod];
     mug2(a, b, t);
@@ -12194,7 +11852,7 @@
     }
     const ex = u < 11 ? 1 : 0;
     worn3?.face(3 + ex + nudge, top + 2);
-    miniEyes2().map((q) => q - 1).forEach((q) => shrug > 0.5 || isBlinking ? r2(q + ex - (ex > 0 ? 1 : 0) + nudge, top + 3, 2, 1, INK2) : r2(q + ex + nudge, top + 2, 1, 2, INK2));
+    miniEyes2().map((q2) => q2 - 1).forEach((q2) => shrug > 0.5 || isBlinking ? r2(q2 + ex - (ex > 0 ? 1 : 0) + nudge, top + 3, 2, 1, INK2) : r2(q2 + ex + nudge, top + 2, 1, 2, INK2));
   };
   var coarselyGaveOut = (u, hasFailed, hat5, frame3, isBlinking, worn3) => {
     const isShrugging = isIn3(u, 12, 17);
@@ -12273,7 +11931,7 @@
     put2(64, 45, 10, 3, PALE3);
     if (over !== void 0 && how === "stopped") return;
     put2(81, 40, 1, 1, RED2);
-    const { line, p } = lineAt(t);
+    const { line: line2, p } = lineAt(t);
     const isTyping2 = over === void 0 && news === void 0 && isIn3(p, ...TYPES);
     const isGlad = news !== void 0 || over !== void 0 && how === "completed";
     const isSad = over !== void 0 && !isGlad;
@@ -12289,8 +11947,8 @@
     dots(12, 6, 6, 5, GRAY2);
     dots(13, 5, 4, 3, LAPTOP_BLUE);
     times2(2, (j) => {
-      const long = pick3([3, 2, 4, 2, 3, 4, 1], line + j);
-      dots(13, 5 - j * 2, j === 0 ? long : Math.max(0, Math.min(long, Math.floor((p - TYPES[0]) / 5))), 1, (line + j) % 3 === 0 ? GOLD2 : TERM_GREEN3);
+      const long = pick3([3, 2, 4, 2, 3, 4, 1], line2 + j);
+      dots(13, 5 - j * 2, j === 0 ? long : Math.max(0, Math.min(long, Math.floor((p - TYPES[0]) / 5))), 1, (line2 + j) % 3 === 0 ? GOLD2 : TERM_GREEN3);
     });
   };
   var [SMALL_TICK, SMALL_CROSS] = [["..#", "#.#", ".#."], ["#.#", ".#.", "#.#"]];
@@ -12318,12 +11976,12 @@
   var bump3 = (t, from, to) => t <= from || t >= to ? 0 : Math.sin((t - from) / (to - from) * Math.PI);
   var soft2 = (x, y, w, h, color) => put2(half5(x), half5(y), half5(x + w) - half5(x), half5(y + h) - half5(y), color);
   var through2 = (v, from, to) => {
-    const i = Math.max(1, from.findIndex((at3, j) => j === from.length - 1 || j > 0 && v <= at3));
+    const i = Math.max(1, from.findIndex((at4, j) => j === from.length - 1 || j > 0 && v <= at4));
     const [a = 0, b = 1, c = 0, d = 1] = [from[i - 1], from[i], to[i - 1], to[i]];
     return mix5(c, d, (v - a) / (b - a));
   };
   var bend2 = (draw2, cuts, toX, toY) => drawnBy2(draw2).forEach(([x, y, w, h, color]) => {
-    const edges = [x, ...w > 7 ? cuts.filter((at3) => at3 > x + 0.01 && at3 < x + w - 0.01) : [], x + w];
+    const edges = [x, ...w > 7 ? cuts.filter((at4) => at4 > x + 0.01 && at4 < x + w - 0.01) : [], x + w];
     let last2;
     const lay3 = () => {
       if (last2 !== void 0) put2(last2[0], last2[1], last2[2] - last2[0], last2[3] - last2[1], color);
@@ -12348,15 +12006,15 @@
   var LAPTOP_HEIGHT2 = 26;
   var HOLLOW2 = 1.5;
   var seatOn2 = (flat) => mix5(24, 37, flat);
-  var softLaptop2 = (flat, dent, drop, page5) => {
+  var softLaptop2 = (flat, dent, drop, page6) => {
     const most = Math.max(0, Math.min(1, flat));
     const seat = seatOn2(flat) + drop;
     const wide = mix5(20, 26, flat);
-    const base = mix5(23, 28, flat);
+    const base2 = mix5(23, 28, flat);
     const low = 48 - mix5(5, 4, most) + drop;
-    soft2(24 - base, low, base * 2, 3, PALE3);
-    soft2(24 - base, 48 + drop - mix5(2, 1.5, most), base * 2, 4, GRAY2);
-    times2(11, (i) => soft2(24 + (i - 5) * (base - 3) / 5 - 1, low + 1, 2, 1, GRAY2));
+    soft2(24 - base2, low, base2 * 2, 3, PALE3);
+    soft2(24 - base2, 48 + drop - mix5(2, 1.5, most), base2 * 2, 4, GRAY2);
+    times2(11, (i) => soft2(24 + (i - 5) * (base2 - 3) / 5 - 1, low + 1, 2, 1, GRAY2));
     const was = [4, 6, 42, 44];
     const is = [24 - wide, 26 - wide, 22 + wide, 24 + wide];
     const toX = (x) => through2(x, was, is);
@@ -12365,19 +12023,19 @@
       const a = Math.abs(toX(x) - 24);
       return a < 13 ? 0 : a < 15 ? 0.3 : a < 17 ? 0.7 : 1;
     };
-    const edge3 = mix5(2, 1.5, most);
-    const toY = (y, top) => through2(y, [0, 2, 17, 19], [top, top + edge3, low - edge3, low]);
+    const edge4 = mix5(2, 1.5, most);
+    const toY = (y, top) => through2(y, [0, 2, 17, 19], [top, top + edge4, low - edge4, low]);
     bend2(() => {
       r2(LID4.left, LID4.top, LID4.wide, LID4.tall, GRAY2);
       r2(SCREEN3.left, SCREEN3.top, SCREEN3.wide, SCREEN3.tall, BLACK3);
     }, cuts, toX, (y, x) => toY(y, seat - dent * riseAt(x) + (Math.abs(toX(x) - 24) > wide - 1 ? 1 : 0)));
     const give = dent * ease3(flat, 0.05, 0.6);
-    bend2(page5, cuts, toX, (y, x) => toY(y, Math.max(seat, seatOn2(0) + drop) - give * riseAt(x)));
+    bend2(page6, cuts, toX, (y, x) => toY(y, Math.max(seat, seatOn2(0) + drop) - give * riseAt(x)));
   };
   var perched2 = (top, sit, air, look, ex, ey, arms, give) => {
     const { drop } = paint2;
     paint2.drop = drop + top - 48 - air;
-    if (sit < 1) him4({ look, ex, ey, left: arms, right: arms, squash: give });
+    if (sit < 1) him3({ look, ex, ey, left: arms, right: arms, squash: give });
     else {
       const down = Math.round(sit) + give;
       stub2(8, 36 + down - arms);
@@ -12403,11 +12061,11 @@
     const right = Math.min(SCREEN3.left + SCREEN3.wide, x + half5(dx) + w);
     if (right > left) put2(left, y, right - left, h, color);
   });
-  var batches2 = ({ n, p, isLast }, line) => {
+  var batches2 = ({ n, p, isLast }, line2) => {
     const [from, room] = [SCREEN3.left + 2, SCREEN3.wide - 4];
     const middle = SCREEN3.top + SCREEN3.tall / 2;
     const across = SCREEN3.wide + 4;
-    const batch = (which, pressed2) => () => times2(4, (j) => drawnBy2(() => line(which, j, from, room)).forEach(([x, y, w, h, color]) => put2(x, mix5(SCREEN3.top + 1 + j * 3.5 + y, middle, 0.92 * pressed2), w, h, color)));
+    const batch = (which, pressed2) => () => times2(4, (j) => drawnBy2(() => line2(which, j, from, room)).forEach(([x, y, w, h, color]) => put2(x, mix5(SCREEN3.top + 1 + j * 3.5 + y, middle, 0.92 * pressed2), w, h, color)));
     if (p < LANDS5) return belt2(batch(n, ease3(p, 8.5, 10.5)), 0);
     const gone = isLast === true ? 0 : ease3(p, ...SLIDES2);
     const settled3 = ease3(p, ...SPRINGS2);
@@ -12415,25 +12073,25 @@
     belt2(() => put2(half5(from + (room - long) / 2), middle - thick / 2, half5(long), thick, CLAY2), -across * gone);
     if (gone > 0) belt2(batch(n + 1, 0), across * (1 - gone));
   };
-  var compacting2 = (press3, line, isCalled) => {
+  var compacting2 = (press3, line2, isCalled) => {
     if (paint2.isCoarse) return shoving(press3, isCalled);
     const { p, up, sat, isLast = false, isGlad = false, isLeaving = false } = press3;
     const isOn2 = up >= 1 && !isLeaving;
     const u = (p - 1.5) / 7;
-    const arc7 = isOn2 && u > 0 && u < 1 ? 22 * u * (1 - u) : 0;
-    const air = Math.max(0, arc7 - 3);
+    const arc8 = isOn2 && u > 0 && u < 1 ? 22 * u * (1 - u) : 0;
+    const air = Math.max(0, arc8 - 3);
     const free = Math.min(1, air / 2);
     const settling = isLeaving ? 0 : 0.12 * bump3(up, 0.6, 1) + 0.1 * bump3(sat, 0, 1);
     const [upFrom, upTo] = SPRINGS2;
     const flat = settling + (ease3(p, 7.5, 10.5) + 0.06 * bump3(p, 10, 13)) * (1 - ease3(p, upFrom, upTo)) - 0.06 * bump3(p, upTo - 1.5, upTo + 4) - 0.04 * free;
     const drop = LAPTOP_HEIGHT2 * (1 - ease3(up, 0, 1));
-    if (up > 0) softLaptop2(flat, mix5(HOLLOW2, 4, Math.max(0, Math.min(1, flat))) * (1 - free), drop, () => batches2(press3, line));
+    if (up > 0) softLaptop2(flat, mix5(HOLLOW2, 4, Math.max(0, Math.min(1, flat))) * (1 - free), drop, () => batches2(press3, line2));
     const isBreath = isOn2 && !isLast && (isIn3(p, 24, 27.5) || isIn3(p, 31, 34.5));
     const isSmiling = isGlad && isLast && p > upFrom + 1;
     const [ex, ey] = isCalled ? [paint2.toMinis, 0] : !isLeaving && !isOn2 ? [0, 3] : isLeaving || isLast ? [0, 0] : [isIn3(p, 25, 30.5) ? -3 : 0, isIn3(p, 18, RESTS3) ? 2 : 0];
-    const arms = arc7 > 2 || !isLeaving && isIn3(up, 0.3, 1) ? 2 : 0;
+    const arms = arc8 > 2 || !isLeaving && isIn3(up, 0.3, 1) ? 2 : 0;
     const give = isBreath || isOn2 && sat >= 1 && p < 1.5 && p > 0 ? 1 : 0;
-    perched2(Math.min(48, seatOn2(flat) + drop), 3 * ease3(sat, 0, 1) - Math.min(3, arc7), air, isSmiling ? "happy" : isOn2 && isIn3(p, 7.5, upFrom + 1) ? "shut" : "open", ex, ey, arms, give);
+    perched2(Math.min(48, seatOn2(flat) + drop), 3 * ease3(sat, 0, 1) - Math.min(3, arc8), air, isSmiling ? "happy" : isOn2 && isIn3(p, 7.5, upFrom + 1) ? "shut" : "open", ex, ey, arms, give);
   };
   var WOOD3 = "#8a5a3c";
   var [BOARD, HOME2] = [80, 12];
@@ -12479,8 +12137,8 @@
     const shoved = toStep2(FIRST * ease3(p, ONCE[1], ONCE[2]) - BOUNCE * ease3(p, ONCE[3] - 0.3, ONCE[3] + 0.3) + SECOND * ease3(p, TWICE[1], TWICE[2]));
     const further = stripsBefore(n) === INKS4.length ? toStep2(ROW * ease3(p, ...ROW_GIVES)) : 0;
     const walked = Math.max(0, Math.min(1, (p - WALKS[0]) / (WALKS[1] - WALKS[0])));
-    const at3 = mix5(standsAt(n) + shoved + further - (drawsBack ? STEP : 0), standsAt(n + 1), walked);
-    const x = toStep2(mix5(at3, HOME2, at3 > HOME2 ? ease3(1 - up, 0, 0.9) : ease3(1 - up, 0.6, 1)));
+    const at4 = mix5(standsAt(n) + shoved + further - (drawsBack ? STEP : 0), standsAt(n + 1), walked);
+    const x = toStep2(mix5(at4, HOME2, at4 > HOME2 ? ease3(1 - up, 0, 0.9) : ease3(1 - up, 0.6, 1)));
     const { drop } = paint2;
     if (up > 0) {
       paint2.drop = drop + toStep2(36 * (1 - ease3(up, standsAt(now) < HOME2 ? 0.4 : 0, 1)));
@@ -12499,7 +12157,7 @@
     const look = isGlad && isLast && p >= TWICE[3] ? "happy" : isLeaning && up === 1 ? "shut" : "open";
     const ex = look !== "open" || paint2.isBlinking ? 0 : isCalled ? paint2.toMinis : isWaiting ? 2 : isWalking ? isLeaving && x < HOME2 ? 3 : -3 : isLeaving ? 0 : 2;
     const isStriding = isWalking && x / STEP % 2 !== 0;
-    him4({
+    him3({
       dx: x - HOME2,
       look,
       ex,
@@ -12508,138 +12166,6 @@
     });
     if (up === 1 && sat > 0.5 && !isIn3(p, WALKS[0], COMES3[1])) hand2(x + REACH3 - STEP, 36);
   };
-
-  // vendor/busy-clawd/hooks/dials.ts
-  var DIALS = {
-    // Only in the app. A terminal has its characters in one size.
-    size: {
-      group: "looks",
-      title: "His size",
-      comes: 100,
-      steps: [
-        [75, "75%"],
-        [100, "100%"],
-        [125, "125%"],
-        [150, "150%"]
-      ],
-      less: "Makes him smaller",
-      more: "Makes him larger"
-    },
-    idle: {
-      group: "often",
-      title: "Idles come",
-      comes: 60,
-      steps: [
-        [20, "every 20 seconds"],
-        [30, "every 30 seconds"],
-        [40, "every 40 seconds"],
-        [60, "every minute"],
-        [90, "every 1\xBD minutes"],
-        [120, "every 2 minutes"],
-        [180, "every 3 minutes"],
-        [300, "every 5 minutes"],
-        [600, "every 10 minutes"],
-        ["never", "never"]
-      ],
-      less: "Idles come more often",
-      more: "Idles come less often"
-    },
-    first: {
-      group: "often",
-      title: "The first after an answer comes",
-      comes: 4,
-      steps: [
-        [4, "after 4 seconds"],
-        [10, "after 10 seconds"],
-        [20, "after 20 seconds"],
-        [30, "after 30 seconds"],
-        ["same", "like the others"]
-      ],
-      less: "The first idle after an answer comes sooner",
-      more: "The first idle after an answer comes later"
-    },
-    silly: {
-      group: "often",
-      title: "Gets silly in a long think",
-      comes: 6,
-      steps: [
-        ["never", "never"],
-        [20, "1 time in 20"],
-        [10, "1 time in 10"],
-        [6, "1 time in 6"],
-        [3, "1 time in 3"],
-        [2, "1 time in 2"],
-        [1, "every time"]
-      ],
-      less: "Gets silly in a long think less often",
-      more: "Gets silly in a long think more often"
-    },
-    cheer: {
-      group: "often",
-      title: "Celebrates answers",
-      comes: 0,
-      steps: [
-        [0, "of any length"],
-        [30, "over 30 seconds"],
-        [60, "over 1 minute"],
-        [300, "over 5 minutes"]
-      ],
-      less: "Celebrates shorter answers too",
-      more: "Celebrates only longer answers"
-    },
-    sleep: {
-      group: "long",
-      title: "Falls asleep",
-      comes: 300,
-      steps: [
-        [60, "after 1 minute"],
-        [120, "after 2 minutes"],
-        [180, "after 3 minutes"],
-        [300, "after 5 minutes"],
-        [600, "after 10 minutes"],
-        [900, "after 15 minutes"],
-        [1800, "after 30 minutes"],
-        [3600, "after 1 hour"],
-        ["never", "never"]
-      ],
-      less: "Falls asleep sooner",
-      more: "Falls asleep later"
-    },
-    pause: {
-      group: "long",
-      title: "Stays at his desk if you stop Claude",
-      comes: 30,
-      steps: [
-        [5, "for 5 seconds"],
-        [10, "for 10 seconds"],
-        [30, "for 30 seconds"],
-        [60, "for 1 minute"],
-        [120, "for 2 minutes"],
-        [300, "for 5 minutes"]
-      ],
-      less: "Leaves his desk sooner if you stop Claude",
-      more: "Stays at his desk longer if you stop Claude"
-    },
-    screen: {
-      group: "long",
-      title: "Each screen stays up for at least",
-      comes: 1.5,
-      steps: [
-        [1.5, "1.5 seconds"],
-        [3, "3 seconds"],
-        [5, "5 seconds"]
-      ],
-      less: "Screens may change sooner",
-      more: "Each screen stays up longer"
-    }
-  };
-  var DIAL_IDS = Object.keys(DIALS);
-  var setTo = (id, dials) => dials[id] ?? DIALS[id].comes;
-  var tenthsOf = (id, dials) => {
-    const is = setTo(id, dials);
-    return typeof is === "number" ? is * 10 : Infinity;
-  };
-  var idlesIn = (isFirst, dials) => tenthsOf(isFirst && setTo("idle", dials) !== "never" && setTo("first", dials) !== "same" ? "first" : "idle", dials);
 
   // vendor/busy-clawd/hooks/mail.ts
   var isIn4 = (t, from, to) => t >= from && t < to;
@@ -12731,7 +12257,7 @@
     const reaches4 = (from, to) => y + STEP * Math.round(h / STEP * ease3(t, from, to));
     within2(x, reaches4(12, READS2.face), x + w, reaches4(0, 1.5), () => {
       r2(x, y, w, h, CLAY2);
-      [2, 8].forEach((q) => r2(x + q, y + STEP, 2, 4, INK2));
+      [2, 8].forEach((q2) => r2(x + q2, y + STEP, 2, 4, INK2));
     });
   };
   var hisFace2 = (x, y, { t }) => {
@@ -12807,27 +12333,27 @@
   var other2 = ([gx, gy, , gh], { x, down = 0, ex = 0, ey = 0, look = "open", step: step3 = -1, wave: wave5 = 0, busy = 0 }) => {
     const left = Math.round(gx + x);
     const top = Math.round(gy + gh - SMALL2.high + down);
-    [1, 4, 10, 13].forEach((q, i) => r2(left + q, top + SMALL2.body, 2, 3 - (step3 === i % 2 ? 1 : 0), CLAY2));
+    [1, 4, 10, 13].forEach((q2, i) => r2(left + q2, top + SMALL2.body, 2, 3 - (step3 === i % 2 ? 1 : 0), CLAY2));
     if (busy < 1) r2(left - 3, top + 5, 3, 3, CLAY2);
     if (busy < 2) r2(left + SMALL2.wide, top + 5 - wave5, 3, 3, CLAY2);
     r2(left, top, SMALL2.wide, SMALL2.body, CLAY2);
-    [3, 12].forEach((q) => {
-      const at3 = left + q + ex;
-      if (look === "open") return r2(at3, top + 3 + ey, 1, 3, INK2);
-      if (look === "shut") return r2(at3 - 1, top + 4, 3, 1, INK2);
-      r2(at3 - 1, top + 4, 1, 1, INK2);
-      r2(at3, top + 3, 1, 1, INK2);
-      r2(at3 + 1, top + 4, 1, 1, INK2);
+    [3, 12].forEach((q2) => {
+      const at4 = left + q2 + ex;
+      if (look === "open") return r2(at4, top + 3 + ey, 1, 3, INK2);
+      if (look === "shut") return r2(at4 - 1, top + 4, 3, 1, INK2);
+      r2(at4 - 1, top + 4, 1, 1, INK2);
+      r2(at4, top + 3, 1, 1, INK2);
+      r2(at4 + 1, top + 4, 1, 1, INK2);
     });
   };
   var stepping2 = (u, ...walks) => walks.some(([from, to]) => isIn4(u, from, to)) ? Math.floor(u / 1.2) % 2 : -1;
   var reads2 = ([gx, gy, , gh], x, down, open) => {
     const top = gy + gh - 7 + down;
     const left = Math.round(gx + x) + 3;
-    const fold = Math.round(top + NOTE2.length * (1 - open));
-    within2(gx, 0, WIDTH2, fold, () => picture4(left, top, LETTERS2[0], SEEN2));
-    within2(gx, fold, WIDTH2, HEIGHT2, () => picture4(left, top, NOTE2, SEEN2));
-    [1, 13].forEach((q) => r2(gx + x + q, top + 1, 2, 2, HAND2));
+    const fold2 = Math.round(top + NOTE2.length * (1 - open));
+    within2(gx, 0, WIDTH2, fold2, () => picture4(left, top, LETTERS2[0], SEEN2));
+    within2(gx, fold2, WIDTH2, HEIGHT2, () => picture4(left, top, NOTE2, SEEN2));
+    [1, 13].forEach((q2) => r2(gx + x + q2, top + 1, 2, 2, HAND2));
   };
   var middleOf2 = ([, , w]) => Math.round((w - SMALL2.wide) / 2) + 1;
   var asideOf2 = ([, , w]) => w - SMALL2.wide - 5;
@@ -12836,17 +12362,17 @@
   var BACK2 = 1.2;
   var LOOKS_UP2 = 11;
   var following2 = (read, wide, lines) => {
-    const page5 = ALONG2 * lines;
-    const p = read % (5 * page5 + 2 * LOOKS_UP2);
+    const page6 = ALONG2 * lines;
+    const p = read % (5 * page6 + 2 * LOOKS_UP2);
     const looks = (from) => during4(p, from, from + LOOKS_UP2, BACK2);
-    const up = looks(2 * page5) + looks(5 * page5 + LOOKS_UP2);
-    const q = p < 2 * page5 ? p : Math.min(5 * page5, Math.max(2 * page5, p - LOOKS_UP2));
-    const line = Math.floor(q / ALONG2) % lines;
-    const back = ease3(q % ALONG2, ALONG2 - BACK2, ALONG2);
-    return { along: Math.min(wide, Math.floor(q % ALONG2 / (ALONG2 - BACK2) * (wide + 1))) * (1 - back), down: mix6(line, (line + 1) % lines, back), up };
+    const up = looks(2 * page6) + looks(5 * page6 + LOOKS_UP2);
+    const q2 = p < 2 * page6 ? p : Math.min(5 * page6, Math.max(2 * page6, p - LOOKS_UP2));
+    const line2 = Math.floor(q2 / ALONG2) % lines;
+    const back = ease3(q2 % ALONG2, ALONG2 - BACK2, ALONG2);
+    return { along: Math.min(wide, Math.floor(q2 % ALONG2 / (ALONG2 - BACK2) * (wide + 1))) * (1 - back), down: mix6(line2, (line2 + 1) % lines, back), up };
   };
   var BLINKS2 = [16, 40, 43, 96, 122, 166];
-  var isShut2 = (read) => BLINKS2.some((at3) => isIn4(read % 187, at3, at3 + 2));
+  var isShut2 = (read) => BLINKS2.some((at4) => isIn4(read % 187, at4, at4 + 2));
   var waiting2 = (read) => {
     const p = read % 187;
     return { ex: -1, ey: isIn4(p, 64, 78) || isIn4(p, 140, 150) ? 1 : 0, look: isShut2(read) ? "shut" : "open", step: stepping2(p, [108, 112.8]) };
@@ -12960,14 +12486,14 @@
     const cy = side[1] + 4.5;
     const [hx, hy] = heldBy2(glass, x, down);
     const hop = ease3(u, POPS3, POPS3 + 1.8);
-    const at3 = mix6(gx - 9, side[0], hop);
-    const { along: along4, down: line, up } = following2(read, 2, 3);
+    const at4 = mix6(gx - 9, side[0], hop);
+    const { along: along4, down: line2, up } = following2(read, 2, 3);
     const y = side[1] - 3 * Math.sin(hop * Math.PI) + 2 * up + tucked2(g);
-    const right = g < TUCKED2 ? towards2(hands[1], [at3 - 2, y + 3], ease3(u, POPS3 - 2.5, POPS3)) : comesUp2(g);
+    const right = g < TUCKED2 ? towards2(hands[1], [at4 - 2, y + 3], ease3(u, POPS3 - 2.5, POPS3)) : comesUp2(g);
     const starts = ease3(u, POPS3 + 3, GOT2) * (1 - ease3(g, 0, 1));
     return {
       ex: (ease3(u, 8.6, 9.4) + ease3(u, 11.2, 12)) * (1 - ease3(g, GOES2, GONE2)) - (2 - along4) * (1 - up) * starts,
-      ey: line * (1 - up) * starts,
+      ey: line2 * (1 - up) * starts,
       isAside: false,
       look: isIn4(u, 9.4, 11.2) ? "happy" : void 0,
       lift: 0,
@@ -12993,17 +12519,17 @@
         } else {
           bulge2(glass, cy, wobble2(u - POPS3) * 1.5 * slackens);
           const open = ease3(u, POPS3 + 2, POPS3 + 4);
-          if (open === 0) letter2(at3, y + drops);
-          else if (g < TUCKED2) page3(at3, y - 3 * open + drops, 15, 9 + 6 * open);
+          if (open === 0) letter2(at4, y + drops);
+          else if (g < TUCKED2) page3(at4, y - 3 * open + drops, 15, 9 + 6 * open);
         }
         holds2(letsGo2(right, away));
       }
     };
   };
   var lapOf2 = ({ middle, eyes: high }) => [middle - 8, high + 5];
-  var reach4 = ([gx, , gw], x, at3, y) => within2(-LEFT2, 0, gx + gw, HEIGHT2, () => {
-    r2(at3, y, Math.max(0, gx + x - at3), 3, CLAY2);
-    r2(at3, y, 3, 3, HAND2);
+  var reach4 = ([gx, , gw], x, at4, y) => within2(-LEFT2, 0, gx + gw, HEIGHT2, () => {
+    r2(at4, y, Math.max(0, gx + x - at4), 3, CLAY2);
+    r2(at4, y, 3, 3, HAND2);
   });
   var frontOf2 = ({ glass, pass }) => Math.max(2, pass[0] + 17 - glass[0]);
   var walking4 = (glass, u, from, g) => mix6(glass[2] + (g === 0 ? 10 : 4), middleOf2(glass), ease3(u, from, from + 3.4) - ease3(g, GOES2, GONE2 + 0.5));
@@ -13016,12 +12542,12 @@
     const isReaching = isIn4(u, 7.4, PUSHED2 + 2.6);
     const [lx, ly] = lapOf2(place);
     const offer = ease3(u, 5.5, 8);
-    const at3 = mix6(lx, pass[0], offer);
+    const at4 = mix6(lx, pass[0], offer);
     const y = mix6(ly, pass[1], offer) + (HEIGHT2 - ly) * (1 - ease3(u, 3.4, 5.4));
     const stub3 = Math.min(gy + gh - 6, pass[1] + 1);
     const fetches = OUT_OF_SIGHT2 * ease3(u, 1.6, 3.4);
-    const left = u < 3.4 ? fetches : towards2(hands[0], [at3 - 2, y + 3], 1 - ease3(u, PUSHED2, PUSHED2 + 2.5));
-    const right = u < 3.4 ? fetches : towards2(hands[1], [Math.min(at3, lx + 2) + 13, y + 3], 1 - ease3(u, 6, 8.4));
+    const left = u < 3.4 ? fetches : towards2(hands[0], [at4 - 2, y + 3], 1 - ease3(u, PUSHED2, PUSHED2 + 2.5));
+    const right = u < 3.4 ? fetches : towards2(hands[1], [Math.min(at4, lx + 2) + 13, y + 3], 1 - ease3(u, 6, 8.4));
     const both = (ease3(u, 0, 3.4) - ease3(u, PUSHED2 + 1, PUSHED2 + 4)) * (1 - goesAway2(away).returns);
     return {
       ...watching2(u, 5.4, g),
@@ -13040,7 +12566,7 @@
         if (u >= TAKEN2) reads2(glass, x, -hops2(g), ease3(u, TAKEN2, SENT2));
       },
       front: () => {
-        if (isIn4(u, 3.4, PUSHED2)) letter2(at3, y + drops);
+        if (isIn4(u, 3.4, PUSHED2)) letter2(at4, y + drops);
         if (isIn4(u, 7.4, PUSHED2)) reach4(glass, x, mix6(gx + x - 3, pass[0] + 13, ease3(u, 7.4, 9) * (1 - leaves)), stub3);
         if (isIn4(u, PUSHED2, TAKEN2)) {
           const back = ease3(u, PUSHED2, PUSHED2 + 3);
@@ -13065,18 +12591,18 @@
     const isReaching = isIn4(u, 12.6, POPS3 + 2);
     const [lx, ly] = lapOf2(place);
     const open = ease3(u, POPS3 + 2.5, POPS3 + 4.5);
-    const at3 = mix6(pass[0], lx, ease3(u, POPS3 + 0.4, POPS3 + 2)) - open;
-    const { along: along4, down: line, up } = following2(read, 3, 2);
+    const at4 = mix6(pass[0], lx, ease3(u, POPS3 + 0.4, POPS3 + 2)) - open;
+    const { along: along4, down: line2, up } = following2(read, 3, 2);
     const y = mix6(pass[1], ly, ease3(u, POPS3, POPS3 + 1)) + up + tucked2(g);
     const wide = 15 + 2 * open;
     const takes = ease3(u, POPS3 - 2.5, POPS3);
-    const [left, right] = g >= TUCKED2 ? [comesUp2(g), comesUp2(g)] : [towards2(hands[0], [at3 - 2, y + 2], takes), towards2(hands[1], [at3 + wide - 2, y + 2], takes)];
+    const [left, right] = g >= TUCKED2 ? [comesUp2(g), comesUp2(g)] : [towards2(hands[0], [at4 - 2, y + 2], takes), towards2(hands[1], [at4 + wide - 2, y + 2], takes)];
     const both = (ease3(u, POPS3 - 4, POPS3 - 0.6) - ease3(g, TUCKED2, TUCKED2 + 3)) * (1 - goesAway2(away).returns);
     const stub3 = Math.min(gy + gh - 6, pass[1] + 1);
     const starts = ease3(u, POPS3 + 0.5, POPS3 + 1.5) * (1 - up) * (1 - ease3(g, 0, 1));
     return {
       ex: mix6((ease3(u, 8, 9) + ease3(u, 11.2, 12)) * (1 - ease3(g, GOES2, GONE2)), along4 - 2, starts),
-      ey: line * starts,
+      ey: line2 * starts,
       isAside: false,
       look: isIn4(u, 9.4, 11.2) ? "happy" : void 0,
       lift: 0,
@@ -13102,8 +12628,8 @@
         } else {
           const back = Math.max(ease3(u, POPS3, POPS3 + 2), leaves);
           if (isReaching) reach4(glass, x, mix6(pass[0] + 13, gx + x - 3, back), mix6(stub3, gy + gh - 9, back));
-          if (open === 0) letter2(at3, y + drops);
-          else if (g < TUCKED2) page3(at3, y + drops, wide, 9 + 2 * open);
+          if (open === 0) letter2(at4, y + drops);
+          else if (g < TUCKED2) page3(at4, y + drops, wide, 9 + 2 * open);
         }
         holds2(letsGo2(left, away));
         holds2(letsGo2(right, away));
@@ -13114,7 +12640,7 @@
     r2(x - 6, floor - 8, 12, 8, CLAY2);
     pictured(() => worn3 === void 0 ? ownHat2(x - 6, floor - 8, color) : worn3.body(x - 6, floor - 8, floor));
     worn3?.face(x - 4, floor - 6);
-    [x - 4, x + 3].forEach((q) => r2(q, floor - (isShut3 ? 5 : 6), 1, isShut3 ? 1 : 2, INK2));
+    [x - 4, x + 3].forEach((q2) => r2(q2, floor - (isShut3 ? 5 : 6), 1, isShut3 ? 1 : 2, INK2));
   };
   var calls2 = ({ to = 0, was, isSeen }, u, away, { glass }, known3) => {
     const { leaves } = goesAway2(away);
@@ -13169,13 +12695,13 @@
   var INKS5 = { c: CLAY2, k: INK2, w: PAPER2, l: LINE3, r: RED2 };
   var steps = (n) => STEP * Math.round(n / STEP);
   var whole2 = (n) => 2 * STEP * Math.round(n / (2 * STEP));
-  var handsOver = ({ u, read, g, away }, { glass, side, eyes: face }, isGetting) => {
+  var handsOver = ({ u, read, g, away }, { glass, side, eyes: face2 }, isGetting) => {
     const [gx, gy, gw, gh] = glass;
     const { drops, leaves } = goesAway2(away);
     const down = steps(popping2(u, isGetting ? 6 : 0.2, g) + 16 * leaves);
     const x = STEP * Math.floor((gx + gw - 16) / STEP);
     const top = whole2(gy + gh - 14) + down;
-    const [near3, high] = [STEP * Math.floor((gx - 14) / STEP), whole2(Math.max(side[1], face - 1))];
+    const [near3, high] = [STEP * Math.floor((gx - 14) / STEP), whole2(Math.max(side[1], face2 - 1))];
     const [far, low] = [x - 12, top + 2 * STEP];
     const p = isGetting ? 1 - ease3(u, 12, POPS3) : ease3(u, 6.5, PUSHED2);
     const rises = isGetting ? 0 : (HEIGHT2 - high) * (1 - ease3(u, 2.5, 5));
@@ -13197,17 +12723,17 @@
       },
       front: () => {
         if (!isGetting && (u < 2.5 || u >= TAKEN2)) return;
-        const [at3, y] = [mix6(near3, far, p), whole2(mix6(high, low, p) + rises + drops + tucked2(g) * (isGetting ? 1 : 0))];
-        const draw2 = () => dotted(STEP * Math.round(at3 / STEP), y, isOpen ? OPENED : ENVELOPE, INKS5);
+        const [at4, y] = [mix6(near3, far, p), whole2(mix6(high, low, p) + rises + drops + tucked2(g) * (isGetting ? 1 : 0))];
+        const draw2 = () => dotted(STEP * Math.round(at4 / STEP), y, isOpen ? OPENED : ENVELOPE, INKS5);
         if (p === 1) return behind2(glass, draw2);
         draw2();
         if (p < 0.3) r2(near3 - STEP, y + STEP, STEP, STEP, HAND2);
       }
     };
   };
-  var stage2 = (show3, at3, isRight, known3) => {
+  var stage2 = (show3, at4, isRight, known3) => {
     const { way, isGetting, t, away = 0 } = show3;
-    const place = placeAt2(at3, isRight);
+    const place = placeAt2(at4, isRight);
     const message = messageOf2(show3);
     if (message !== void 0) return message.pose(show3, t, away, place, known3);
     if (paint2.isCoarse) return handsOver({ u: Math.min(t, opens2(show3)), read: show3.line ?? 0, g: Math.max(0, t - opens2(show3)), away }, place, isGetting);
@@ -13266,11 +12792,11 @@
   var zeds2 = (x, y, w, h, t) => {
     const [across, down] = roomOn(w, h, paint2.isCoarse);
     const most = across * down;
-    const page5 = typedAt2(t, most, paint2.isCoarse);
-    const { letters: typed, turned } = page5;
+    const page6 = typedAt2(t, most, paint2.isCoarse);
+    const { letters: typed, turned } = page6;
     const isWaiting = t < 0 && Math.floor((t - BEFORE_KEY2) / 5) % 2 === 1;
     r2(x, y, w, h, PAPER2);
-    if (paint2.isCoarse) return realLetters(x, y, across, down, page5, isWaiting);
+    if (paint2.isCoarse) return realLetters(x, y, across, down, page6, isWaiting);
     const gone = Math.round((h + 2) * ease3(turned, 0, 1));
     within2(x, y, x + w, y + h, () => {
       if (turned < 1) {
@@ -13318,7 +12844,7 @@
   };
   var legsTo2 = ([x, y, , h], ground) => {
     const long = ground - y - h + 1;
-    if (long > 1) [2, 6, 16, 20].forEach((q) => r2(x + q, y + h - 1, 2, long, CLAY2));
+    if (long > 1) [2, 6, 16, 20].forEach((q2) => r2(x + q2, y + h - 1, 2, long, CLAY2));
   };
   var ON_LAPTOP2 = {
     up: [12, 27, 24, 17],
@@ -13330,10 +12856,10 @@
     floor: 48,
     side: 3,
     lean: 2,
-    behind: (p, box) => {
-      legsTo2(box, 48);
-      leftArm2(p, box, 35, 41);
-      reaches2(p, box, 35, 38, 3, 35);
+    behind: (p, box3) => {
+      legsTo2(box3, 48);
+      leftArm2(p, box3, 35, 41);
+      reaches2(p, box3, 35, 38, 3, 35);
     }
   };
   var onGiant2 = (isRight) => ({
@@ -13343,10 +12869,10 @@
     line: 40,
     clock: 58,
     drops: 2,
-    behind: (p, box) => {
-      legsTo2(box, 40);
-      leftArm2(p, box, 28, 36);
-      rightArm2(p, box, 28, 36);
+    behind: (p, box3) => {
+      legsTo2(box3, 40);
+      leftArm2(p, box3, 28, 36);
+      rightArm2(p, box3, 28, 36);
     }
   });
   var ON_BIG2 = {
@@ -13357,16 +12883,16 @@
     clock: 58,
     drops: 3,
     perch: 40,
-    behind: (p, box) => {
+    behind: (p, box3) => {
       if (p >= FLOPS2) return;
-      leftArm2(p, box, 32, 39);
-      rightArm2(p, box, 32, 39);
+      leftArm2(p, box3, 32, 39);
+      rightArm2(p, box3, 32, 39);
     },
     over: (p, [x, , w]) => {
-      if (p < FLOPS2) return [x - 4, x + w].forEach((q) => hand2(q, at2(36, 39, p)));
-      within2(0, 0, 60, 43, () => [0, 2].forEach((q) => {
-        stub2(x - 5 + q, 40);
-        stub2(x + w - 2 + q, 40, true);
+      if (p < FLOPS2) return [x - 4, x + w].forEach((q2) => hand2(q2, at2(36, 39, p)));
+      within2(0, 0, 60, 43, () => [0, 2].forEach((q2) => {
+        stub2(x - 5 + q2, 40);
+        stub2(x + w - 2 + q2, 40, true);
       }));
     }
   };
@@ -13395,11 +12921,11 @@
     floor: 48,
     side: 3,
     lean: 2,
-    behind: (p, box) => {
+    behind: (p, box3) => {
       ;
-      [2, 17].forEach((q) => r2(box[0] + q - 4 * Math.max(0, p), 46, 5, 2, HAND2));
-      leftArm2(p, box, 36, 44);
-      reaches2(p, box, 36, 41, 2, 37);
+      [2, 17].forEach((q2) => r2(box3[0] + q2 - 4 * Math.max(0, p), 46, 5, 2, HAND2));
+      leftArm2(p, box3, 36, 44);
+      reaches2(p, box3, 36, 41, 2, 37);
     }
   };
   var LID5 = 32;
@@ -13425,9 +12951,9 @@
       }
       if (p < FLOPS2) return;
       const long = Math.round(6 * Math.min(1, p));
-      [x + 1, x + w - 6].forEach((q, i) => {
-        r2(q, LID5, 5, long, CLAY2);
-        within2(q, LID5, q + 5, LID5 + long, () => dressed3.hang?.(q, LID5, i === 1));
+      [x + 1, x + w - 6].forEach((q2, i) => {
+        r2(q2, LID5, 5, long, CLAY2);
+        within2(q2, LID5, q2 + 5, LID5 + long, () => dressed3.hang?.(q2, LID5, i === 1));
       });
     }
   };
@@ -13438,10 +12964,10 @@
     line: 48,
     clock: 58,
     drops: 5,
-    behind: (p, box) => {
-      legsTo2(box, 48);
-      leftArm2(p, box, 36, 44);
-      rightArm2(p, box, 36, 44);
+    behind: (p, box3) => {
+      legsTo2(box3, 48);
+      leftArm2(p, box3, 36, 44);
+      rightArm2(p, box3, 36, 44);
     }
   };
   var lying2 = ([x, y, w, h], lean, p) => {
@@ -13464,13 +12990,13 @@
       r2(x + 1, y + 1 + 1.6 * u * u, 2, 1, GRAY2);
     });
   };
-  var sleeps2 = ({ up, down, face: [across, gap3, asleep = gap3 === 12 ? 7 : across + 1], line, floor = line, side = 0, lean = 0, lid, perch, drops, behind: behind3, over }, around3, moment, hasKey) => {
+  var sleeps2 = ({ up, down, face: [across, gap3, asleep2 = gap3 === 12 ? 7 : across + 1], line: line2, floor = line2, side = 0, lean = 0, lid, perch, drops, behind: behind3, over }, around3, moment, hasKey) => {
     const { t, rung, leaving = 0 } = moment;
     const isWaking3 = rung !== void 0;
     const p = downAt3(t) * stillDown2(moment);
     const letGo = Math.min((t - DROPS3) / FALLS2, (p - 0.15) / 0.5);
     paint2.isLetGo = letGo > 0;
-    const q = Math.max(0, downAt3(t - 0.7) * stillDown2({ ...moment, rung: Math.max(0, (rung ?? 0) - 0.7) }));
+    const q2 = Math.max(0, downAt3(t - 0.7) * stillDown2({ ...moment, rung: Math.max(0, (rung ?? 0) - 0.7) }));
     const breath = t > LIES2 && !isWaking3 && leaving === 0 ? Math.round((1 - Math.cos((t - LIES2) / BREATH2 * Math.PI * 2)) / 2) : 0;
     const [x, y, w, h] = [0, 1, 2, 3].map((i) => at2(up[i] ?? 0, down[i] ?? 0, p));
     const top = paint2.isCoarse ? settled(x, y)[1] : y - breath;
@@ -13484,11 +13010,11 @@
     Object.assign(paint2, { head: [x, paint2.isCoarse ? top : y], moved: [0, 0] });
     const isAwake = (rung ?? 0) >= IS_UP2 - 2;
     const look = leaving > 0.6 ? "open" : isAwake ? isIn3(rung ?? 0, LOOKS4 + 5, LOOKS4 + 7) ? "shut" : "open" : isShutAt3(t) ? "shut" : "open";
-    const rests = Math.max(down[1] + 1, line - Math.max(5, dressed3.beard ?? 0));
+    const rests = Math.max(down[1] + 1, line2 - Math.max(5, dressed3.beard ?? 0));
     const [from, to] = [up[1] + 4, hasKey && paint2.isCoarse ? Math.min(36, rests) : rests];
-    const high = Math.max(paint2.isCoarse ? top + STEP : 0, at2(from, to, q));
-    const slips = paint2.isCoarse && look === "shut" && !isAwake ? 1 : q;
-    const eye = x + Math.floor((w - 24) / 2) + at2(across, asleep, slips) + Math.round(side * q) + (hasKey && isIn3(rung ?? 0, LOOKS4, LOOKED2) ? 2 : 0);
+    const high = Math.max(paint2.isCoarse ? top + STEP : 0, at2(from, to, q2));
+    const slips = paint2.isCoarse && look === "shut" && !isAwake ? 1 : q2;
+    const eye = x + Math.floor((w - 24) / 2) + at2(across, asleep2, slips) + Math.round(side * q2) + (hasKey && isIn3(rung ?? 0, LOOKS4, LOOKED2) ? 2 : 0);
     eyes2(eye, high, look, gap3);
     if (hasKey && isWaking3 && leaving === 0) stuckKey2(eye + gap3 - 3, high + 5, rung, floor);
     paint2.wider = 0;
@@ -13505,131 +13031,6 @@
   };
   var flopped2 = (moment) => sleeps2(BOX4, { behind: () => void 0, front: () => void 0, edge: WIDTH2 }, moment, false);
 
-  // vendor/busy-clawd/hooks/note.ts
-  var LINES = "#94701c";
-  var UNDER = "#fbe3a6";
-  var SIZE = 8;
-  var HELD2 = 10;
-  var [LOOKS_UP3, TAKES, READS3, BACK3, STUCK] = [3, 9, 12, 22, 25];
-  var NOTE_LASTS = 27.5;
-  var [WAKES_HIM, TAKES_IT] = [LOOKS_UP3, TAKES];
-  var FLAP = 5;
-  var offBy = ({ t = 0, into: into2, stays }) => ease3(t, TAKES, READS3) * (stays ? 1 - ease3(t, BACK3, STUCK) : 1) * (stays ? into2 : 1);
-  var downBy = ({ t = 0, into: into2, stays }) => stays ? 0 : (HEIGHT2 - 24) * (1 - (1 - ease3(t, BACK3, STUCK)) * into2);
-  var attendsTo = (note3, eye = 4) => {
-    if (note3?.t === void 0 || !note3.isFree || note3.t < LOOKS_UP3) return void 0;
-    if (paint2.isCoarse) return looksOver(note3, note3.t, eye);
-    const { t, into: into2, stays } = note3;
-    const isReading3 = isIn3(t, READS3 - 1, BACK3) && into2 === 1;
-    const along4 = (t - READS3) % 5 / 5;
-    const slaps = stays && isIn3(t, STUCK - 0.6, NOTE_LASTS - 0.8);
-    return { ex: isReading3 ? Math.round(-1 + 3 * Math.max(0, along4)) : 0, ey: isReading3 ? 2 : isIn3(t, TAKES, READS3) ? 1 : 0, look: slaps ? "shut" : "open", squash: slaps ? 1.6 : 0, isSquinting: t < TAKES + 1, hands: offBy(note3) };
-  };
-  var standsWith = ({ ex, ey, look, squash: squash3, isSquinting, lift: lift3 = 0 }) => {
-    him4({ ex, ey, squash: squash3, left: lift3, look: isSquinting ? "none" : look });
-    if (isSquinting) eyes2(18, paint2.head[1] + 2, "open", 11);
-  };
-  var paper = (x, y, high, curls) => {
-    if (high <= 0) return;
-    put2(x, y, SIZE, high, GOLD2);
-    if (high > 3) put2(x + 1.5, y + 2, 5, 1, LINES);
-    if (high > 5) put2(x + 1.5, y + 4, 3, 1, LINES);
-    if (curls) put2(x, y + high, SIZE, 1, UNDER);
-  };
-  var stick = (note3, at3) => {
-    if (paint2.isCoarse) return holdOn(note3, attendsTo(note3)?.lift ?? 0);
-    if (offBy(note3) > 0) return;
-    const { body: body3, face } = dressed3;
-    let again = () => void 0;
-    const wear2 = (x, y) => {
-      const { t, flaps, on } = note3;
-      const up = t === void 0 || t >= TAKES + 1 ? 0 : Math.max(0, Math.sin(flaps / FLAP * Math.PI * 2));
-      const high = half5(SIZE * Math.min(1, on) - 4 * up);
-      const left = x + at3 + Math.round(paint2.wider / 2);
-      within2(x, y - HEIGHT2, x + 24 + paint2.wider, y + HEIGHT2, () => paper(left + paint2.turned, y - 1, high, up > 0.3));
-    };
-    dressed3.body = (x, y, h) => {
-      body3?.(x, y, h);
-      wear2(x, y);
-      again = () => wear2(x, y);
-    };
-    if (face === void 0) return;
-    dressed3.face = (left, y, gap3) => {
-      face(left, y, gap3);
-      again();
-    };
-  };
-  var holdNote = (note3, at3) => {
-    const off = offBy(note3);
-    if (off <= 0 || paint2.isCoarse) return;
-    const [x, top] = paint2.head;
-    const [a, b] = [x + at3, half5(top - 1 + (HELD2 + 1) * off + downBy(note3))];
-    paper(a, b, SIZE, false);
-    [a - 3, a + SIZE - 1].forEach((q) => r2(q, b + 3, 4, 4, HAND2));
-  };
-  var YELLOW = "#f6d145";
-  var WRITING = "#b8902f";
-  var [ACROSS3, ROWS3] = [4, 4];
-  var WIDE2 = 3 * ACROSS3;
-  var GRIPS = 2;
-  var muchOf = ({ on, t = 0, into: into2, stays }) => Math.min(1, on) * (stays || t < TAKES ? 1 : (1 - ease3(t, STUCK - 0.5, NOTE_LASTS - 0.5)) * into2);
-  var looksOver = (note3, t, eye) => ({
-    ex: note3.into > 0.5 && t < STUCK ? 2 - eye : 0,
-    ey: 0,
-    look: isIn3(t, 16.5, 17.5) ? "shut" : "open",
-    squash: 0,
-    isSquinting: false,
-    hands: 0,
-    lift: STEP * ease3(t, TAKES, READS3) * (1 - ease3(t, BACK3, STUCK)) * note3.into
-  });
-  var flapOf = ({ t, flaps }) => t === void 0 || t >= TAKES + 1 ? 0 : Math.round(Math.sin(flaps / FLAP * Math.PI * 2));
-  var stepAt = (y) => STEP * Math.round((y + half5(paint2.drop)) / STEP) - half5(paint2.drop);
-  var besideArm = (x) => Math.max(-half5(paint2.origin), ACROSS3 * (Math.ceil(x / ACROSS3) - 1) - WIDE2);
-  var inHand = (note3, x, y, end) => {
-    const rows = Math.round(ROWS3 * muchOf(note3));
-    const [left, row2] = [besideArm(x), stepAt(y)];
-    if (rows > 0) r2(left + WIDE2, row2, end - left - WIDE2, STEP, CLAY2);
-    if (rows < ROWS3) return r2(left, row2 - (rows > 1 ? STEP : 0), WIDE2, rows * STEP, YELLOW);
-    const [top, flap] = [row2 - 2 * STEP, flapOf(note3)];
-    r2(left, top - flap * STEP, ACROSS3, ROWS3 * STEP, YELLOW);
-    r2(left + ACROSS3, top, WIDE2 - ACROSS3, ROWS3 * STEP, YELLOW);
-    if (flap === 0) r2(left + 2, top + STEP, 6, STEP, WRITING);
-    else r2(left + ACROSS3, top + STEP, ACROSS3, STEP, WRITING);
-    r2(left + WIDE2 - GRIPS, row2, GRIPS, STEP, CLAY2);
-  };
-  var flutters = (note3, u, at3, [x, y]) => {
-    if (muchOf(note3) < 0.5) return;
-    const [from, to] = [besideArm(x), Math.max(-half5(paint2.origin), ACROSS3 * Math.floor(at3 / ACROSS3) - WIDE2)];
-    const thick = STEP * (u < 0.12 ? ROWS3 : u < 0.3 ? 2 : 1);
-    const low = y + 2 * STEP;
-    const top = stepAt(Math.min(HEIGHT2, low + (HEIGHT2 - low) * Math.min(1, u / 0.9) ** 2)) - thick;
-    const sways = isIn3(u, 0.3, 0.9) ? 4 * Math.sin((u - 0.3) / 0.6 * Math.PI) : 0;
-    const left = Math.max(-half5(paint2.origin), ACROSS3 * Math.round((from + (to - from) * u + sways) / ACROSS3));
-    const flap = u < 1 ? 0 : flapOf(note3);
-    if (flap === 0) return r2(left, top, WIDE2, thick, YELLOW);
-    r2(left + (flap > 0 ? ACROSS3 : 0), top, WIDE2 - ACROSS3, thick, YELLOW);
-    r2(left + (flap > 0 ? 0 : WIDE2 - ACROSS3), top - STEP, ACROSS3, thick, YELLOW);
-  };
-  var holdOn = (note3, lift3) => {
-    const { body: body3 } = dressed3;
-    const overLid = () => [paint2.head[0] - 4, paint2.head[1] + 2 * STEP];
-    if (muchOf(note3) >= 0.5 / ROWS3) {
-      dressed3.hold = () => {
-        const [x, y] = overLid();
-        if (paint2.isLetGo !== true) inHand(note3, x, y - lift3 - paint2.shrug, paint2.head[0]);
-      };
-    }
-    dressed3.falls = (u, at3, from) => flutters(note3, u, at3, from === void 0 ? paint2.arms[0] : overLid());
-    dressed3.body = (x, y, h) => {
-      body3?.(x, y, h);
-      if (paint2.isLetGo === true || paint2.isAside === true) return;
-      const { lies: lies2 = 0 } = note3;
-      const [arm, high] = paint2.arms[0];
-      if (lies2 > 0) flutters(note3, lies2, BESIDE_HIM, [arm, high]);
-      else inHand(note3, arm, high, arm);
-    };
-  };
-
   // vendor/busy-clawd/hooks/thoughts.ts
   var mix8 = (from, to, p) => from + (to - from) * p;
   var wave4 = (t, period) => Math.sin(t / period * Math.PI * 2);
@@ -13645,20 +13046,20 @@
     const { hat: hat5, held } = dressed3;
     const [left] = paint2.head;
     const over = (from, to) => Math.max(hat5?.over(from - hat5.x, to - hat5.x) ?? 0, held?.(from - left, to - left) ?? 0);
-    let at3 = x + 22;
-    while (over(at3 - 1, at3 + 3) > 2 || over(at3 + 1, at3 + 6) > 5) at3 -= 1;
-    return at3;
+    let at4 = x + 22;
+    while (over(at4 - 1, at4 + 3) > 2 || over(at4 + 1, at4 + 6) > 5) at4 -= 1;
+    return at4;
   };
   var trail2 = (x, y, size, color, gone = 0) => {
     const from = risesFrom2(x);
-    const at3 = (left, top, big) => r2(mix8(left, x + 17, gone), mix8(top, y - 16, gone), big, big, color);
-    if (size > 0.3) at3(from + 2, y - 8, 3);
-    if (size > 0 && !paint2.isCoarse) at3(from, y - 4, 2);
+    const at4 = (left, top, big) => r2(mix8(left, x + 17, gone), mix8(top, y - 16, gone), big, big, color);
+    if (size > 0.3) at4(from + 2, y - 8, 3);
+    if (size > 0 && !paint2.isCoarse) at4(from, y - 4, 2);
   };
   var DOTS2 = [1, 2, 3, 2];
   var dotsAt = (t) => pick3(DOTS2, Math.floor(t / 8));
   var dot2 = (x, y, i) => r2(x + 11 + i * 5, y - 16, 3, 3, INK2);
-  var loop = (x, y, t) => times2(dotsAt(t), (i) => dot2(x, y, i));
+  var loop2 = (x, y, t) => times2(dotsAt(t), (i) => dot2(x, y, i));
   var gathered = (t, plain2) => Math.min(3, dotsAt(plain2 - Math.floor(t)) + Math.floor(t / 3));
   var FLATTER = 2;
   var bubble2 = (x, y, size, dots2, color = PALE3, gone = 0, flat = 0) => {
@@ -13679,7 +13080,7 @@
   var [WHOLE2, SMALL3, PUFF] = [["pppppppppp", "pppppppppp", "pppppppppp", ".....pp..."], ["", "..pppppp..", "..pppppp..", ".....pp..."], ["", "", "", ".....pp..."]];
   var DOT3 = 2;
   var [COLUMN, ROW2] = [STEP, 2 * STEP];
-  var [WIDE3, BODY, TALL3] = [10 * DOT3, 3 * STEP, 4 * STEP];
+  var [WIDE2, BODY, TALL3] = [10 * DOT3, 3 * STEP, 4 * STEP];
   var dotAt = (i) => DOT3 + i * 3 * DOT3;
   var toStep3 = (n) => STEP * Math.round(n / STEP);
   var onScreen = (draw2) => {
@@ -13698,7 +13099,7 @@
   });
   var isFree = (left, top, head) => {
     const { hat: hat5 } = dressed3;
-    return hat5 === void 0 || hat5.over(left - DOT3 - hat5.x, left + WIDE3 + DOT3 - hat5.x) < head - top - BODY;
+    return hat5 === void 0 || hat5.over(left - DOT3 - hat5.x, left + WIDE2 + DOT3 - hat5.x) < head - top - BODY;
   };
   var rowsFor = (head) => {
     const low = ROW2 * Math.max(0, Math.floor((head - TALL3 - STEP) / ROW2));
@@ -13707,7 +13108,7 @@
   var FROM_APP = 8;
   var besideHat = (x, side, y) => {
     if (!paint2.isCoarse) return 0;
-    const [left, head] = [toStep3(side) - WIDE3, toStep3(y)];
+    const [left, head] = [toStep3(side) - WIDE2, toStep3(y)];
     const isBeside = rowsFor(head).some((top) => isFree(left, top, head));
     return x + FROM_APP - Math.max(-LEFT2, isBeside ? left : left - COLUMN);
   };
@@ -13716,7 +13117,7 @@
     const [low, high] = rowsFor(head);
     return [left, isFree(left, low, head) ? low : high];
   };
-  var thought2 = (x, y, t, size) => paint2.isCoarse ? spelled2(...hangsAt(x, y), size, dotsAt(t)) : bubble2(x, y, size, () => loop(x, y, t));
+  var thought2 = (x, y, t, size) => paint2.isCoarse ? spelled2(...hangsAt(x, y), size, dotsAt(t)) : bubble2(x, y, size, () => loop2(x, y, t));
   var staysFor = (i, plain2, into2) => i < dotsAt(plain2) ? 1 : Math.min(1, 2 * into2);
   var BONKS2 = [8, 21, 34];
   var bonks2 = {
@@ -13728,14 +13129,14 @@
     isAtDesk: true,
     words: /^(Smooshing|Kneading|Crunching|Hashing|Befuddling|Puzzling|Flummoxing|Honking)$/i,
     pose: (t) => {
-      const down = BONKS2.reduce((sum, at3) => sum + ease3(t, at3 - 5, at3) - ease3(t, at3 + 3, at3 + 8) - 0.18 * arc4(t, at3, at3 + 2.5), 0);
+      const down = BONKS2.reduce((sum, at4) => sum + ease3(t, at4 - 5, at4) - ease3(t, at4 + 3, at4 + 8) - 0.18 * arc4(t, at4, at4 + 2.5), 0);
       return { dip: 7 * down, ey: 1.5 * down, look: down > 0.5 ? "shut" : "open" };
     },
     // Every bonk knocks another dot into place.
     draw: (t, { x, y, size, into: into2, plain: plain2 }) => {
       if (into2 < 0.5) return thought2(x, y, plain2, size);
-      const many = BONKS2.filter((at3) => t >= at3).length;
-      const hop = BONKS2.reduce((sum, at3) => sum + arc4(t, at3, at3 + 4), 0);
+      const many = BONKS2.filter((at4) => t >= at4).length;
+      const hop = BONKS2.reduce((sum, at4) => sum + arc4(t, at4, at4 + 4), 0);
       bubble2(x, y, size, () => times2(Math.max(1, many), (i) => r2(x + 11 + i * 5, y - 16 - (i === many - 1 ? hop * 2 : 0), 3, 3, INK2)));
     }
   };
@@ -13841,10 +13242,10 @@
     const over = (p) => {
       if (isNarrow && p >= 1) return;
       const isUp = p < 0.5;
-      const base = isUp ? starts : ends;
-      let row2 = STEP * Math.round((base - (1 - Math.abs(2 * p - 1) ** 3) * (base - peak)) / STEP);
+      const base2 = isUp ? starts : ends;
+      let row2 = STEP * Math.round((base2 - (1 - Math.abs(2 * p - 1) ** 3) * (base2 - peak)) / STEP);
       let column = DOT3 * Math.round(((from + to) / 2 - (to - from) / 2 * Math.cos(p * Math.PI)) / DOT3);
-      const first = row2 < TALL3 ? left + WIDE3 + DOT3 : from - DOT3;
+      const first = row2 < TALL3 ? left + WIDE2 + DOT3 : from - DOT3;
       const last2 = Math.min(to + DOT3, COLUMN * Math.floor(until / COLUMN) - COLUMN);
       column = Math.max(first, column);
       while (isBehind(column, row2) && (isUp ? column > first : column < last2)) column += isUp ? -DOT3 : DOT3;
@@ -13873,8 +13274,8 @@
     pose: (t) => {
       if (paint2.isCoarse) return { arms: [lifts(0, t), lifts(1, t)], ex: looksAlong(t), ey: 0, offKeys: during3(t, 0, ALL_BACK + 8, 5) };
       const { from, to, p } = whereIs(0, t);
-      const at3 = (place) => place === "bubble" ? 0 : place === 0 ? -2.4 : 2.4;
-      return { arms: [swings(0, t), swings(1, t)], ex: mix8(at3(from), at3(to), ease3(p, 0, 1)), ey: from === to && from !== "bubble" ? 0 : -1, offKeys: during3(t, 0, ALL_BACK + 8, 5) };
+      const at4 = (place) => place === "bubble" ? 0 : place === 0 ? -2.4 : 2.4;
+      return { arms: [swings(0, t), swings(1, t)], ex: mix8(at4(from), at4(to), ease3(p, 0, 1)), ey: from === to && from !== "bubble" ? 0 : -1, offKeys: during3(t, 0, ALL_BACK + 8, 5) };
     },
     draw: (t, spot) => {
       if (paint2.isCoarse) return juggled(t, spot);
@@ -14031,18 +13432,18 @@
       const some = Math.min(1, blown * 6) * into2;
       const [highest, lowest] = reaches3(y, blown, 1);
       const [middle, center] = [x + 16 + some / 2, mix8(y - 16, (highest + lowest - 3) / 2, some)];
-      const at3 = (column, row2) => [middle + column * mix8(5, 4.5, Math.min(1, blown * 1.5) * into2), center + row2 * 4.5];
+      const at4 = (column, row2) => [middle + column * mix8(5, 4.5, Math.min(1, blown * 1.5) * into2), center + row2 * 4.5];
       if (late2 >= 0) {
         const [side, head] = paint2.head;
         const big = half5(3 * (1 - ease3(late2, 5, 12)) * into2 * size);
         crams().forEach(([column, row2], i) => {
-          const [a, b] = at3(column, row2);
+          const [a, b] = at4(column, row2);
           const [over, down] = [half5(a + column * 1.1 * ease3(late2, -2, 8)), half5(Math.max(0, b + row2 * 0.6 * late2 - (0.9 + i * 5 % 7 * 0.12) * late2 + 0.3 * late2 ** 2))];
           const isOnHim = over > side - 3 && over < side + 24;
           const ground = isOnHim ? head - (dressed3.hat?.over(over - side, over - side + 3) ?? 0) : y + 28;
           if (!paint2.isCoarse) return within2(-LEFT2, 0, x + 42, ground, () => put2(over, down, big, big, LINE3));
-          const [left2, line] = inCharacter(over, down);
-          if (big > 1 && left2 < x + 36 && line + 8 <= ground) put2(left2, line, 2, paint2.isCoarsest ? 4 : 2, LINE3);
+          const [left2, line2] = inCharacter(over, down);
+          if (big > 1 && left2 < x + 36 && line2 + 8 <= ground) put2(left2, line2, 2, paint2.isCoarsest ? 4 : 2, LINE3);
         });
         return thought2(x, y, plain2, size * mix8(1, ease3(late2, 10, 20), into2));
       }
@@ -14052,10 +13453,10 @@
       r2(left + 1, top + 1, across - 2, low - top - 2, PALE3);
       r2(left + 2 + Math.round(some), top, across - 4 - 2 * Math.round(some), low - top, PALE3);
       within2(left, top, left + across, low, () => crams().forEach(([column, row2], i) => {
-        const [a, b] = at3(column, row2);
+        const [a, b] = at4(column, row2);
         if (paint2.isCoarse && full >= CRAM[3][2]) {
-          const [first, line] = inCharacter(x + 16, center);
-          if (i < 3 || grownAt(i, full) > 0.5) put2(first + column * 4 + (paint2.isCoarsest && row2 !== 0 ? 2 : 0), line + row2 * 4, 2, paint2.isCoarsest ? 4 : 2, INK2);
+          const [first, line2] = inCharacter(x + 16, center);
+          if (i < 3 || grownAt(i, full) > 0.5) put2(first + column * 4 + (paint2.isCoarsest && row2 !== 0 ? 2 : 0), line2 + row2 * 4, 2, paint2.isCoarsest ? 4 : 2, INK2);
           return;
         }
         const grown = i < 3 ? i < gathered(t, plain2) ? staysFor(i, plain2, into2) : 0 : grownAt(i, full);
@@ -14076,15 +13477,15 @@
     words: /^(Marinating|Drizzling|Precipitating|Misting|Infusing|Stewing|Simmering|Brewing|Thundering|Nebulizing)$/i,
     pose: (t) => ({ ex: isIn3(t, 8, 20) ? 1 : 0, ey: isIn3(t, 8, 20) ? -2 : isIn3(t, 20, 60) ? 1 : 0, look: isIn3(t, 22, 60) ? "shut" : "open", dip: 1.5 * during3(t, 20, 62, 4), lean: 1.6 * during3(t, 63, 74, 3) * wave4(t - 63, 4) }),
     draw: (t, { x, y, size, into: into2, plain: plain2 }) => {
-      const dark = during3(t, 2, 76, 12) * into2;
-      if (dark === 0) return thought2(x, y, plain2, size);
+      const dark2 = during3(t, 2, 76, 12) * into2;
+      if (dark2 === 0) return thought2(x, y, plain2, size);
       const cloud2 = (color) => {
-        const hump = Math.min(y - 20, Math.round(3 * dark));
+        const hump = Math.min(y - 20, Math.round(3 * dark2));
         if (size >= 1 && hump > 0) r2(x + 12, y - 20 - hump, 9, hump, color);
-        bubble2(x, y, size, () => loop(x, y, plain2), color);
+        bubble2(x, y, size, () => loop2(x, y, plain2), color);
       };
       cloud2(PALE3);
-      within2(x - LEFT2, y - Math.round(24 * dark), x + 36, y, () => cloud2(GRAY2));
+      within2(x - LEFT2, y - Math.round(24 * dark2), x + 36, y, () => cloud2(GRAY2));
       const now = t + FALLS3 * (1 - into2);
       const [side, top] = paint2.head;
       DROPS4.forEach(([dx, after]) => {
@@ -14092,13 +13493,13 @@
         const began = now - u;
         if (now < SOAKS2[0] + after || began > Math.min(t, SOAKS2[1])) return;
         const isBlown = dressed3.cap !== void 0;
-        const at3 = x + dx + (isBlown ? 18 * (u / FALLS3) : 0);
-        const isOnHim = !isBlown && at3 > side - 2 && at3 < side + 25;
-        const ground = isOnHim ? top - (dressed3.hat?.over(at3 - side, at3 - side + 1) ?? 0) : top + 16;
+        const at4 = x + dx + (isBlown ? 18 * (u / FALLS3) : 0);
+        const isOnHim = !isBlown && at4 > side - 2 && at4 < side + 25;
+        const ground = isOnHim ? top - (dressed3.hat?.over(at4 - side, at4 - side + 1) ?? 0) : top + 16;
         const fallen2 = y - 10 + 34 * (u / FALLS3) ** 1.6;
         if (paint2.isCoarse && fallen2 < y - 4) return;
-        if (fallen2 + 3 <= ground) r2(at3, fallen2, 1, 3, BLUE2);
-        else if (isOnHim && fallen2 < ground + 3) [-1, 1].forEach((way) => r2(at3 + way, ground - 1, 1, 1, BLUE2));
+        if (fallen2 + 3 <= ground) r2(at4, fallen2, 1, 3, BLUE2);
+        else if (isOnHim && fallen2 < ground + 3) [-1, 1].forEach((way) => r2(at4 + way, ground - 1, 1, 1, BLUE2));
       });
     }
   };
@@ -14113,24 +13514,523 @@
   var SILLIES2 = [bonks2, spins2, juggles2, tangles2, blows2, rains2].map(withThought);
   var SILLY2 = { id: "silly", title: "Lost in thought", when: "Now and then, in a long think", mayBeNone: true, without: "He only thinks.", turns: SILLIES2 };
 
+  // vendor/busy-clawd/hooks/tiny.ts
+  var SEATS2 = 2;
+  var EDGE2 = 32;
+  var SEAT2 = [18, 26];
+  var TINY_HEIGHT2 = 9;
+  var TINY_SHRUGS2 = 6;
+  var TINY_HOPS2 = 7;
+  var tinyAt2 = ({ id, age, seat, drop = 0, leaving, cut, isBlinking }, color) => {
+    if (seat === void 0 || drop >= TINY_HEIGHT2) return;
+    const t = age + id * 7;
+    const isBusy = leaving === void 0;
+    const isCut3 = cut !== void 0 && leaving !== void 0;
+    const hop = leaving === void 0 || isCut3 || leaving >= TINY_HOPS2 ? 0 : 3 * Math.sin(leaving / TINY_HOPS2 * Math.PI);
+    const x = SEAT2[seat] ?? SEAT2[0];
+    const top = EDGE2 - 5 - Math.round(hop * 2) / 2 + Math.round(drop * 2) / 2 + (isBusy && t % 31 < 22 && Math.floor(t / 2) % 2 === 1 ? 0.5 : 0);
+    within2(x - 1, 0, x + 7, EDGE2, () => {
+      put2(x + 2, top - 2, 2, 1, color);
+      put2(x + 1, top - 1, 4, 1, color);
+      put2(x, top, 6, 5, CLAY2);
+      const arm = top + (isCut3 ? 1 : 2.5);
+      put2(x - 0.5, arm, 0.5, 1, CLAY2);
+      put2(x + 6, arm, 0.5, 1, CLAY2);
+      [1, 4].forEach((q2) => isBlinking === true || !isBusy ? put2(x + q2 - 0.5, top + 2, 1.5, 0.5, INK2) : put2(x + q2, top + 1.5, 1, 1.5, INK2));
+    });
+    if (drop > 0) return;
+    const swings2 = isBusy ? Math.floor(t / 9) % 3 : 0;
+    times2(2, (i) => put2(x + 1 + i * 3, Math.min(top + 5, EDGE2), 1, 1.5 - (swings2 === i + 1 ? 0.5 : 0), CLAY2));
+  };
+
+  // vendor/busy-clawd/hooks/swarm.ts
+  var TAU = Math.PI * 2;
+  var mix9 = (from, to, p) => from + (to - from) * p;
+  var clamp = (n) => Math.max(0, Math.min(1, n));
+  var dice = (n) => {
+    const x = Math.sin(n * 127.1 + 311.7) * 43758.5453;
+    return x - Math.floor(x);
+  };
+  var EXACT = 10;
+  var manyFor = (done, most) => done <= EXACT ? done : EXACT + (most - EXACT) * (1 - Math.exp(-(done - EXACT) / 60));
+  var OPENS = 6;
+  var ROLLS = 3;
+  var [RUSHES, GREENS, ENDS] = [21, 33, 60];
+  var LONG_AGO = -1e3;
+  var FRAME2 = 1 / 3;
+  var FRESH = { t: 0, shown: 0, was: 0, since: LONG_AGO, many: 0, born: [], taken: [], open: 0 };
+  var settled2 = (swarm, done) => ({
+    ...swarm,
+    shown: done,
+    was: done,
+    since: swarm.t + LONG_AGO,
+    many: done,
+    born: Array.from({ length: Math.min(EXACT, done) }, (_, i) => swarm.born[i] ?? swarm.t + LONG_AGO),
+    taken: Array.from({ length: Math.min(EXACT, Math.max(0, done - EXACT)) }, (_, i) => swarm.taken[i] ?? swarm.t + LONG_AGO),
+    open: OPENS
+  });
+  var counts = (swarm, done) => {
+    const { t, shown, since, born, taken } = swarm;
+    if (done === shown || t - since < ROLLS) return swarm;
+    const isMore = (had, all3) => had < Math.min(EXACT, all3);
+    return {
+      ...swarm,
+      shown: done,
+      was: shown,
+      since: t,
+      born: [...born, ...isMore(born.length, done) ? Array.from({ length: Math.min(EXACT, done) - born.length }, (_, i) => t + i * 1.2) : []],
+      taken: [...taken, ...isMore(taken.length, done - EXACT) ? Array.from({ length: Math.min(EXACT, done - EXACT) - taken.length }, (_, i) => t + i * 1.5) : []]
+    };
+  };
+  var swarmOn = (was, news, isSeen, isStill) => {
+    if (news === void 0) return void 0;
+    const isNew = was?.run !== news.run;
+    if (isNew && news.over !== void 0) return void 0;
+    const swarm = was === void 0 || isNew ? { ...FRESH, run: news.run, way: news.way } : was;
+    if (!isSeen) return news.over !== void 0 ? void 0 : settled2(swarm, news.done);
+    if (isStill) {
+      const over2 = news.over === void 0 ? void 0 : Math.max(GREENS, swarm.over ?? 0) + 1;
+      const { over: _, ...there } = settled2(swarm, news.done);
+      return over2 === void 0 ? there : news.over === "stopped" || over2 > ENDS ? void 0 : { ...there, over: over2 };
+    }
+    const now = counts({ ...swarm, t: swarm.t + FRAME2, many: swarm.many + (news.done - swarm.many) * 0.12 }, news.done);
+    const { over = 0, open, ...rest } = now;
+    const ended = news.over === "done" ? over + 1 : Math.max(0, over - 1);
+    const isLeaving = news.over === "stopped" || ended > ENDS;
+    const isOpen = isLeaving ? open - 1 : Math.min(OPENS, open + 1);
+    return isOpen < 0 ? void 0 : { ...rest, open: isOpen, ...ended > 0 && { over: ended } };
+  };
+  var isEnding = (swarm, news) => swarm !== void 0 && news?.run === swarm.run && news.over === "done" && (swarm.over ?? 0) < ENDS;
+  var BIG = 1.5;
+  var HIGH = 7 * BIG;
+  var wideOf = (n) => (String(n).length * 5 - 1) * sizeFor(n);
+  var sizeFor = (n) => n >= 1e4 ? 1 : BIG;
+  var digits = (cx, y, now, was, rolled, color) => {
+    const size = sizeFor(now);
+    const is = String(now);
+    const old = String(was).padStart(is.length, " ");
+    const from = half5(cx - wideOf(now) / 2);
+    const glyph = (letter3, x, dy, edge4, ink3) => drawnBy2(() => timeAt2(0, 0, letter3, ink3)).forEach(([a, b, w, h]) => put2(x + (a - Math.floor((TIME_WIDE2 - 4) / 2)) * size - edge4, y + b * size + dy - edge4, w * size + 2 * edge4, h * size + 2 * edge4, ink3));
+    within2(from - 1, y - 0.5, from + wideOf(now) + 1, y + HIGH + 0.5, () => [...is].forEach((letter3, i) => {
+      const x = from + i * 5 * size;
+      const before = old[i] ?? " ";
+      const isSame = before === letter3 || rolled >= 1;
+      const dy = isSame ? 0 : half5((1 - ease3(rolled, 0, 1)) * (HIGH + 2));
+      for (const [edge4, ink3] of [[0.5, INK2], [0, color]]) {
+        glyph(letter3, x, dy, edge4, ink3);
+        if (!isSame && before !== " ") glyph(before, x, dy - HIGH - 2, edge4, ink3);
+      }
+    }));
+  };
+  var COARSE2 = [
+    ["###", "#.#", "#.#", "#.#", "###"],
+    [".#.", "##.", ".#.", ".#.", "###"],
+    ["###", "..#", "###", "#..", "###"],
+    ["###", "..#", ".##", "..#", "###"],
+    ["#.#", "#.#", "###", "..#", "..#"],
+    ["###", "#..", "###", "..#", "###"],
+    ["###", "#..", "###", "#.#", "###"],
+    ["###", "..#", "..#", ".#.", ".#."],
+    ["###", "#.#", "###", "#.#", "###"],
+    ["###", "#.#", "###", "..#", "###"]
+  ];
+  var coarseNumber = (x, y, w, h, n, color) => {
+    const [across, down] = [2, 4];
+    const letters3 = [...String(n)];
+    const left = x + 2 * Math.round((w - (letters3.length * 4 - 1) * across) / 4);
+    const top = 4 * Math.round((y + (h - 5 * down) / 2) / 4);
+    letters3.forEach((letter3, i) => COARSE2[Number(letter3)]?.forEach((row2, j) => [...row2].forEach((dot3, k) => dot3 === "#" && r2(left + (i * 4 + k) * across, top + j * down, across, down, color))));
+  };
+  var SHADES = ["#1f3d31", "#2f6b52", "#4fae84", "#9df0c8"];
+  var amongBy = ({ taken, t }, i) => {
+    const from = taken[i];
+    return i >= EXACT ? 1 : from === void 0 ? 0 : ease3(t, from, from + 16);
+  };
+  var sizeOf = ({ many }, i) => i < EXACT ? 1 : clamp(many - i);
+  var seenAt = (swarm, i, { x, y, z, size = 1 }) => {
+    const from = swarm.born[i];
+    if (i >= EXACT) return { x, y, z, size };
+    if (from === void 0 || swarm.t < from) return { x, y, z, size: 0 };
+    const [far, among] = [1 + 1.1 * (1 - ease3(swarm.t, from, from + 9)), amongBy(swarm, i)];
+    return { x: x * far, y: y * far, z: mix9(1, z, among), size: mix9(1, size, among) };
+  };
+  var LONG3 = 5.6;
+  var placeOf = (i) => i < EXACT ? i / EXACT * LONG3 : i * 0.618034 % 1 * LONG3;
+  var wrapped = (s) => ((s + Math.PI) % TAU + TAU) % TAU - Math.PI;
+  var [FLOWS, TURNS5] = [0.13, 0.021];
+  var TURNS_OFF = 13.6;
+  var roundIt = ({ swarm, wide }, i, s, x, y) => {
+    const isFront = Math.cos(s) > 0;
+    const togo = wrapped(isFront ? s : s - Math.PI);
+    const side = Math.sin((swarm.t - togo / FLOWS) * TURNS5) >= 0 ? 1 : -1;
+    const clears = ease3(TURNS_OFF - Math.abs(x), 0, TURNS_OFF - Math.min(wide + 1.2, 12)) * (isFront ? 1 : 1 - amongBy(swarm, i));
+    const high = HIGH / 2 + 1.2 + (i < EXACT ? 0.6 : 3.4) * dice(i + 9);
+    const own = side * y;
+    return [mix9(y, side * 0.5 * (own + high + Math.sqrt((own - high) ** 2 + 1.5)), clears), clears];
+  };
+  var ribbon2 = (flight, i) => {
+    const { t } = flight.swarm;
+    const s = t * FLOWS - placeOf(i);
+    const broad = i < EXACT ? 1.2 : 5;
+    const [side, up] = [(dice(i) - 0.5) * broad, (dice(i + 50) - 0.5) * broad];
+    const slow = t * TURNS5;
+    const x = 13.8 * Math.sin(s);
+    const [y, clears] = roundIt(flight, i, s, x, 10 * Math.sin(2 * s + slow) * (0.75 + 0.25 * Math.sin(slow * 1.7)));
+    return [
+      seenAt(flight.swarm, i, {
+        x: x + side * Math.cos(t * 0.17 + i),
+        y: y + up * Math.sin(t * 0.19 + i * 2) * (1 - clears),
+        z: Math.cos(s + 0.6 * Math.sin(slow)),
+        size: sizeOf(flight, i)
+      })
+    ];
+  };
+  var [RING3, TWIST] = [0.4, 7.5];
+  var vortexAt = (flight, i, ago) => {
+    const { swarm } = flight;
+    const t = swarm.t - ago;
+    const isEarly = i < EXACT;
+    const pulled = isEarly ? Math.max(0, t - (swarm.taken[i] ?? Infinity)) : t;
+    const gone = isEarly ? pulled - 8 * (1 - Math.exp(-pulled / 8)) : t;
+    const f = ((gone * (0.012 + 6e-3 * dice(i)) + (isEarly ? RING3 : dice(i + 20))) % 1 + 1) % 1;
+    const turn = (isEarly ? i * 2.39996 + 0.1 * (t - gone) - TWIST * RING3 ** 1.5 : dice(i + 40) * TAU) + TWIST * f ** 1.5 + 0.03 * gone;
+    const far = mix9(21, 3, f ** 0.85) + (isEarly ? 1.1 * Math.sin(t * 0.07 + i * 2) * Math.exp(-gone / 10) : 0);
+    return seenAt(swarm, i, { x: Math.cos(turn) * far, y: Math.sin(turn) * far * 0.74, z: Math.sin(turn) * 0.8 - 1.3 * clamp(f * 2 - 0.9), size: sizeOf(flight, i) * clamp(f * 8) * clamp((1 - f) * 7) });
+  };
+  var vortex = (flight, i) => (amongBy(flight.swarm, i) < 0.6 ? [0] : i < 60 ? [0, 0.8, 1.6] : [0, 0.9]).map((ago) => vortexAt(flight, i, ago));
+  var SWARM = {
+    id: "swarm",
+    title: "A swarm of agents",
+    when: "While a workflow has more than five of them",
+    turns: [
+      { id: "ribbon", name: "A ribbon round the number", isInApp: true, most: 230, fly: ribbon2 },
+      { id: "vortex", name: "A vortex round the number", isInApp: true, most: 170, fly: vortex }
+    ]
+  };
+  var wayAt = (way) => pick3(SWARM.turns, way);
+  var halfWide = ({ shown, was, since, t }) => mix9(wideOf(was), wideOf(shown), ease3(t, since, since + 8)) / 2;
+  var RESERVED2 = 170;
+  var swarming = (x, y, w, h, swarm) => {
+    const { t, shown, was, since, over = 0 } = swarm;
+    const { most, fly } = wayAt(swarm.way);
+    const [cx, cy] = [x + w / 2, y + h / 2];
+    const rush = ease3(over, 0, RUSHES);
+    const flight = { swarm, many: manyFor(swarm.many, most), wide: halfWide(swarm) };
+    const [wide, high] = [wideOf(shown) / 2 + 0.5, HIGH / 2 + 0.5];
+    const dot3 = ({ x: a, y: b, z, size = 1 }, dim) => {
+      const big = size * (z > 0.35 ? 1 : 0.5);
+      if (size <= 0.2) return;
+      const [left, top] = [cx + a * w * (1 - rush) / 32, cy + b * h * (1 - rush) / 26];
+      const long = Math.max(0.5, half5(big));
+      put2(half5(left - big / 2), half5(top - big / 2), long, long, SHADES[Math.round(clamp((z + 1) / 2 - dim) * 3)] ?? SHADES[0]);
+    };
+    const isOver = ({ x: a, y: b }) => Math.abs(a) < wide && Math.abs(b) < high;
+    const every = rush > 0.97 ? [] : Array.from({ length: Math.ceil(Math.max(EXACT, flight.many)) }, (_, i) => fly(flight, i));
+    let spare = MOST_PARTS - RESERVED2 - paint2.parts.length - every.length;
+    const all3 = every.map((its) => (spare -= its.length - 1) >= 0 ? its : its.slice(0, 1));
+    const draw2 = (isFront) => all3.forEach((its, i) => [...its].reverse().forEach((one, j) => {
+      if (one.z > 0 === isFront && !(isFront && isOver(one) && i % 4 !== 0 && amongBy(swarm, i) >= 0.5)) dot3(one, (its.length - 1 - j) * 0.22);
+    }));
+    r2(x, y, w, h, INK2);
+    const green = ease3(over, RUSHES - 3, GREENS);
+    if (green > 0) r2(x, y, w, Math.round(h * green), GREEN2);
+    draw2(false);
+    digits(cx, cy - HIGH / 2 - 0.25, shown, was, (t - since) / ROLLS, PAPER2);
+    draw2(true);
+  };
+  var swarmScreen = (x, y, w, h, swarm, bars) => {
+    const { open, shown, over = 0 } = swarm;
+    if (open < OPENS) bars();
+    within2(x, y, x + w, y + Math.round(h * open / OPENS), () => {
+      if (!paint2.isCoarse) return swarming(x, y, w, h, swarm);
+      r2(x, y, w, h, over > RUSHES ? GREEN2 : INK2);
+      coarseNumber(x, y, w, h, shown, PAPER2);
+    });
+  };
+
+  // vendor/busy-clawd/hooks/trials.ts
+  var TRIALS = [
+    { id: "pile", name: "A pile grows as the conversation fills up", isExtra: true, isInApp: true },
+    { id: "page", name: "Your page comes up if you write while he works", isExtra: true },
+    { id: "mishap", name: "A red line if a command fails", isExtra: true },
+    { id: "lock", name: "A padlock if you are signed out", isExtra: true },
+    { id: "plan", name: "A blueprint while Claude plans", isExtra: true }
+  ];
+  var TRIAL = { id: "trial", title: "Experimental", when: "Being tried out, and off unless ticked", isEach: true, mayBeNone: true, without: "He is just as he always was.", turns: TRIALS };
+  var isTrying = (id, chosen, isInTerminal = false) => TRIAL.turns.some((turn) => turn.id === id && fits(isInTerminal)(turn) && isTicked2(TRIAL, turn, chosen));
+  var isIn5 = (t, from, to) => t >= from && t < to;
+  var arc5 = (t, from, to) => isIn5(t, from, to) ? Math.sin((t - from) / (to - from) * Math.PI) : 0;
+  var [SIDE, WIDE3] = [-11, 11];
+  var PAGE = 2;
+  var PAGES = 12;
+  var ASKEW = [0, 0.5, -0.5, 0.5, 1, 0, -0.5, 0, 0.5, -0.5, 1, 0];
+  var stack = (high, give) => {
+    if (high < 0.5) return;
+    const top = 48 - half5(high);
+    times2(Math.ceil((48 - top) / PAGE), (i) => {
+      const y = Math.max(top, 46 - i * PAGE);
+      const [x, w] = [SIDE + (ASKEW[i % ASKEW.length] ?? 0) - give, WIDE3 + give * 2];
+      const from = Math.max(-12, x - 0.5);
+      put2(from, y - 0.5, x + w + 0.5 - from, 48 - i * PAGE - y + 0.5, LINE3);
+      if (i % 5 === 3) put2(x + w, y, 1.5, 1, i % 2 === 0 ? CLAY2 : GOLD2);
+      put2(x, y, w, 48 - i * PAGE - y - 0.5, PAPER2);
+    });
+    put2(SIDE, 48, WIDE3, 4, PAPER2);
+  };
+  var fallen = (high, p) => {
+    const y = half5(-3 + (49.5 - high) * p ** 2);
+    put2(SIDE - 0.5, y - 0.5, WIDE3 + 1, 2.5, LINE3);
+    put2(SIDE, y, WIDE3, 1.5, PAPER2);
+  };
+  var [SLIPS2, LIES_DOWN] = [15, 12];
+  var isFull = (high) => high >= PAGES * PAGE;
+  var sheet = (x, y, h) => {
+    const [top, high] = [half5(y), half5(h)];
+    if (high <= 0) return;
+    if (paint2.isCoarse) {
+      const from = Math.round((top - 2) / 8) * 8;
+      r2(x - 1, high < 8 ? top : from, 12, high < 8 ? high : 24, PALE3);
+      if (high > 7) r2(x + 1, from + 4, 8, paint2.isCoarsest ? 4 : 2, CLAY2);
+      return;
+    }
+    put2(x - 0.5, top - 0.5, WIDE3 + 1, high + 1, LINE3);
+    put2(x, top, WIDE3, high, PAPER2);
+    if (high > 5) put2(x + 2, top + 2, 5, 2, CLAY2);
+    [7, 7, 4].forEach((long, i) => high > 7 + i * 2 && put2(x + 2, top + 5.5 + i * 2.5, long, 1, LINE3));
+  };
+  var slip = ({ t, onto = 0 }) => {
+    const stays = onto > 0 && !isFull(onto);
+    const lies2 = stays ? ease3(t, LIES_DOWN, SLIPS2) : 0;
+    const high = 14 + (PAGE - 14) * lies2;
+    const { drop } = paint2;
+    paint2.drop += (16 + onto) * (1 - ease3(t, 0, 4)) - 1.5 * arc5(t, 2.5, 5) + (stays ? 0 : (16 + onto) * Math.max(0, (t - LIES_DOWN) / (SLIPS2 - LIES_DOWN)) ** 2);
+    sheet(SIDE, 48 - onto - high, high + (lies2 > 0 ? 0 : 6));
+    paint2.drop = drop;
+  };
+  var nods = (t) => {
+    const isDown = isIn5(t, 7.5, 9.3);
+    return isIn5(t, 1.5, 13) ? { ex: -3, ey: isIn5(t, 4, 11) ? 1 : 0, look: isDown ? "shut" : "open", dip: isDown ? 1 : 0, arms: 0 } : void 0;
+  };
+  var beside2 = ({ pile, page: page6 }) => {
+    const { drop } = paint2;
+    paint2.drop = 0;
+    if (page6 !== void 0) slip(page6);
+    if (pile !== void 0 && !paint2.isCoarse) {
+      paint2.drop = pile.drop;
+      if (pile.falls !== void 0) fallen(pile.high, pile.falls);
+      stack(pile.high, pile.give);
+    }
+    paint2.drop = drop;
+  };
+  var WINCES = 13;
+  var redLine = (x, top, w, by) => within2(x, top - 1, x + Math.round(w * by), top + 3, () => {
+    r2(x, top - 1, w, 4, RED2);
+    if (!paint2.isCoarse) [[2, 5], [8, 9], [18, 4]].forEach(([q2 = 0, long = 0]) => r2(x + q2, top, long, 2, "#f3c4bf"));
+  });
+  var winces = (t) => isIn5(t, 1, 4.5) ? { ex: 1, ey: 0, look: "shut", dip: isIn5(t, 1, 3.5) ? 2 : 1, arms: 1 } : isIn5(t, 4.5, WINCES) ? { ex: 2, ey: 0, look: "open", dip: 0, arms: 0 } : void 0;
+  var [TRIES, SHRUGS3] = [[12, 18], [23, 32]];
+  var [OPENS2, STAYS_OPEN] = [1e3, 9];
+  var STILL_LOCK = 50;
+  var isLockMoving = (t) => t < SHRUGS3[1] + 1 || t >= OPENS2 && t < OPENS2 + STAYS_OPEN;
+  var lock = (left, top, up, isOpen) => {
+    put2(left + 3, top - 7 - up, 10, 2, PALE3);
+    put2(left + 2, top - 6 - up, 3, 7 + up, PALE3);
+    put2(left + 11, top - 6 - up, 3, isOpen ? 4 : 7, PALE3);
+    put2(left, top, 16, 12, isOpen ? MINT2 : GOLD2);
+    put2(left + 7, top + 3, 2, 6, INK2);
+  };
+  var coarseLock = (left, top, isOpen) => {
+    r2(left + 2, top - 8, 12, 4, PALE3);
+    r2(left + 2, top - 4, 4, 4, PALE3);
+    if (!isOpen) r2(left + 10, top - 4, 4, 4, PALE3);
+    r2(left, top, 16, 12, isOpen ? MINT2 : GOLD2);
+    r2(left + 6, top + 4, 4, 4, INK2);
+  };
+  var padlock = (x, y, w, h, t) => {
+    const isOpen = t >= OPENS2;
+    r2(x, y, w, h, INK2);
+    if (paint2.isCoarse) return coarseLock(Math.round((x + w / 2 - 8) / 4) * 4, Math.round((y + h / 2 - 2) / 4) * 4, isOpen);
+    const rattles = isIn5(t, ...TRIES) ? [0, 1, 0, -1][Math.floor(t * 1.5) % 4] ?? 0 : 0;
+    const u = Math.min(1, (t - OPENS2) / 3);
+    lock(x + Math.round(w / 2) - 8 + rattles, y + Math.round(h / 2) - 2, isOpen ? Math.round(3 * (1 + 2.4 * (u - 1) ** 3 + 1.4 * (u - 1) ** 2)) : 0, isOpen);
+  };
+  var isTryingKey = (t) => isIn5(t, TRIES[0] - 1, TRIES[0] + 2);
+  var atLock = (t) => {
+    const shrug = ease3(t, SHRUGS3[0], SHRUGS3[0] + 2) - ease3(t, SHRUGS3[1] - 2, SHRUGS3[1]);
+    return { ex: t >= OPENS2 + 2 || isIn5(t, ...SHRUGS3) ? 0 : 2, ey: 0, look: t >= OPENS2 + 2 ? "happy" : "open", dip: isTryingKey(t) ? 1 : 0, arms: Math.round(4 * shrug) };
+  };
+  var [BLUEPRINT, GRID, WHITE2] = ["#2a5b93", "#3a6ca5", "#e4edf6"];
+  var HOUSE = [[2, 16, 20, 16], [3, 16, 3, 8], [19, 16, 19, 8], [0, 9, 11, 0], [22, 9, 11, 0], [9, 16, 9, 11], [9, 11, 13, 11], [13, 11, 13, 16]];
+  var [EVERY, SHEET2, TURNS6] = [24, 400, 5];
+  var STILL_PLAN = 300;
+  var stroke = (x, y, [a, b, c, d], long) => {
+    const all3 = Math.max(Math.abs(c - a), Math.abs(d - b));
+    const n = Math.floor(Math.min(all3, long));
+    if (n <= 0) return;
+    if (b === d) return r2(x + Math.min(a, a + Math.sign(c - a) * n), y + b, n, 1, WHITE2);
+    if (a === c) return r2(x + a, y + Math.min(b, b + Math.sign(d - b) * n), 1, n, WHITE2);
+    times2(n, (j) => r2(x + a + (c - a) * j / all3, y + b + (d - b) * (j + 0.5) / all3, 1.5, 1.5, WHITE2));
+  };
+  var COARSE_HOUSE = ["....ww....", "..wwwwww..", "wwwwwwwwww", ".www..www.", ".www..www."];
+  var blueprint = (x, y, w, h, t) => {
+    const u = t % SHEET2;
+    const edge4 = u < SHEET2 - TURNS6 ? 0 : Math.round(h * (u - SHEET2 + TURNS6 + 1) / (TURNS6 + 1));
+    r2(x, y, w, h, BLUEPRINT);
+    if (!paint2.isCoarse) {
+      times2(Math.ceil(w / 6) - 1, (i) => r2(x + i * 6 + 4, y, 1, h, GRID));
+      times2(Math.ceil(h / 6) - 1, (i) => r2(x, y + i * 6 + 5, w, 1, GRID));
+    }
+    if (paint2.isCoarse) {
+      const built = Math.min(COARSE_HOUSE.length, Math.floor((u + EVERY) / (1.6 * EVERY)));
+      const top = 4 * Math.round((y + (h - 20) / 2) / 4);
+      return within2(x, y + edge4, x + w, y + h, () => dotted(4 * Math.round((x + (w - 20) / 2) / 4), top + 4 * (COARSE_HOUSE.length - built), COARSE_HOUSE.slice(COARSE_HOUSE.length - built), { w: WHITE2 }));
+    }
+    within2(x, y + edge4, x + w, y + h, () => HOUSE.forEach((line2, i) => stroke(x + Math.round((w - 23) / 2), y + Math.round((h - 17) / 2), line2, u - i * EVERY - 4)));
+  };
+
+  // vendor/busy-clawd/hooks/note.ts
+  var LINES = "#94701c";
+  var UNDER = "#fbe3a6";
+  var SIZE = 8;
+  var HELD2 = 10;
+  var [LOOKS_UP3, TAKES, READS3, BACK3, STUCK] = [3, 9, 12, 22, 25];
+  var NOTE_LASTS = 27.5;
+  var [WAKES_HIM, TAKES_IT] = [LOOKS_UP3, TAKES];
+  var FLAP = 5;
+  var offBy = ({ t = 0, into: into2, stays }) => ease3(t, TAKES, READS3) * (stays ? 1 - ease3(t, BACK3, STUCK) : 1) * (stays ? into2 : 1);
+  var downBy = ({ t = 0, into: into2, stays }) => stays ? 0 : (HEIGHT2 - 24) * (1 - (1 - ease3(t, BACK3, STUCK)) * into2);
+  var attendsTo = (note3, eye = 4) => {
+    if (note3?.t === void 0 || !note3.isFree || note3.t < LOOKS_UP3) return void 0;
+    if (paint2.isCoarse) return looksOver(note3, note3.t, eye);
+    const { t, into: into2, stays } = note3;
+    const isReading3 = isIn3(t, READS3 - 1, BACK3) && into2 === 1;
+    const along4 = (t - READS3) % 5 / 5;
+    const slaps = stays && isIn3(t, STUCK - 0.6, NOTE_LASTS - 0.8);
+    return { ex: isReading3 ? Math.round(-1 + 3 * Math.max(0, along4)) : 0, ey: isReading3 ? 2 : isIn3(t, TAKES, READS3) ? 1 : 0, look: slaps ? "shut" : "open", squash: slaps ? 1.6 : 0, isSquinting: t < TAKES + 1, hands: offBy(note3) };
+  };
+  var standsWith = ({ ex, ey, look, squash: squash3, isSquinting, lift: lift3 = 0 }) => {
+    him3({ ex, ey, squash: squash3, left: lift3, look: isSquinting ? "none" : look });
+    if (isSquinting) eyes2(18, paint2.head[1] + 2, "open", 11);
+  };
+  var paper = (x, y, high, curls) => {
+    if (high <= 0) return;
+    put2(x, y, SIZE, high, GOLD2);
+    if (high > 3) put2(x + 1.5, y + 2, 5, 1, LINES);
+    if (high > 5) put2(x + 1.5, y + 4, 3, 1, LINES);
+    if (curls) put2(x, y + high, SIZE, 1, UNDER);
+  };
+  var stick = (note3, at4) => {
+    if (paint2.isCoarse) return holdOn(note3, attendsTo(note3)?.lift ?? 0);
+    if (offBy(note3) > 0) return;
+    const { body: body3, face: face2 } = dressed3;
+    let again = () => void 0;
+    const wear2 = (x, y) => {
+      const { t, flaps, on } = note3;
+      const up = t === void 0 || t >= TAKES + 1 ? 0 : Math.max(0, Math.sin(flaps / FLAP * Math.PI * 2));
+      const high = half5(SIZE * Math.min(1, on) - 4 * up);
+      const left = x + at4 + Math.round(paint2.wider / 2);
+      within2(x, y - HEIGHT2, x + 24 + paint2.wider, y + HEIGHT2, () => paper(left + paint2.turned, y - 1, high, up > 0.3));
+    };
+    dressed3.body = (x, y, h) => {
+      body3?.(x, y, h);
+      wear2(x, y);
+      again = () => wear2(x, y);
+    };
+    if (face2 === void 0) return;
+    dressed3.face = (left, y, gap3) => {
+      face2(left, y, gap3);
+      again();
+    };
+  };
+  var holdNote = (note3, at4) => {
+    const off = offBy(note3);
+    if (off <= 0 || paint2.isCoarse) return;
+    const [x, top] = paint2.head;
+    const [a, b] = [x + at4, half5(top - 1 + (HELD2 + 1) * off + downBy(note3))];
+    paper(a, b, SIZE, false);
+    [a - 3, a + SIZE - 1].forEach((q2) => r2(q2, b + 3, 4, 4, HAND2));
+  };
+  var YELLOW = "#f6d145";
+  var WRITING = "#b8902f";
+  var [ACROSS3, ROWS3] = [4, 4];
+  var WIDE4 = 3 * ACROSS3;
+  var GRIPS = 2;
+  var muchOf = ({ on, t = 0, into: into2, stays }) => Math.min(1, on) * (stays || t < TAKES ? 1 : (1 - ease3(t, STUCK - 0.5, NOTE_LASTS - 0.5)) * into2);
+  var looksOver = (note3, t, eye) => ({
+    ex: note3.into > 0.5 && t < STUCK ? 2 - eye : 0,
+    ey: 0,
+    look: isIn3(t, 16.5, 17.5) ? "shut" : "open",
+    squash: 0,
+    isSquinting: false,
+    hands: 0,
+    lift: STEP * ease3(t, TAKES, READS3) * (1 - ease3(t, BACK3, STUCK)) * note3.into
+  });
+  var flapOf = ({ t, flaps }) => t === void 0 || t >= TAKES + 1 ? 0 : Math.round(Math.sin(flaps / FLAP * Math.PI * 2));
+  var stepAt = (y) => STEP * Math.round((y + half5(paint2.drop)) / STEP) - half5(paint2.drop);
+  var besideArm = (x) => Math.max(-half5(paint2.origin), ACROSS3 * (Math.ceil(x / ACROSS3) - 1) - WIDE4);
+  var inHand = (note3, x, y, end) => {
+    const rows = Math.round(ROWS3 * muchOf(note3));
+    const [left, row2] = [besideArm(x), stepAt(y)];
+    if (rows > 0) r2(left + WIDE4, row2, end - left - WIDE4, STEP, CLAY2);
+    if (rows < ROWS3) return r2(left, row2 - (rows > 1 ? STEP : 0), WIDE4, rows * STEP, YELLOW);
+    const [top, flap] = [row2 - 2 * STEP, flapOf(note3)];
+    r2(left, top - flap * STEP, ACROSS3, ROWS3 * STEP, YELLOW);
+    r2(left + ACROSS3, top, WIDE4 - ACROSS3, ROWS3 * STEP, YELLOW);
+    if (flap === 0) r2(left + 2, top + STEP, 6, STEP, WRITING);
+    else r2(left + ACROSS3, top + STEP, ACROSS3, STEP, WRITING);
+    r2(left + WIDE4 - GRIPS, row2, GRIPS, STEP, CLAY2);
+  };
+  var flutters = (note3, u, at4, [x, y]) => {
+    if (muchOf(note3) < 0.5) return;
+    const [from, to] = [besideArm(x), Math.max(-half5(paint2.origin), ACROSS3 * Math.floor(at4 / ACROSS3) - WIDE4)];
+    const thick = STEP * (u < 0.12 ? ROWS3 : u < 0.3 ? 2 : 1);
+    const low = y + 2 * STEP;
+    const top = stepAt(Math.min(HEIGHT2, low + (HEIGHT2 - low) * Math.min(1, u / 0.9) ** 2)) - thick;
+    const sways = isIn3(u, 0.3, 0.9) ? 4 * Math.sin((u - 0.3) / 0.6 * Math.PI) : 0;
+    const left = Math.max(-half5(paint2.origin), ACROSS3 * Math.round((from + (to - from) * u + sways) / ACROSS3));
+    const flap = u < 1 ? 0 : flapOf(note3);
+    if (flap === 0) return r2(left, top, WIDE4, thick, YELLOW);
+    r2(left + (flap > 0 ? ACROSS3 : 0), top, WIDE4 - ACROSS3, thick, YELLOW);
+    r2(left + (flap > 0 ? 0 : WIDE4 - ACROSS3), top - STEP, ACROSS3, thick, YELLOW);
+  };
+  var holdOn = (note3, lift3) => {
+    const { body: body3 } = dressed3;
+    const overLid = () => [paint2.head[0] - 4, paint2.head[1] + 2 * STEP];
+    if (muchOf(note3) >= 0.5 / ROWS3) {
+      dressed3.hold = () => {
+        const [x, y] = overLid();
+        if (paint2.isLetGo !== true) inHand(note3, x, y - lift3 - paint2.shrug, paint2.head[0]);
+      };
+    }
+    dressed3.falls = (u, at4, from) => flutters(note3, u, at4, from === void 0 ? paint2.arms[0] : overLid());
+    dressed3.body = (x, y, h) => {
+      body3?.(x, y, h);
+      if (paint2.isLetGo === true || paint2.isAside === true) return;
+      const { lies: lies2 = 0 } = note3;
+      const [arm, high] = paint2.arms[0];
+      if (lies2 > 0) flutters(note3, lies2, BESIDE_HIM, [arm, high]);
+      else inHand(note3, arm, high, arm);
+    };
+  };
+
   // vendor/busy-clawd/hooks/phone.ts
-  var [WIDE4, TALL4] = [12, 23];
+  var [WIDE5, TALL4] = [12, 23];
   var SCREEN4 = "#2d4a63";
   var [LEFT_AT, TOP] = [-9, HEIGHT2 - TALL4];
   var HEAD3 = 28;
   var [IS_UP3, STILLS, HOPS_OUT, SINKS2] = [3.5, 6.5, 7.5, 13];
   var LANDS6 = 14;
   var PHONE_LASTS = 18;
-  var mix9 = (a, b, p) => a + (b - a) * p;
+  var mix10 = (a, b, p) => a + (b - a) * p;
   var popUp4 = (p) => p <= 0 ? 0 : p >= 1 ? 1 : 1 + 2.4 * (p - 1) ** 3 + 1.4 * (p - 1) ** 2;
-  var looksAt = (t) => ({ ex: Math.round(mix9(-3, 1, ease3(t, HOPS_OUT, LANDS6))), ey: Math.max(paint2.isCoarse ? -1 : -3, -Math.round(3 * ease3(t, HOPS_OUT - 1, HOPS_OUT + 2))) });
+  var looksAt = (t) => ({ ex: Math.round(mix10(-3, 1, ease3(t, HOPS_OUT, LANDS6))), ey: Math.max(paint2.isCoarse ? -1 : -3, -Math.round(3 * ease3(t, HOPS_OUT - 1, HOPS_OUT + 2))) });
   var IS_HIGH = 10.5;
   var SINKS_THERE = [8.5, 14.5];
   var hopsUp = (t) => {
     const x = -besideHat(0, 12, HEAD3);
-    if (t >= IS_HIGH) return thought2(x, HEAD3, 0, mix9(0.4, 0.9, (t - IS_HIGH) / (LANDS6 - IS_HIGH)));
+    if (t >= IS_HIGH) return thought2(x, HEAD3, 0, mix10(0.4, 0.9, (t - IS_HIGH) / (LANDS6 - IS_HIGH)));
     const p = ease3(t, HOPS_OUT, IS_HIGH);
-    const [left, top] = [mix9(LEFT_AT + 3, x + 14, p), mix9(TOP + 7, HEAD3 - 4 * STEP, p)];
+    const [left, top] = [mix10(LEFT_AT + 3, x + 14, p), mix10(TOP + 7, HEAD3 - 4 * STEP, p)];
     const by = top > TOP - STEP ? DOWN : STEP;
     r2(2 * Math.round(left / 2), by * Math.round(top / by), 2 * ACROSS2, DOWN, PALE3);
   };
@@ -14145,11 +14045,11 @@
     } else {
       const x = LEFT_AT + (isBuzzing ? Math.floor(t * 1.5) % 2 === 0 ? -0.5 : 0.5 : 0);
       paint2.drop += down;
-      put2(x + 1, TOP, WIDE4 - 2, TALL4, GRAY2);
-      put2(x, TOP + 1, WIDE4, TALL4 - 2, GRAY2);
-      put2(x + 1.5, TOP + 2, WIDE4 - 3, TALL4 - 4, SCREEN4);
+      put2(x + 1, TOP, WIDE5 - 2, TALL4, GRAY2);
+      put2(x, TOP + 1, WIDE5, TALL4 - 2, GRAY2);
+      put2(x + 1.5, TOP + 2, WIDE5 - 3, TALL4 - 4, SCREEN4);
       [TOP + 3, TOP + TALL4 - 4].forEach((y) => put2(x + 4.5, y, 3, 1, GRAY2));
-      if (isBuzzing) [3, 15].forEach((dy) => r2(LEFT_AT + WIDE4 + 2 + Math.floor(t * 1.5 % 2), TOP + dy, 1, 4, LINE3));
+      if (isBuzzing) [3, 15].forEach((dy) => r2(LEFT_AT + WIDE5 + 2 + Math.floor(t * 1.5 % 2), TOP + dy, 1, 4, LINE3));
     }
     if (t >= 5 && t < LANDS6 && paint2.isCoarse) {
       if (t >= HOPS_OUT) paint2.drop = drop + DOWN * Math.round(HEIGHT2 * gone / DOWN);
@@ -14157,9 +14057,9 @@
     } else if (t >= 5 && t < LANDS6) {
       const p = ease3(t, HOPS_OUT, LANDS6);
       const grows = popUp4((t - 5) / 2);
-      const [w, h] = [mix9(8 * grows, 24, p), mix9(6 * grows, 10, p)];
-      const [cx, cy] = [mix9(LEFT_AT + WIDE4 / 2, 18, p), mix9(TOP + 11, 13, p) - 9 * Math.sin(p * Math.PI)];
-      const [left, top, corner] = [half5(cx - w / 2), half5(Math.max(0.5, cy - h / 2)), Math.round(mix9(1, 2, p))];
+      const [w, h] = [mix10(8 * grows, 24, p), mix10(6 * grows, 10, p)];
+      const [cx, cy] = [mix10(LEFT_AT + WIDE5 / 2, 18, p), mix10(TOP + 11, 13, p) - 9 * Math.sin(p * Math.PI)];
+      const [left, top, corner] = [half5(cx - w / 2), half5(Math.max(0.5, cy - h / 2)), Math.round(mix10(1, 2, p))];
       if (p > 0) paint2.drop = drop + HEIGHT2 * gone;
       put2(left, top + 1, half5(w), half5(h) - 2, PALE3);
       put2(left + corner, top, half5(w) - corner * 2, half5(h), PALE3);
@@ -14170,12 +14070,12 @@
 
   // vendor/busy-clawd/hooks/mouse.ts
   var DESKTOP = "#3f70b8";
-  var mix10 = (a, b, p) => a + (b - a) * p;
-  var clamp = (n, from, to) => Math.max(from, Math.min(to, n));
-  var isIn5 = (t, from, to) => t >= from && t < to;
-  var along3 = (t, from, to) => clamp((t - from) / (to - from), 0, 1);
+  var mix11 = (a, b, p) => a + (b - a) * p;
+  var clamp2 = (n, from, to) => Math.max(from, Math.min(to, n));
+  var isIn6 = (t, from, to) => t >= from && t < to;
+  var along3 = (t, from, to) => clamp2((t - from) / (to - from), 0, 1);
   var into = (t, from, to) => along3(t, from, to) ** 2;
-  var arc5 = (t, from, to) => t <= from || t >= to ? 0 : Math.sin((t - from) / (to - from) * Math.PI);
+  var arc6 = (t, from, to) => t <= from || t >= to ? 0 : Math.sin((t - from) / (to - from) * Math.PI);
   var popUp5 = (p) => p <= 0 ? 0 : 1 + 2.4 * (Math.min(1, p) - 1) ** 3 + 1.4 * (Math.min(1, p) - 1) ** 2;
   var picture5 = (x, y, rows) => rows.forEach((row2, j) => {
     for (const run of row2.matchAll(/([^.])\1*/g)) put2(Math.round(x) + run.index, Math.round(y) + j, run[0].length, 1, run[1] === "i" ? INK2 : PAPER2);
@@ -14201,27 +14101,27 @@
     "w.....www..."
   ];
   var through3 = (t, stops) => {
-    const next2 = stops.findIndex(([at3]) => t < at3);
+    const next2 = stops.findIndex(([at4]) => t < at4);
     const i = next2 === -1 ? stops.length - 1 : Math.max(1, next2);
     const [[from, a, b], [to, c, d]] = [stops[i - 1] ?? [0, 0, 0], stops[i] ?? [0, 0, 0]];
     const p = ease3(t, from, to);
-    return [mix10(a, c, p), mix10(b, d, p) - (to - from > 5 ? 2 * Math.sin(p * Math.PI) : 0)];
+    return [mix11(a, c, p), mix11(b, d, p) - (to - from > 5 ? 2 * Math.sin(p * Math.PI) : 0)];
   };
   var TICK3 = ["......w", ".....ww", "w...ww.", "ww.ww..", ".www...", "..w...."];
-  var [OPENS, FIELD, TYPES2, TYPED3, PRESSES, SHUTS, AGAIN2] = [11, 23, 27, 44, 53, 56, 62];
+  var [OPENS3, FIELD, TYPES2, TYPED3, PRESSES, SHUTS, AGAIN2] = [11, 23, 27, 44, 53, 56, 62];
   var ICONS = [GOLD2, MINT2];
-  var isTypingAt = (way, t) => way === 0 && isIn5(t % AGAIN2, TYPES2, TYPED3);
+  var isTypingAt = (way, t) => way === 0 && isIn6(t % AGAIN2, TYPES2, TYPED3);
   var POINTER = ["kkk", "kk.", "k.k"];
   var coarseDesktop = (x, y, w, h, t) => {
     const [n, p, dot3] = [Math.floor(t / AGAIN2) % ICONS.length, t % AGAIN2, paint2.isCoarsest ? 4 : 2];
     const icon = y + 2 + n * 8;
     const [left, top, wide, tall] = [x + 12, y + 2, w - 14, h - 8];
-    const isOpen = isIn5(p, OPENS + 2, SHUTS + 2);
+    const isOpen = isIn6(p, OPENS3 + 2, SHUTS + 2);
     r2(x, y, w, h, DESKTOP);
     ICONS.forEach((color, i) => r2(x + 2, y + 2 + i * 8, 6, 4, color));
     if (isOpen) {
       r2(left, top, wide, tall, PAPER2);
-      r2(left + 2, top + 4, Math.max(2, Math.round((wide - 6) * along3(p, TYPES2, TYPED3))), dot3, isIn5(p, FIELD, SHUTS + 2) ? CLAY2 : LINE3);
+      r2(left + 2, top + 4, Math.max(2, Math.round((wide - 6) * along3(p, TYPES2, TYPED3))), dot3, isIn6(p, FIELD, SHUTS + 2) ? CLAY2 : LINE3);
       r2(left + wide - 8, top + tall - 6, 6, 4, p > PRESSES - 1 ? INK2 : GREEN2);
     }
     const rest = [x + w - 12, y + h - 10];
@@ -14239,46 +14139,46 @@
     const icon = (i) => [x + 2, y + 2 + i * 7];
     ICONS.forEach((color, i) => {
       const [a, b] = icon(i);
-      if (i === n && isIn5(p, OPENS - 2, SHUTS + 3)) r2(a - 1, b - 1, 7, 7, "#85a9de");
+      if (i === n && isIn6(p, OPENS3 - 2, SHUTS + 3)) r2(a - 1, b - 1, 7, 7, "#85a9de");
       r2(a, b, 5, 5, color);
     });
-    const open = popUp5(along3(p, OPENS, OPENS + 4)) * (1 - into(p, SHUTS, SHUTS + 4));
+    const open = popUp5(along3(p, OPENS3, OPENS3 + 4)) * (1 - into(p, SHUTS, SHUTS + 4));
     const [ix, iy] = icon(n);
     const [wide, tall] = [w - 12, h - 8];
     if (open > 0.1) {
-      const [a, b, c, d] = [mix10(ix, x + 10, open), mix10(iy, y + 2, open), mix10(5, wide, open), mix10(5, tall, open)];
+      const [a, b, c, d] = [mix11(ix, x + 10, open), mix11(iy, y + 2, open), mix11(5, wide, open), mix11(5, tall, open)];
       r2(a, b, c, d, PAPER2);
       r2(a, b, c, Math.min(3, d), PALE3);
       if (open >= 1) {
         r2(a + c - 3, b + 1, 1, 1, CLAY2);
-        r2(a + 2, b + 5, c - 4, 4, isIn5(p, FIELD + 1, PRESSES) ? INK2 : LINE3);
+        r2(a + 2, b + 5, c - 4, 4, isIn6(p, FIELD + 1, PRESSES) ? INK2 : LINE3);
         r2(a + 3, b + 6, c - 6, 2, PAPER2);
         const long = Math.round((c - 8) * along3(p, TYPES2, TYPED3));
         if (long > 0) r2(a + 3, b + 6, long, 2, CLAY2);
-        if (isIn5(p, FIELD + 1, PRESSES) && (isIn5(p, TYPES2, TYPED3) || p % 6 < 3)) r2(a + 4 + long, b + 6, 1, 2, INK2);
+        if (isIn6(p, FIELD + 1, PRESSES) && (isIn6(p, TYPES2, TYPED3) || p % 6 < 3)) r2(a + 4 + long, b + 6, 1, 2, INK2);
         r2(a + c - 10, b + d - 6, 8, 4, p > PRESSES - 1 ? "#1d5a40" : GREEN2);
       }
     }
     const rest = [x + w - 12, y + h - 13];
     const [fx, fy, bx, by] = [x + 23, y + 8, x + w - 9, y + tall - 3];
     const [px, py] = through3(p, [[0, ...rest], [8, ix + 2, iy + 2], [15, ix + 2, iy + 2], [FIELD, fx, fy], [TYPED3, fx, fy], [PRESSES - 2, bx, by], [SHUTS, bx, by], [AGAIN2, ...rest]]);
-    const click = Math.round(arc5(p, 8.5, OPENS) + arc5(p, FIELD, FIELD + 2.4) + arc5(p, PRESSES - 1.5, PRESSES + 1));
+    const click = Math.round(arc6(p, 8.5, OPENS3) + arc6(p, FIELD, FIELD + 2.4) + arc6(p, PRESSES - 1.5, PRESSES + 1));
     within2(x, y, x + w, y + h, () => picture5(px + click, py + click, SMALL4));
   };
   var CLICKS = [8, 21, 34, 47];
   var [COMES_IN, NEXT_FOUR] = [51, 62];
-  var clickAt = (t) => CLICKS.reduce((sum, at3) => sum + arc5(t % NEXT_FOUR, at3 - 1, at3 + 1.5), 0);
+  var clickAt = (t) => CLICKS.reduce((sum, at4) => sum + arc6(t % NEXT_FOUR, at4 - 1, at4 + 1.5), 0);
   var tileAt = ([x, y, w, h], i) => {
     const [wide, tall] = [(w - 6) / 2, (h - 6) / 2];
     return [x + 2 + i % 2 * (wide + 2), y + 2 + Math.floor(i / 2) * (tall + 2), wide, tall];
   };
   var aimAt = (glass, t) => {
-    const aims = CLICKS.map((at3, i) => {
+    const aims = CLICKS.map((at4, i) => {
       const [a2, b2, wide, tall] = tileAt(glass, i);
-      return [at3, a2 + wide / 2, b2 + tall / 2 - 2];
+      return [at4, a2 + wide / 2, b2 + tall / 2 - 2];
     });
     const [, a = 0, b = 0] = aims[0] ?? [];
-    return through3(t % NEXT_FOUR, [[0, a + 6, b + 9], ...aims.flatMap(([at3, x, y]) => [[at3 - 1, x, y], [at3 + 3, x, y]]), [NEXT_FOUR, a + 6, b + 9]]);
+    return through3(t % NEXT_FOUR, [[0, a + 6, b + 9], ...aims.flatMap(([at4, x, y]) => [[at4 - 1, x, y], [at4 + 3, x, y]]), [NEXT_FOUR, a + 6, b + 9]]);
   };
   var tiles = (x, y, w, h, t) => {
     const p = t % NEXT_FOUR;
@@ -14289,7 +14189,7 @@
       [0, 1].forEach((next2) => times2(4, (i) => {
         const [a, b, wide, tall] = tileAt([x, y, w, h], i);
         const clicked3 = CLICKS[i] ?? 0;
-        const [isDone, dips] = [next2 === 0 && p >= clicked3 + 1, next2 === 0 ? arc5(p, clicked3 - 0.5, clicked3 + 2.5) : 0];
+        const [isDone, dips] = [next2 === 0 && p >= clicked3 + 1, next2 === 0 ? arc6(p, clicked3 - 0.5, clicked3 + 2.5) : 0];
         const left = Math.round(a - goes + next2 * (w + 2));
         r2(left + dips, b + dips, wide - 2 * dips, tall - 2 * dips, isDone ? GREEN2 : PAPER2);
         if (isDone) return picture5(left + Math.floor((wide - 7) / 2), b + Math.floor((tall - 6) / 2), TICK3);
@@ -14313,7 +14213,7 @@
       const top = boxAt([x, y, w, h]) + Math.round((i - gone) * ROW3);
       const now = Math.floor(t / NEXT_BOX);
       const isDone = i < now || i === now && isPoked;
-      const dips = i === now && isIn5(t % NEXT_BOX, POKES, POKES + 2) ? 1 : 0;
+      const dips = i === now && isIn6(t % NEXT_BOX, POKES, POKES + 2) ? 1 : 0;
       r2(x + 2 + dips, top + dips, 7 - 2 * dips, 6 - 2 * dips, isDone ? GREEN2 : LINE3);
       if (!isDone) r2(x + 3, top + 1, 5, 4, PAPER2);
       else if (dips === 0) picture5(x + 2, top + 1, [".....w", "w...ww", "ww.ww.", ".www.."]);
@@ -14322,7 +14222,7 @@
   };
   var pokeAt = (t) => {
     const p = t % NEXT_BOX;
-    return 4 * (into(p, POKES - 1.5, POKES) - ease3(p, POKES + 1.5, POKES + 4)) - 1.5 * arc5(p, POKES - 5, POKES - 0.5);
+    return 4 * (into(p, POKES - 1.5, POKES) - ease3(p, POKES + 1.5, POKES + 4)) - 1.5 * arc6(p, POKES - 5, POKES - 0.5);
   };
   var MOUSE = {
     id: "mouse",
@@ -14334,20 +14234,20 @@
       { id: "pointer", name: "With the pointer in his hand", isInApp: true, still: 7.5, screen: list2, round: NEXT_BOX, calm: [0] }
     ]
   };
-  var wayAt = (way = 0) => pick3(MOUSE.turns, way);
-  var mouseScreen = (x, y, w, h, t, way) => wayAt(way).screen(x, y, w, h, t);
+  var wayAt2 = (way = 0) => pick3(MOUSE.turns, way);
+  var mouseScreen = (x, y, w, h, t, way) => wayAt2(way).screen(x, y, w, h, t);
   var mouseRest = (t, way) => {
-    const { round, calm } = wayAt(way);
+    const { round, calm } = wayAt2(way);
     const began = Math.floor(t / round) * round;
-    return began + (calm.find((at3) => began + at3 >= t) ?? round);
+    return began + (calm.find((at4) => began + at4 >= t) ?? round);
   };
   var seatFor = (way) => way === void 0 || way % MOUSE.turns.length === 0 ? void 0 : way;
   var MAT = "#33443c";
-  var mouse = (x, down, low, at3 = 1) => {
+  var mouse = (x, down, low, at4 = 1) => {
     r2(x, 42 + down, 9, 4 - down, PALE3);
     r2(x - 1, 43 + down, 11, 3 - down, PALE3);
     r2(x + 6, 42 + down, 1, 2, GRAY2);
-    hand2(x + at3, 38 + down + low);
+    hand2(x + at4, 38 + down + low);
   };
   var isOnLeft = (way, computer3) => seatFor(way) === 1 && computer3 === 0;
   var withMouse = ({ computer: computer3, glass, behind: behind3, desk, low, watch: watch3 }, t) => {
@@ -14364,7 +14264,7 @@
       body2(12, 27, 17);
       hand2(39, 35 + low[1]);
       watch3(19, 31);
-      mouse(clamp(mx, -1, 1), down, low[0], 5);
+      mouse(clamp2(mx, -1, 1), down, low[0], 5);
     } else if (computer3 === 1) {
       const x = 1 + mx;
       r2(x + 3, 40, 26, 2, PALE3);
@@ -14436,7 +14336,7 @@
     if (computer3 === 4) Object.assign(paint2, { lid: 32, isAside: true });
     body2(x, y, h);
     if (computer3 === 4) Object.assign(paint2, { lid: void 0, isAside: false });
-    if (computer3 === 3) [2, 17].forEach((q) => r2(x + q, 46, 5, 2, HAND2));
+    if (computer3 === 3) [2, 17].forEach((q2) => r2(x + q2, 46, 5, 2, HAND2));
     watch3(x + 7, y + 4);
     if (computer3 === 2 || computer3 === 4) keyboard();
     if (computer3 === 4) dressed3.hold?.(5, 41 + low[0]);
@@ -14446,380 +14346,6 @@
   };
   var atMouse = (way, seated, t) => (seatFor(way) === 2 ? withPointer : withMouse)(seated, t);
 
-  // vendor/busy-clawd/hooks/tiny.ts
-  var SEATS2 = 2;
-  var EDGE2 = 32;
-  var SEAT2 = [18, 26];
-  var TINY_HEIGHT2 = 9;
-  var TINY_SHRUGS2 = 6;
-  var TINY_HOPS2 = 7;
-  var tinyAt2 = ({ id, age, seat, drop = 0, leaving, cut, isBlinking }, color) => {
-    if (seat === void 0 || drop >= TINY_HEIGHT2) return;
-    const t = age + id * 7;
-    const isBusy = leaving === void 0;
-    const isCut3 = cut !== void 0 && leaving !== void 0;
-    const hop = leaving === void 0 || isCut3 || leaving >= TINY_HOPS2 ? 0 : 3 * Math.sin(leaving / TINY_HOPS2 * Math.PI);
-    const x = SEAT2[seat] ?? SEAT2[0];
-    const top = EDGE2 - 5 - Math.round(hop * 2) / 2 + Math.round(drop * 2) / 2 + (isBusy && t % 31 < 22 && Math.floor(t / 2) % 2 === 1 ? 0.5 : 0);
-    within2(x - 1, 0, x + 7, EDGE2, () => {
-      put2(x + 2, top - 2, 2, 1, color);
-      put2(x + 1, top - 1, 4, 1, color);
-      put2(x, top, 6, 5, CLAY2);
-      const arm = top + (isCut3 ? 1 : 2.5);
-      put2(x - 0.5, arm, 0.5, 1, CLAY2);
-      put2(x + 6, arm, 0.5, 1, CLAY2);
-      [1, 4].forEach((q) => isBlinking === true || !isBusy ? put2(x + q - 0.5, top + 2, 1.5, 0.5, INK2) : put2(x + q, top + 1.5, 1, 1.5, INK2));
-    });
-    if (drop > 0) return;
-    const swings2 = isBusy ? Math.floor(t / 9) % 3 : 0;
-    times2(2, (i) => put2(x + 1 + i * 3, Math.min(top + 5, EDGE2), 1, 1.5 - (swings2 === i + 1 ? 0.5 : 0), CLAY2));
-  };
-
-  // vendor/busy-clawd/hooks/swarm.ts
-  var TAU2 = Math.PI * 2;
-  var mix11 = (from, to, p) => from + (to - from) * p;
-  var clamp2 = (n) => Math.max(0, Math.min(1, n));
-  var dice = (n) => {
-    const x = Math.sin(n * 127.1 + 311.7) * 43758.5453;
-    return x - Math.floor(x);
-  };
-  var EXACT = 10;
-  var manyFor = (done, most) => done <= EXACT ? done : EXACT + (most - EXACT) * (1 - Math.exp(-(done - EXACT) / 60));
-  var OPENS2 = 6;
-  var ROLLS = 3;
-  var [RUSHES, GREENS, ENDS] = [21, 33, 60];
-  var LONG_AGO = -1e3;
-  var FRAME2 = 1 / 3;
-  var FRESH = { t: 0, shown: 0, was: 0, since: LONG_AGO, many: 0, born: [], taken: [], open: 0 };
-  var settled2 = (swarm, done) => ({
-    ...swarm,
-    shown: done,
-    was: done,
-    since: swarm.t + LONG_AGO,
-    many: done,
-    born: Array.from({ length: Math.min(EXACT, done) }, (_, i) => swarm.born[i] ?? swarm.t + LONG_AGO),
-    taken: Array.from({ length: Math.min(EXACT, Math.max(0, done - EXACT)) }, (_, i) => swarm.taken[i] ?? swarm.t + LONG_AGO),
-    open: OPENS2
-  });
-  var counts = (swarm, done) => {
-    const { t, shown, since, born, taken } = swarm;
-    if (done === shown || t - since < ROLLS) return swarm;
-    const isMore = (had, all3) => had < Math.min(EXACT, all3);
-    return {
-      ...swarm,
-      shown: done,
-      was: shown,
-      since: t,
-      born: [...born, ...isMore(born.length, done) ? Array.from({ length: Math.min(EXACT, done) - born.length }, (_, i) => t + i * 1.2) : []],
-      taken: [...taken, ...isMore(taken.length, done - EXACT) ? Array.from({ length: Math.min(EXACT, done - EXACT) - taken.length }, (_, i) => t + i * 1.5) : []]
-    };
-  };
-  var swarmOn = (was, news, isSeen, isStill) => {
-    if (news === void 0) return void 0;
-    const isNew = was?.run !== news.run;
-    if (isNew && news.over !== void 0) return void 0;
-    const swarm = was === void 0 || isNew ? { ...FRESH, run: news.run, way: news.way } : was;
-    if (!isSeen) return news.over !== void 0 ? void 0 : settled2(swarm, news.done);
-    if (isStill) {
-      const over2 = news.over === void 0 ? void 0 : Math.max(GREENS, swarm.over ?? 0) + 1;
-      const { over: _, ...there } = settled2(swarm, news.done);
-      return over2 === void 0 ? there : news.over === "stopped" || over2 > ENDS ? void 0 : { ...there, over: over2 };
-    }
-    const now = counts({ ...swarm, t: swarm.t + FRAME2, many: swarm.many + (news.done - swarm.many) * 0.12 }, news.done);
-    const { over = 0, open, ...rest } = now;
-    const ended = news.over === "done" ? over + 1 : Math.max(0, over - 1);
-    const isLeaving = news.over === "stopped" || ended > ENDS;
-    const isOpen = isLeaving ? open - 1 : Math.min(OPENS2, open + 1);
-    return isOpen < 0 ? void 0 : { ...rest, open: isOpen, ...ended > 0 && { over: ended } };
-  };
-  var isEnding = (swarm, news) => swarm !== void 0 && news?.run === swarm.run && news.over === "done" && (swarm.over ?? 0) < ENDS;
-  var BIG = 1.5;
-  var HIGH = 7 * BIG;
-  var wideOf = (n) => (String(n).length * 5 - 1) * sizeFor(n);
-  var sizeFor = (n) => n >= 1e4 ? 1 : BIG;
-  var digits = (cx, y, now, was, rolled, color) => {
-    const size = sizeFor(now);
-    const is = String(now);
-    const old = String(was).padStart(is.length, " ");
-    const from = half5(cx - wideOf(now) / 2);
-    const glyph = (letter3, x, dy, edge3, ink3) => drawnBy2(() => timeAt2(0, 0, letter3, ink3)).forEach(([a, b, w, h]) => put2(x + (a - Math.floor((TIME_WIDE2 - 4) / 2)) * size - edge3, y + b * size + dy - edge3, w * size + 2 * edge3, h * size + 2 * edge3, ink3));
-    within2(from - 1, y - 0.5, from + wideOf(now) + 1, y + HIGH + 0.5, () => [...is].forEach((letter3, i) => {
-      const x = from + i * 5 * size;
-      const before = old[i] ?? " ";
-      const isSame = before === letter3 || rolled >= 1;
-      const dy = isSame ? 0 : half5((1 - ease3(rolled, 0, 1)) * (HIGH + 2));
-      for (const [edge3, ink3] of [[0.5, INK2], [0, color]]) {
-        glyph(letter3, x, dy, edge3, ink3);
-        if (!isSame && before !== " ") glyph(before, x, dy - HIGH - 2, edge3, ink3);
-      }
-    }));
-  };
-  var COARSE2 = [
-    ["###", "#.#", "#.#", "#.#", "###"],
-    [".#.", "##.", ".#.", ".#.", "###"],
-    ["###", "..#", "###", "#..", "###"],
-    ["###", "..#", ".##", "..#", "###"],
-    ["#.#", "#.#", "###", "..#", "..#"],
-    ["###", "#..", "###", "..#", "###"],
-    ["###", "#..", "###", "#.#", "###"],
-    ["###", "..#", "..#", ".#.", ".#."],
-    ["###", "#.#", "###", "#.#", "###"],
-    ["###", "#.#", "###", "..#", "###"]
-  ];
-  var coarseNumber = (x, y, w, h, n, color) => {
-    const [across, down] = [2, 4];
-    const letters3 = [...String(n)];
-    const left = x + 2 * Math.round((w - (letters3.length * 4 - 1) * across) / 4);
-    const top = 4 * Math.round((y + (h - 5 * down) / 2) / 4);
-    letters3.forEach((letter3, i) => COARSE2[Number(letter3)]?.forEach((row2, j) => [...row2].forEach((dot3, k) => dot3 === "#" && r2(left + (i * 4 + k) * across, top + j * down, across, down, color))));
-  };
-  var SHADES = ["#1f3d31", "#2f6b52", "#4fae84", "#9df0c8"];
-  var amongBy = ({ taken, t }, i) => {
-    const from = taken[i];
-    return i >= EXACT ? 1 : from === void 0 ? 0 : ease3(t, from, from + 16);
-  };
-  var sizeOf = ({ many }, i) => i < EXACT ? 1 : clamp2(many - i);
-  var seenAt = (swarm, i, { x, y, z, size = 1 }) => {
-    const from = swarm.born[i];
-    if (i >= EXACT) return { x, y, z, size };
-    if (from === void 0 || swarm.t < from) return { x, y, z, size: 0 };
-    const [far, among] = [1 + 1.1 * (1 - ease3(swarm.t, from, from + 9)), amongBy(swarm, i)];
-    return { x: x * far, y: y * far, z: mix11(1, z, among), size: mix11(1, size, among) };
-  };
-  var LONG3 = 5.6;
-  var placeOf = (i) => i < EXACT ? i / EXACT * LONG3 : i * 0.618034 % 1 * LONG3;
-  var wrapped = (s) => ((s + Math.PI) % TAU2 + TAU2) % TAU2 - Math.PI;
-  var [FLOWS, TURNS5] = [0.13, 0.021];
-  var TURNS_OFF = 13.6;
-  var roundIt = ({ swarm, wide }, i, s, x, y) => {
-    const isFront = Math.cos(s) > 0;
-    const togo = wrapped(isFront ? s : s - Math.PI);
-    const side = Math.sin((swarm.t - togo / FLOWS) * TURNS5) >= 0 ? 1 : -1;
-    const clears = ease3(TURNS_OFF - Math.abs(x), 0, TURNS_OFF - Math.min(wide + 1.2, 12)) * (isFront ? 1 : 1 - amongBy(swarm, i));
-    const high = HIGH / 2 + 1.2 + (i < EXACT ? 0.6 : 3.4) * dice(i + 9);
-    const own = side * y;
-    return [mix11(y, side * 0.5 * (own + high + Math.sqrt((own - high) ** 2 + 1.5)), clears), clears];
-  };
-  var ribbon2 = (flight, i) => {
-    const { t } = flight.swarm;
-    const s = t * FLOWS - placeOf(i);
-    const broad = i < EXACT ? 1.2 : 5;
-    const [side, up] = [(dice(i) - 0.5) * broad, (dice(i + 50) - 0.5) * broad];
-    const slow = t * TURNS5;
-    const x = 13.8 * Math.sin(s);
-    const [y, clears] = roundIt(flight, i, s, x, 10 * Math.sin(2 * s + slow) * (0.75 + 0.25 * Math.sin(slow * 1.7)));
-    return [
-      seenAt(flight.swarm, i, {
-        x: x + side * Math.cos(t * 0.17 + i),
-        y: y + up * Math.sin(t * 0.19 + i * 2) * (1 - clears),
-        z: Math.cos(s + 0.6 * Math.sin(slow)),
-        size: sizeOf(flight, i)
-      })
-    ];
-  };
-  var [RING3, TWIST] = [0.4, 7.5];
-  var vortexAt = (flight, i, ago) => {
-    const { swarm } = flight;
-    const t = swarm.t - ago;
-    const isEarly = i < EXACT;
-    const pulled = isEarly ? Math.max(0, t - (swarm.taken[i] ?? Infinity)) : t;
-    const gone = isEarly ? pulled - 8 * (1 - Math.exp(-pulled / 8)) : t;
-    const f = ((gone * (0.012 + 6e-3 * dice(i)) + (isEarly ? RING3 : dice(i + 20))) % 1 + 1) % 1;
-    const turn = (isEarly ? i * 2.39996 + 0.1 * (t - gone) - TWIST * RING3 ** 1.5 : dice(i + 40) * TAU2) + TWIST * f ** 1.5 + 0.03 * gone;
-    const far = mix11(21, 3, f ** 0.85) + (isEarly ? 1.1 * Math.sin(t * 0.07 + i * 2) * Math.exp(-gone / 10) : 0);
-    return seenAt(swarm, i, { x: Math.cos(turn) * far, y: Math.sin(turn) * far * 0.74, z: Math.sin(turn) * 0.8 - 1.3 * clamp2(f * 2 - 0.9), size: sizeOf(flight, i) * clamp2(f * 8) * clamp2((1 - f) * 7) });
-  };
-  var vortex = (flight, i) => (amongBy(flight.swarm, i) < 0.6 ? [0] : i < 60 ? [0, 0.8, 1.6] : [0, 0.9]).map((ago) => vortexAt(flight, i, ago));
-  var SWARM = {
-    id: "swarm",
-    title: "A swarm of agents",
-    when: "While a workflow has more than five of them",
-    turns: [
-      { id: "ribbon", name: "A ribbon round the number", isInApp: true, most: 230, fly: ribbon2 },
-      { id: "vortex", name: "A vortex round the number", isInApp: true, most: 170, fly: vortex }
-    ]
-  };
-  var wayAt2 = (way) => pick3(SWARM.turns, way);
-  var halfWide = ({ shown, was, since, t }) => mix11(wideOf(was), wideOf(shown), ease3(t, since, since + 8)) / 2;
-  var RESERVED2 = 170;
-  var swarming = (x, y, w, h, swarm) => {
-    const { t, shown, was, since, over = 0 } = swarm;
-    const { most, fly } = wayAt2(swarm.way);
-    const [cx, cy] = [x + w / 2, y + h / 2];
-    const rush = ease3(over, 0, RUSHES);
-    const flight = { swarm, many: manyFor(swarm.many, most), wide: halfWide(swarm) };
-    const [wide, high] = [wideOf(shown) / 2 + 0.5, HIGH / 2 + 0.5];
-    const dot3 = ({ x: a, y: b, z, size = 1 }, dim) => {
-      const big = size * (z > 0.35 ? 1 : 0.5);
-      if (size <= 0.2) return;
-      const [left, top] = [cx + a * w * (1 - rush) / 32, cy + b * h * (1 - rush) / 26];
-      const long = Math.max(0.5, half5(big));
-      put2(half5(left - big / 2), half5(top - big / 2), long, long, SHADES[Math.round(clamp2((z + 1) / 2 - dim) * 3)] ?? SHADES[0]);
-    };
-    const isOver = ({ x: a, y: b }) => Math.abs(a) < wide && Math.abs(b) < high;
-    const every = rush > 0.97 ? [] : Array.from({ length: Math.ceil(Math.max(EXACT, flight.many)) }, (_, i) => fly(flight, i));
-    let spare = MOST_PARTS - RESERVED2 - paint2.parts.length - every.length;
-    const all3 = every.map((its) => (spare -= its.length - 1) >= 0 ? its : its.slice(0, 1));
-    const draw2 = (isFront) => all3.forEach((its, i) => [...its].reverse().forEach((one, j) => {
-      if (one.z > 0 === isFront && !(isFront && isOver(one) && i % 4 !== 0 && amongBy(swarm, i) >= 0.5)) dot3(one, (its.length - 1 - j) * 0.22);
-    }));
-    r2(x, y, w, h, INK2);
-    const green = ease3(over, RUSHES - 3, GREENS);
-    if (green > 0) r2(x, y, w, Math.round(h * green), GREEN2);
-    draw2(false);
-    digits(cx, cy - HIGH / 2 - 0.25, shown, was, (t - since) / ROLLS, PAPER2);
-    draw2(true);
-  };
-  var swarmScreen = (x, y, w, h, swarm, bars) => {
-    const { open, shown, over = 0 } = swarm;
-    if (open < OPENS2) bars();
-    within2(x, y, x + w, y + Math.round(h * open / OPENS2), () => {
-      if (!paint2.isCoarse) return swarming(x, y, w, h, swarm);
-      r2(x, y, w, h, over > RUSHES ? GREEN2 : INK2);
-      coarseNumber(x, y, w, h, shown, PAPER2);
-    });
-  };
-
-  // vendor/busy-clawd/hooks/trials.ts
-  var TRIALS = [
-    { id: "pile", name: "A pile grows as the conversation fills up", isExtra: true, isInApp: true },
-    { id: "page", name: "Your page comes up if you write while he works", isExtra: true },
-    { id: "mishap", name: "A red line if a command fails", isExtra: true },
-    { id: "lock", name: "A padlock if you are signed out", isExtra: true },
-    { id: "plan", name: "A blueprint while Claude plans", isExtra: true }
-  ];
-  var TRIAL = { id: "trial", title: "Experimental", when: "Being tried out, and off unless ticked", isEach: true, mayBeNone: true, without: "He is just as he always was.", turns: TRIALS };
-  var isTrying = (id, chosen, isInTerminal = false) => TRIAL.turns.some((turn) => turn.id === id && fits(isInTerminal)(turn) && isTicked2(TRIAL, turn, chosen));
-  var isIn6 = (t, from, to) => t >= from && t < to;
-  var arc6 = (t, from, to) => isIn6(t, from, to) ? Math.sin((t - from) / (to - from) * Math.PI) : 0;
-  var [SIDE, WIDE5] = [-11, 11];
-  var PAGE = 2;
-  var PAGES = 12;
-  var ASKEW = [0, 0.5, -0.5, 0.5, 1, 0, -0.5, 0, 0.5, -0.5, 1, 0];
-  var stack = (high, give) => {
-    if (high < 0.5) return;
-    const top = 48 - half5(high);
-    times2(Math.ceil((48 - top) / PAGE), (i) => {
-      const y = Math.max(top, 46 - i * PAGE);
-      const [x, w] = [SIDE + (ASKEW[i % ASKEW.length] ?? 0) - give, WIDE5 + give * 2];
-      const from = Math.max(-12, x - 0.5);
-      put2(from, y - 0.5, x + w + 0.5 - from, 48 - i * PAGE - y + 0.5, LINE3);
-      if (i % 5 === 3) put2(x + w, y, 1.5, 1, i % 2 === 0 ? CLAY2 : GOLD2);
-      put2(x, y, w, 48 - i * PAGE - y - 0.5, PAPER2);
-    });
-    put2(SIDE, 48, WIDE5, 4, PAPER2);
-  };
-  var fallen = (high, p) => {
-    const y = half5(-3 + (49.5 - high) * p ** 2);
-    put2(SIDE - 0.5, y - 0.5, WIDE5 + 1, 2.5, LINE3);
-    put2(SIDE, y, WIDE5, 1.5, PAPER2);
-  };
-  var [SLIPS2, LIES_DOWN] = [15, 12];
-  var isFull = (high) => high >= PAGES * PAGE;
-  var sheet = (x, y, h) => {
-    const [top, high] = [half5(y), half5(h)];
-    if (high <= 0) return;
-    if (paint2.isCoarse) {
-      const from = Math.round((top - 2) / 8) * 8;
-      r2(x - 1, high < 8 ? top : from, 12, high < 8 ? high : 24, PALE3);
-      if (high > 7) r2(x + 1, from + 4, 8, paint2.isCoarsest ? 4 : 2, CLAY2);
-      return;
-    }
-    put2(x - 0.5, top - 0.5, WIDE5 + 1, high + 1, LINE3);
-    put2(x, top, WIDE5, high, PAPER2);
-    if (high > 5) put2(x + 2, top + 2, 5, 2, CLAY2);
-    [7, 7, 4].forEach((long, i) => high > 7 + i * 2 && put2(x + 2, top + 5.5 + i * 2.5, long, 1, LINE3));
-  };
-  var slip = ({ t, onto = 0 }) => {
-    const stays = onto > 0 && !isFull(onto);
-    const lies2 = stays ? ease3(t, LIES_DOWN, SLIPS2) : 0;
-    const high = 14 + (PAGE - 14) * lies2;
-    const { drop } = paint2;
-    paint2.drop += (16 + onto) * (1 - ease3(t, 0, 4)) - 1.5 * arc6(t, 2.5, 5) + (stays ? 0 : (16 + onto) * Math.max(0, (t - LIES_DOWN) / (SLIPS2 - LIES_DOWN)) ** 2);
-    sheet(SIDE, 48 - onto - high, high + (lies2 > 0 ? 0 : 6));
-    paint2.drop = drop;
-  };
-  var nods = (t) => {
-    const isDown = isIn6(t, 7.5, 9.3);
-    return isIn6(t, 1.5, 13) ? { ex: -3, ey: isIn6(t, 4, 11) ? 1 : 0, look: isDown ? "shut" : "open", dip: isDown ? 1 : 0, arms: 0 } : void 0;
-  };
-  var beside2 = ({ pile, page: page5 }) => {
-    const { drop } = paint2;
-    paint2.drop = 0;
-    if (page5 !== void 0) slip(page5);
-    if (pile !== void 0 && !paint2.isCoarse) {
-      paint2.drop = pile.drop;
-      if (pile.falls !== void 0) fallen(pile.high, pile.falls);
-      stack(pile.high, pile.give);
-    }
-    paint2.drop = drop;
-  };
-  var WINCES = 13;
-  var redLine = (x, top, w, by) => within2(x, top - 1, x + Math.round(w * by), top + 3, () => {
-    r2(x, top - 1, w, 4, RED2);
-    if (!paint2.isCoarse) [[2, 5], [8, 9], [18, 4]].forEach(([q = 0, long = 0]) => r2(x + q, top, long, 2, "#f3c4bf"));
-  });
-  var winces = (t) => isIn6(t, 1, 4.5) ? { ex: 1, ey: 0, look: "shut", dip: isIn6(t, 1, 3.5) ? 2 : 1, arms: 1 } : isIn6(t, 4.5, WINCES) ? { ex: 2, ey: 0, look: "open", dip: 0, arms: 0 } : void 0;
-  var [TRIES, SHRUGS3] = [[12, 18], [23, 32]];
-  var [OPENS3, STAYS_OPEN] = [1e3, 9];
-  var STILL_LOCK = 50;
-  var isLockMoving = (t) => t < SHRUGS3[1] + 1 || t >= OPENS3 && t < OPENS3 + STAYS_OPEN;
-  var lock = (left, top, up, isOpen) => {
-    put2(left + 3, top - 7 - up, 10, 2, PALE3);
-    put2(left + 2, top - 6 - up, 3, 7 + up, PALE3);
-    put2(left + 11, top - 6 - up, 3, isOpen ? 4 : 7, PALE3);
-    put2(left, top, 16, 12, isOpen ? MINT2 : GOLD2);
-    put2(left + 7, top + 3, 2, 6, INK2);
-  };
-  var coarseLock = (left, top, isOpen) => {
-    r2(left + 2, top - 8, 12, 4, PALE3);
-    r2(left + 2, top - 4, 4, 4, PALE3);
-    if (!isOpen) r2(left + 10, top - 4, 4, 4, PALE3);
-    r2(left, top, 16, 12, isOpen ? MINT2 : GOLD2);
-    r2(left + 6, top + 4, 4, 4, INK2);
-  };
-  var padlock = (x, y, w, h, t) => {
-    const isOpen = t >= OPENS3;
-    r2(x, y, w, h, INK2);
-    if (paint2.isCoarse) return coarseLock(Math.round((x + w / 2 - 8) / 4) * 4, Math.round((y + h / 2 - 2) / 4) * 4, isOpen);
-    const rattles = isIn6(t, ...TRIES) ? [0, 1, 0, -1][Math.floor(t * 1.5) % 4] ?? 0 : 0;
-    const u = Math.min(1, (t - OPENS3) / 3);
-    lock(x + Math.round(w / 2) - 8 + rattles, y + Math.round(h / 2) - 2, isOpen ? Math.round(3 * (1 + 2.4 * (u - 1) ** 3 + 1.4 * (u - 1) ** 2)) : 0, isOpen);
-  };
-  var isTryingKey = (t) => isIn6(t, TRIES[0] - 1, TRIES[0] + 2);
-  var atLock = (t) => {
-    const shrug = ease3(t, SHRUGS3[0], SHRUGS3[0] + 2) - ease3(t, SHRUGS3[1] - 2, SHRUGS3[1]);
-    return { ex: t >= OPENS3 + 2 || isIn6(t, ...SHRUGS3) ? 0 : 2, ey: 0, look: t >= OPENS3 + 2 ? "happy" : "open", dip: isTryingKey(t) ? 1 : 0, arms: Math.round(4 * shrug) };
-  };
-  var [BLUEPRINT, GRID, WHITE2] = ["#2a5b93", "#3a6ca5", "#e4edf6"];
-  var HOUSE = [[2, 16, 20, 16], [3, 16, 3, 8], [19, 16, 19, 8], [0, 9, 11, 0], [22, 9, 11, 0], [9, 16, 9, 11], [9, 11, 13, 11], [13, 11, 13, 16]];
-  var [EVERY, SHEET2, TURNS6] = [24, 400, 5];
-  var STILL_PLAN = 300;
-  var stroke = (x, y, [a, b, c, d], long) => {
-    const all3 = Math.max(Math.abs(c - a), Math.abs(d - b));
-    const n = Math.floor(Math.min(all3, long));
-    if (n <= 0) return;
-    if (b === d) return r2(x + Math.min(a, a + Math.sign(c - a) * n), y + b, n, 1, WHITE2);
-    if (a === c) return r2(x + a, y + Math.min(b, b + Math.sign(d - b) * n), 1, n, WHITE2);
-    times2(n, (j) => r2(x + a + (c - a) * j / all3, y + b + (d - b) * (j + 0.5) / all3, 1.5, 1.5, WHITE2));
-  };
-  var COARSE_HOUSE = ["....ww....", "..wwwwww..", "wwwwwwwwww", ".www..www.", ".www..www."];
-  var blueprint = (x, y, w, h, t) => {
-    const u = t % SHEET2;
-    const edge3 = u < SHEET2 - TURNS6 ? 0 : Math.round(h * (u - SHEET2 + TURNS6 + 1) / (TURNS6 + 1));
-    r2(x, y, w, h, BLUEPRINT);
-    if (!paint2.isCoarse) {
-      times2(Math.ceil(w / 6) - 1, (i) => r2(x + i * 6 + 4, y, 1, h, GRID));
-      times2(Math.ceil(h / 6) - 1, (i) => r2(x, y + i * 6 + 5, w, 1, GRID));
-    }
-    if (paint2.isCoarse) {
-      const built = Math.min(COARSE_HOUSE.length, Math.floor((u + EVERY) / (1.6 * EVERY)));
-      const top = 4 * Math.round((y + (h - 20) / 2) / 4);
-      return within2(x, y + edge3, x + w, y + h, () => dotted(4 * Math.round((x + (w - 20) / 2) / 4), top + 4 * (COARSE_HOUSE.length - built), COARSE_HOUSE.slice(COARSE_HOUSE.length - built), { w: WHITE2 }));
-    }
-    within2(x, y + edge3, x + w, y + h, () => HOUSE.forEach((line, i) => stroke(x + Math.round((w - 23) / 2), y + Math.round((h - 17) / 2), line, u - i * EVERY - 4)));
-  };
-
   // vendor/busy-clawd/hooks/scenes.ts
   var rowsIn2 = (h) => Math.floor((h - 1) / 4);
   var BLACK4 = "#0c0c0c";
@@ -14828,12 +14354,12 @@
   var COMMANDS2 = [[3, 4, 6], [4, 2, 7], [3, 3, 3, 5], [5, 8]];
   var OUTPUT2 = [[4, 7, 3, 6], [2, 5, 9, 4], [6, 3, 5], [3, 8, 2, 7], [5, 4, 4, 8], [2, 11, 3], [7, 5, 6]];
   var words2 = (x, y, room, lengths, first, rest) => {
-    let at3 = 0;
+    let at4 = 0;
     lengths.forEach((length, i) => {
-      if (at3 < room) r2(x + at3, y, Math.min(length, room - at3), 2, i === 0 ? first : rest);
-      at3 += length + 1;
+      if (at4 < room) r2(x + at4, y, Math.min(length, room - at4), 2, i === 0 ? first : rest);
+      at4 += length + 1;
     });
-    return x + Math.max(0, Math.min(at3, room));
+    return x + Math.max(0, Math.min(at4, room));
   };
   var prompt2 = (x, y) => {
     if (paint2.isCoarse) return r2(x, y, 2, 2, TERM_GREEN4);
@@ -14841,8 +14367,8 @@
     r2(x + 1, y, 1, 1, TERM_GREEN4);
     r2(x, y + 1, 1, 1, TERM_GREEN4);
   };
-  var batchLine2 = (n, line, x, room) => {
-    if (line > 0) return void words2(x, 0, room, pick3(OUTPUT2, n * 3 + line), line === 3 ? TERM_GREEN4 : (n + line) % 3 === 0 ? GOLD2 : TERM_GRAY4, TERM_GRAY4);
+  var batchLine2 = (n, line2, x, room) => {
+    if (line2 > 0) return void words2(x, 0, room, pick3(OUTPUT2, n * 3 + line2), line2 === 3 ? TERM_GREEN4 : (n + line2) % 3 === 0 ? GOLD2 : TERM_GRAY4, TERM_GRAY4);
     prompt2(x, 1);
     words2(x + 4, 0, room - 4, pick3(COMMANDS2, n), PAPER2, PAPER2);
   };
@@ -14851,19 +14377,19 @@
   var knownBy2 = ({ helpers }, id) => ({ color: hatOf5(id), worn: worn2(helpers.find((one) => one.id === id)?.wears) });
   var isCut2 = ({ cut, leaving = -1, reads: reads3 }) => cut !== void 0 && leaving >= 0 && reads3 === void 0;
   var isLit2 = (t) => t % 10 < 6;
-  var page4 = (x, y, w, rows, first, short, line) => within2(x, y + 1, x + w, y + 1 + rows * 4, () => times2(rows + 1, (j) => {
+  var page4 = (x, y, w, rows, first, short, line2) => within2(x, y + 1, x + w, y + 1 + rows * 4, () => times2(rows + 1, (j) => {
     const i = first - Math.ceil(short / 4) + j;
-    line(i, y + 2 + (i - first) * 4 + short);
+    line2(i, y + 2 + (i - first) * 4 + short);
   }));
   var sweep2 = (x, y, w, by, before, after) => {
-    const edge3 = x + Math.round(w * Math.max(0, Math.min(1, by)));
-    within2(x, y, edge3, y + 4, after);
-    within2(edge3, y, x + w, y + 4, before);
+    const edge4 = x + Math.round(w * Math.max(0, Math.min(1, by)));
+    within2(x, y, edge4, y + 4, after);
+    within2(edge4, y, x + w, y + 4, before);
   };
   var LAST_LINE = 44;
   var SCREENS2 = {
     /** A terminal: a command is typed at the prompt, then its output prints line by line. */
-    command(x, y, w, h, t, _, pause, __, red) {
+    command(x, y, w, h, t, _, pause, __, red3) {
       r2(x, y, w, h, BLACK4);
       const rows = rowsIn2(h);
       const p = t % 60;
@@ -14880,9 +14406,9 @@
         const end = words2(x + 6, top, Math.min(room - 7, typed), pick3(COMMANDS2, i / 5), PAPER2, PAPER2);
         if (isNow && (pause === void 0 ? p < 26 || p % 6 < 3 : isLit2(pause))) r2(typed > 0 ? end + 1 : end, top - 1, 2, 3, TERM_GREEN4);
       });
-      red?.rounds.forEach((round, i) => {
+      red3?.rounds.forEach((round, i) => {
         const j = rows - last2 + round * 5 + LAST_LINE;
-        if (j >= 0 && j < rows) redLine(x, y + 2 + j * 4, w, i === red.rounds.length - 1 ? red.by : 1);
+        if (j >= 0 && j < rows) redLine(x, y + 2 + j * 4, w, i === red3.rounds.length - 1 ? red3.by : 1);
       });
     },
     /** A page filling with lines of writing. */
@@ -15293,12 +14819,12 @@
   var JUMP2 = 13;
   var SPARKS2 = [3, 11];
   var jumpAt2 = (t, high) => {
-    const arc7 = (from, to) => t <= from || t >= to ? 0 : (t - from) / (to - from);
+    const arc8 = (from, to) => t <= from || t >= to ? 0 : (t - from) / (to - from);
     const hop = (p) => 4 * p * (1 - p);
     const give = (p) => Math.sin(p * Math.PI);
     return {
-      up: high * (hop(arc7(1.5, 7)) + 0.5 * hop(arc7(8, 11.7))),
-      squash: high * (0.22 * give(arc7(0, 1.5)) + 0.22 * give(arc7(7, 8)) + 0.15 * give(arc7(11.7, JUMP2)))
+      up: high * (hop(arc8(1.5, 7)) + 0.5 * hop(arc8(8, 11.7))),
+      squash: high * (0.22 * give(arc8(0, 1.5)) + 0.22 * give(arc8(7, 8)) + 0.15 * give(arc8(11.7, JUMP2)))
     };
   };
   var stand2 = (look, glance = 0, arms = 0, squash3 = 0) => {
@@ -15362,11 +14888,11 @@
   var littleScreen2 = (x, y, kind, t) => {
     const back = kind === 0 ? BLACK4 : kind === 1 ? PAPER2 : "#26343c";
     const last2 = Math.floor(t / 14);
-    const lines = (many, line) => times2(many, (j) => {
+    const lines = (many, line2) => times2(many, (j) => {
       const i = last2 + j;
       const indent = kind === 0 && i % 3 === 0 ? 2 : kind === 2 ? pick3([0, 2, 2, 4, 2], i) : 0;
       const whole3 = Math.min(12 - indent, pick3([9, 6, 11, 4, 8, 10, 5], i));
-      line(i, j, indent, j === many - 1 ? Math.min(whole3, t % 14 * 1.1) : whole3);
+      line2(i, j, indent, j === many - 1 ? Math.min(whole3, t % 14 * 1.1) : whole3);
     });
     r2(x, y, 14, 11, back);
     lines(4, (i, j, indent, long) => {
@@ -15465,13 +14991,13 @@
     Object.assign(clicked2, { arm: [...arm, ...hold], sew: (by) => on?.side(13, rightAt + 2 - by, top + 5, true), face: on?.face });
     if (clicked2.mini?.(id) === true) return;
     on?.face(4, top + 2 + (isDone || isNodding3 ? 0 : ey));
-    miniEyes2().forEach((q) => {
+    miniEyes2().forEach((q2) => {
       if (isDone) {
-        r2(q - 1, top + 3, 1, 1, INK2);
-        r2(q, top + 2, 1, 1, INK2);
-        r2(q + 1, top + 3, 1, 1, INK2);
-      } else if (isBlinking === true || isNodding3) r2(q - 1, top + 3, 2, 1, INK2);
-      else r2(q, top + 2 + ey, 1, 2, INK2);
+        r2(q2 - 1, top + 3, 1, 1, INK2);
+        r2(q2, top + 2, 1, 1, INK2);
+        r2(q2 + 1, top + 3, 1, 1, INK2);
+      } else if (isBlinking === true || isNodding3) r2(q2 - 1, top + 3, 2, 1, INK2);
+      else r2(q2, top + 2 + ey, 1, 2, INK2);
     });
   };
   var isSitting = (scene2) => scene2 === "think" || scene2 === "pause" || scene2 === "lost" || scene2 === "shielded";
@@ -15485,18 +15011,18 @@
   var WAKES_AT2 = 9;
   var NODS_OFF = 2;
   var letGoAsleep = (t, aloft) => Math.max(0, Math.min(1, (t - NODS_OFF) / FALLS2, aloft));
-  var foldedAway = (scene2, t, { arriving, phone: rings2, press: press3, planes = [], leaving = 0, cap: cap2 = 0 }, isOnRight) => {
+  var foldedAway = (scene2, t, { arriving, phone: rings2, press: press3, planes = [], leaving = 0, cap: cap3 = 0 }, isOnRight) => {
     if (planes.length > 0 && !isOnRight) return Math.max(...planes.map((one) => during3(one.t, 0, 9, 1.2)));
     if (arriving !== void 0 && arriving.up === void 0) return 1;
     if (rings2 !== void 0) return during3(rings2.t, 0, PHONE_LASTS, 2) * (1 - rings2.gone);
     if (scene2 === "compact") return ease3(press3?.up ?? 1, 0, 0.3);
-    return scene2 === "nap" || scene2 === "flop" || scene2 === "spent" || scene2 === "sleep" && cap2 > 0 ? ease3(t, 2, 5) * (1 - leaving) : 0;
+    return scene2 === "nap" || scene2 === "flop" || scene2 === "spent" || scene2 === "sleep" && cap3 > 0 ? ease3(t, 2, 5) * (1 - leaving) : 0;
   };
   var frame2 = (scene2, t, computer3, shown, crew = ALONE2, down = 0, idle2, isBlinking = false, between3 = {}) => {
     paint2.isBlinking = isBlinking;
     paint2.parts = [];
     const { helpers, room, isOnRight = false } = crew;
-    const { cover, aloft = 1, isResting = false, leaving = 0, off = 0, cap: cap2 = 1, cocoa = 1, show: show3, planes = [], rung, guests = [{}, {}] } = between3;
+    const { cover, aloft = 1, isResting = false, leaving = 0, off = 0, cap: cap3 = 1, cocoa = 1, show: show3, planes = [], rung, guests = [{}, {}] } = between3;
     const his2 = isOnRight ? 0 : room * HELPER_WIDTH2;
     paint2.toMinis = isOnRight ? 3 : -3;
     const isBeside = ({ place: place2, isHidden }) => place2 <= room - 1 && isHidden !== true;
@@ -15508,17 +15034,17 @@
     const note3 = paint2.isCoarse && between3.note !== void 0 ? { ...between3.note, on: between3.note.on * (1 - foldedAway(scene2, t, between3, isOnRight)) } : between3.note;
     const [notes, noteAt] = [attendsTo(note3, !isAtComputer(scene2) ? 4 : computerAt2(computer3).front < 16 ? 5 : 7), isAtComputer(scene2) ? 10 : 8];
     if (note3 !== void 0) stick(note3, noteAt);
-    const resting2 = (x, y, w, h, what) => what === void 0 ? blank2(x, y, w, h, t) : what.act === "shield" ? shield(x, y, w, h, scene2 === "shielded" ? t : SHIELD_IS_UP, leaving, () => resting2(x, y, w, h, what.before)) : what.act === "zeds" ? zeds2(x, y, w, h, what.t) : what.act === "plan" ? blueprint(x, y, w, h, what.t) : what.act === "lock" ? padlock(x, y, w, h, what.t) : SCREENS2[what.act](x, y, w, h, restOf4(what), crew, t, what.way, what.red);
+    const resting = (x, y, w, h, what) => what === void 0 ? blank2(x, y, w, h, t) : what.act === "shield" ? shield(x, y, w, h, scene2 === "shielded" ? t : SHIELD_IS_UP, leaving, () => resting(x, y, w, h, what.before)) : what.act === "zeds" ? zeds2(x, y, w, h, what.t) : what.act === "plan" ? blueprint(x, y, w, h, what.t) : what.act === "lock" ? padlock(x, y, w, h, what.t) : SCREENS2[what.act](x, y, w, h, restOf4(what), crew, t, what.way, what.red);
     const covering = (now) => (x, y, w, h) => {
       if (cover === void 0) now(x, y, w, h);
       else {
-        const edge3 = y + Math.round(h * cover.by);
-        within2(x, edge3, x + w, y + h, () => resting2(x, y, w, h, cover.from));
-        within2(x, y, x + w, edge3, () => now(x, y, w, h));
+        const edge4 = y + Math.round(h * cover.by);
+        within2(x, edge4, x + w, y + h, () => resting(x, y, w, h, cover.from));
+        within2(x, y, x + w, edge4, () => now(x, y, w, h));
       }
       if (show3 !== void 0 && staged?.screen !== void 0) {
-        const edge3 = y + Math.round(h * (show3.isOver === true ? 1 - show3.over : show3.over));
-        within2(x, show3.isOver === true ? edge3 : y, x + w, show3.isOver === true ? y + h : edge3, staged.screen);
+        const edge4 = y + Math.round(h * (show3.isOver === true ? 1 - show3.over : show3.over));
+        within2(x, show3.isOver === true ? edge4 : y, x + w, show3.isOver === true ? y + h : edge4, staged.screen);
       }
       if (off > 0) goesOff2(x, y, w, h, off);
     };
@@ -15534,7 +15060,7 @@
     };
     const moved = (beat) => movedAt({ computer: computer3, mouse: between3.mouse, beat });
     const hangs = (beat) => moved(beat) - besideHat(moved(beat), moved(beat) + place.middle - 12, computerAt2(computer3).head);
-    const thoughtAt = (beat, at3, size) => thought2(hangs(beat), computerAt2(computer3).head, at3, size);
+    const thoughtAt = (beat, at4, size) => thought2(hangs(beat), computerAt2(computer3).head, at4, size);
     const silly = between3.silly && SILLIES2[between3.silly.which];
     const { t: into2 = 0, into: still = 1 } = between3.silly ?? {};
     const free = (silly?.takesBoth?.(into2) ?? 0) * still;
@@ -15575,7 +15101,7 @@
         aside: isCalled,
         isPressing: isPressing || off > 0 && off < 0.4,
         isThinking: scene2 === "think",
-        screen: covering((x, y, w, h) => resting2(x, y, w, h, shown)),
+        screen: covering((x, y, w, h) => resting(x, y, w, h, shown)),
         ...stares && { ex: stares.ex, ey: stares.ey, look: stares.look },
         ...notes && { ex: notes.isSquinting ? 1 : notes.ex, ey: notes.isSquinting ? -2 : notes.ey, look: notes.look, low: [14 * notes.hands, 14 * notes.hands], lift: notes.lift ?? 0 },
         ...minding,
@@ -15605,12 +15131,12 @@
     } else if (scene2 === "ponder") {
       const looks = t % 60 < 34 ? 2 : -1;
       if (silly === void 0) {
-        him4(between3.phone !== void 0 ? looksAt(between3.phone.t) : minds2 === void 0 ? { ex: looks, ey: -1 } : { ex: minds2.ex, ey: minds2.ey, look: minds2.look, squash: minds2.dip, left: minds2.arms, right: minds2.arms });
+        him3(between3.phone !== void 0 ? looksAt(between3.phone.t) : minds2 === void 0 ? { ex: looks, ey: -1 } : { ex: minds2.ex, ey: minds2.ey, look: minds2.look, squash: minds2.dip, left: minds2.arms, right: minds2.arms });
         thought2(-besideHat(0, 12, 28), 28, t, aloft);
       } else {
         const { dip, lean, turned, arms, feet, ex, ey, look } = daft(looks, -1);
         const pose = { squash: dip, lean, left: arms[0], right: arms[1], ex, ey, look, feet: [feet[0], feet[1], feet[0], feet[1]] };
-        lettingGo(free, BESIDE_HIM, () => Math.round(turned) === 0 ? him4(pose) : turning2(turned, pose));
+        lettingGo(free, BESIDE_HIM, () => Math.round(turned) === 0 ? him3(pose) : turning2(turned, pose));
         silly.draw(into2, { x: -besideHat(0, 12, 28), y: 28, size: aloft, front: 16, into: still, plain: t });
       }
     } else if (scene2 === "done") {
@@ -15631,15 +15157,15 @@
         const rows = u < 18 ? 3 : 4;
         if (u < 46 && u <= t) letterZ2(42 + u * 0.46, 20 - u * 0.42, u >= 18, rows - Math.min(46 - u, Math.ceil(rows * aloft)), u);
       });
-    } else if (scene2 === "spent") goodnight2(t, cap2, cocoa, leaving, (rung ?? 0) > WAKES_AT2);
+    } else if (scene2 === "spent") goodnight2(t, cap3, cocoa, leaving, (rung ?? 0) > WAKES_AT2);
     else if (scene2 === "nap") {
-      const page5 = shown?.act === "zeds" ? shown.t : STILL_PAGE2;
+      const page6 = shown?.act === "zeds" ? shown.t : STILL_PAGE2;
       const { bed, desk: desk2, place: place2 } = computerAt2(computer3);
-      napping2(bed(isFromRight2(hisBeat ?? 0)), desk2, place2.glass[0], covering((x, y, w, h) => zeds2(x, y, w, h, page5)), { t, rung, leaving }, between3.clock);
+      napping2(bed(isFromRight2(hisBeat ?? 0)), desk2, place2.glass[0], covering((x, y, w, h) => zeds2(x, y, w, h, page6)), { t, rung, leaving }, between3.clock);
     } else if (scene2 === "flop") flopped2({ t, rung, leaving });
     else if (scene2 === "bar") atTheBar2({ t, rung, leaving }, guests, between3.clock);
     else if (between3.arriving?.up !== void 0) {
-      standsUp(between3.arriving.up, between3.arriving.t, (left) => (x, y, w, h) => left === void 0 || left.act === "zeds" || left.act === "plan" || left.act === "lock" || left.act === "shield" ? resting2(x, y, w, h, left) : SCREENS2[left.act](x, y, w, h, left.t, crew, void 0, left.way, left.red));
+      standsUp(between3.arriving.up, between3.arriving.t, (left) => (x, y, w, h) => left === void 0 || left.act === "zeds" || left.act === "plan" || left.act === "lock" || left.act === "shield" ? resting(x, y, w, h, left) : SCREENS2[left.act](x, y, w, h, left.t, crew, void 0, left.way, left.red));
     } else if (between3.arriving !== void 0) arrive3(between3.arriving.which, between3.arriving.t);
     else if (scene2 === "compact") compacting2(between3.press ?? { n: Math.floor(t / ROUND4), p: t % ROUND4, up: 1, sat: 1 }, batchLine2, isCalled);
     else {
@@ -15668,6 +15194,1200 @@
     if (paint2.isCoarse && between3.arriving === void 0) paint2.parts = makingWay(paint2.parts);
     return paint2.parts;
   };
+
+  // src/command-art.ts
+  var PI = Math.PI;
+  var mix12 = (a, b, p) => a + (b - a) * p;
+  var red = "#f65b53";
+  var crimson = "#9e303c";
+  var blush = "#ffadaa";
+  var lemon = "#ffcc69";
+  var ivory = "#fff0bc";
+  var moss = "#527269";
+  var sage = "#91a79c";
+  var haze = "#b6c8bd";
+  var aqua = "#60db9d";
+  var emerald = "#238455";
+  var sea = "#72cfee";
+  var graphite = "#0e1012";
+  var spr = (t, a, b) => t <= a || t >= b ? 0 : Math.sin(PI * (t - a) / (b - a));
+  var arc7 = (u) => 4 * u * (1 - u);
+  var unit = (v) => Math.max(0, Math.min(1, v));
+  var at3 = (t, a, b) => unit((t - a) / (b - a));
+  var windowOf = (t, a, b, c, d) => ease3(t, a, b) * (1 - ease3(t, c, d));
+  var easeOut = (v) => 1 - (1 - v) ** 3;
+  var xr = half5;
+  function box(x, y, w, h, c) {
+    const a = xr(x), b = xr(y), z = xr(x + w), last2 = Math.min(48, xr(y + h));
+    if (z > a && last2 > b) paint2.parts.push([a, b, z - a, last2 - b, c]);
+  }
+  function twinkle3(x, y, p, c) {
+    if (p < 0.15) return;
+    const l = xr(3 * p);
+    box(x - l, y - 0.5, 2 * l, 1, c);
+    box(x - 0.5, y - l, 1, 2 * l, c);
+    if (p > 0.78) box(x - 1, y - 1, 2, 2, ivory);
+  }
+  function pixelLine(x, y, u, v, weight, ink3) {
+    const n = Math.max(1, Math.ceil(Math.max(Math.abs(u - x), Math.abs(v - y))));
+    for (let i = 0; i <= n; i++) box(mix12(x, u, i / n) - weight / 2, mix12(y, v, i / n) - weight / 2, weight, weight, ink3);
+  }
+  function tick4(x, y, scale, progress = 1, c = aqua) {
+    const k = scale, w = Math.max(1, 2.5 * k);
+    const a = unit(progress * 3), b = unit((progress - 1 / 3) * 1.5);
+    pixelLine(x - 6 * k, y, x + (-6 + 4 * a) * k, y + 4 * k * a, w, c);
+    if (b > 0) pixelLine(x - 2 * k, y + 4 * k, x + (-2 + 8 * b) * k, y + (4 - 9 * b) * k, w, c);
+  }
+  function starTrail(x, y, t, lot, speed = 1) {
+    for (let j = 0; j < lot; j++) {
+      const u = (t - 0.025 * (j % 3)) / ((0.34 + 0.06 * (j % 4)) * speed);
+      if (u <= 0 || u >= 1) continue;
+      const a = j * 2 * PI / lot - 0.4;
+      const l = 3 + (8 + j % 4 * 1.4) * easeOut(u);
+      const X = x + l * Math.cos(a), Y = y + l * Math.sin(a) + 6 * u * u - 1;
+      if (X < 37 && Y > 22 || Y > 45) continue;
+      if (j % 3 === 1) twinkle3(X, Y, Math.sin(u * PI), j % 2 ? lemon : ivory);
+      else {
+        const w = xr(2.25 * (1 - u));
+        if (w > 0) box(X - w / 2, Y - w / 2, w, w, j % 2 ? red : lemon);
+      }
+    }
+  }
+  function line(x, y, words3, color, limit = 30) {
+    for (let w of words3) {
+      if (limit <= 0) break;
+      box(x, y, Math.min(w, limit), 2, color);
+      x += w + 1;
+      limit -= w + 1;
+    }
+  }
+  function terminal(x, y, w, h, t, scene2) {
+    const success = scene2 === "fixed";
+    const show3 = t >= (success ? 0.64 : flash) && t < 3.58;
+    const reveal = success ? windowOf(t, 0.61, 0.76, 3.31, 3.6) : 1 - ease3(t, 3.31, 3.6);
+    const shine = spr(t, 0.66, 0.96);
+    const step3 = Math.floor(t * 8);
+    r2(x, y, w, h, graphite);
+    const cursor = (v2) => {
+      r2(x + 2, v2, 1, 1, aqua);
+      r2(x + 3, v2 + 1, 1, 1, aqua);
+      r2(x + 2, v2 + 2, 1, 1, aqua);
+    };
+    const top = y + 2;
+    cursor(top);
+    line(x + 6, top, [5, 7, 3, 4], PAPER2);
+    line(x + 2, top + 4, [3, 9, 4, 6], sage);
+    line(x + 2, top + 8, [5, 5, 2, 8], success ? "#b25353" : GOLD2);
+    line(x + 2, top + 12, [8, 4, 7, 2], moss);
+    cursor(top + 16);
+    line(x + 6, top + 16, [4, 9, 5], PAPER2, Math.min(20, 5 + 3 * step3));
+    if (t < (success ? 0.6 : flash) && step3 % 3 !== 2) r2(x + 6 + Math.min(21, 6 + 3 * step3), top + 15, 2, 3, aqua);
+    if (t > (success ? 0.59 : flash)) line(x + 2, top + 20, success ? [6, 8, 4] : [3, 12, 6], success ? aqua : red, 26 * ease3(t, 0.59, 0.83));
+    if (!show3) return;
+    const edges = Math.round(reveal * 11);
+    if (edges) box(x, y + h / 2 - edges, w, edges * 2, success ? "#132820" : "#311d23");
+    if (reveal < 0.12) return;
+    const c = x + 16, v = y + 13;
+    for (const side of [-1, 1]) {
+      const l = c + side * 12;
+      box(l - 1, v - 5, 2, 10, success ? "#22684d" : "#7b313d");
+      box(l - (side > 0 ? 2 : 0), v - 6, 2, 1, success ? emerald : crimson);
+      box(l - (side > 0 ? 2 : 0), v + 5, 2, 1, success ? emerald : crimson);
+    }
+    if (success) {
+      tick4(c, v, reveal * (0.87 + 0.26 * shine), ease3(t, 0.64, 0.87), aqua);
+    } else if (t > 1.17) {
+      const unfold = unit((t - 1.17) / 0.3);
+      line(c - 8, v - 3, [3, 5, 4], haze, 16 * unfold);
+      line(c - 8, v + 1, [5, 7], red, 16 * unfold);
+      if (unfold >= 1 && t < 3.2) box(c - 8, v + 5, 3, 1, blush);
+    }
+  }
+  function prop(t, scene2, mini) {
+    if (mini) {
+      leftOn2({
+        what: "command",
+        t: t * 10,
+        drop: 0,
+        how: scene2 === "fixed" ? "completed" : "running",
+        over: scene2 === "fixed" && t >= 0.72 ? (t - 0.72) * 10 : void 0
+      });
+      if (scene2 !== "fixed" && t >= flash) {
+        r2(64, 24, 19, 15, "#311d23");
+        if (t >= 1.16) {
+          line(66, 28, [5, 8], haze, 15);
+          line(66, 32, [7, 5], red, 15);
+        }
+      }
+      return;
+    }
+    const desk = computerAt2(2).desk;
+    desk.behind((x, y, w, h) => terminal(x, y, w, h, t, scene2));
+    desk.keys();
+    if (t < (scene2 === "fixed" ? 0.6 : flash)) {
+      box(Math.floor(t * 10) % 2 ? 7 : 36, 42, 5, 2, lemon);
+    }
+    if (t >= (scene2 === "fixed" ? 0.65 : flash)) box(77, 32, 2, 1, scene2 === "fixed" ? aqua : red);
+  }
+  function alarm(cx, head, t, persistent) {
+    const dt = t - 1.37;
+    const p = windowOf(dt, 0, 0.1, 0.88, 1.02);
+    if (p < 0.15 || dt > 0.36 && dt < 0.48) return;
+    const x = cx, y = Math.max(-15.5, head - (persistent ? 18 : 3) - 10 * p - 1.5 * spr(dt, 0, 0.24));
+    box(x - 1.5, y, 3, 6 * p, lemon);
+    box(x - 1.5, y, 1, 3 * p, ivory);
+    box(x - 1.5, y + 8 * p, 3, 2 * p, lemon);
+    if (dt < 0.32) {
+      const b = dt * 10;
+      box(x - 6 - b, y + 2 - b / 2, 2, 2, lemon);
+      box(x + 4 + b, y + 2 - b / 2, 2, 2, lemon);
+    }
+  }
+  function sweat(x, y, t) {
+    if (t < 0 || t >= 0.82) return;
+    const k = windowOf(t, 0, 0.16, 0.61, 0.8);
+    const top = y + t * t * 8;
+    box(x + 1, top, 1, 5 * k, sea);
+    box(x, top + 2 * k, 3, 4 * k, sea);
+    box(x + 1, top + 3 * k, 1, 2 * k, "#d6f6ff");
+  }
+  function dizzy(x, y) {
+    for (const dx of [-6, 6]) {
+      for (let i = -2; i <= 2; i++) {
+        box(x + dx + i - 1, y + i - 1, 2, 2, INK2);
+        box(x + dx + i - 1, y - i - 1, 2, 2, INK2);
+      }
+    }
+  }
+  function cap2(x, y) {
+    box(x - 13, y + 2, 26, 10, "#55695f");
+    box(x - 12, y + 1, 24, 9, PALE3);
+    box(x - 11, y, 22, 8, PAPER2);
+    box(x - 10, y + 1, 20, 1, "#fffefa");
+    const letters3 = ["11101110111", "10001000100", "11101110100", "10000010100", "11101110111"];
+    for (const [j, row2] of letters3.entries()) {
+      for (const [i, bit] of [...row2].entries()) if (bit === "1") box(x - 8 + 1.5 * i, y + 1.5 + j, 1.5, 1, graphite);
+    }
+  }
+  var flash = 1;
+  var release = 1.12;
+  var contact = 1.64;
+  var squashEnd = 1.72;
+  var leave = 1.82;
+  var floorAt = 2.34;
+  function hit(t) {
+    if (t < contact) return 0;
+    if (t < squashEnd) return 1 - (1 - at3(t, contact, squashEnd)) ** 2;
+    if (t <= leave) return 1;
+    if (t < 1.98) return 1 - easeOut(at3(t, leave, 1.98));
+    return 0;
+  }
+  function path(t, mini, shield2) {
+    const sx = mini ? 73 : 64, sy = mini ? 31 : 19;
+    const xt = shield2 ? 29 : 25, yt = (mini ? 28 : 22) - (shield2 ? 11 : 0);
+    const size = mini ? 3.3 : 6.5;
+    const x1 = sx, y1 = sy;
+    const R = mini ? 7.8 : 9;
+    if (t < flash) return;
+    if (t < release) return { x: sx, y: sy, r: size, scale: 1, a: 0 };
+    if (t < contact) {
+      const u2 = at3(t, release, contact);
+      const x = mix12(x1, xt, u2);
+      const y = mix12(y1, yt - (R * 0.72 + 2.8), u2) - arc7(u2) * (shield2 ? mini ? 16 : 11.5 : mini ? 21 : 18);
+      const r3 = mix12(size, R, easeOut(u2)) + 1.3 * arc7(u2);
+      return { x, y, r: r3, a: -PI * u2, scale: 1 + 0.1 * ease3(u2, 0.68, 1) };
+    }
+    if (t <= leave) {
+      const flat = hit(t);
+      const r3 = R + flat * 0.5;
+      const scale = 1.1 - 0.34 * flat;
+      return { x: xt, y: yt + (shield2 ? 6 : 10) * flat - (r3 * 0.71 + 2.3) * scale, r: r3, a: -PI, scale };
+    }
+    if (t >= floorAt) {
+      if (shield2 || t >= 2.69) return;
+      const u2 = at3(t, floorAt, 2.69);
+      return { x: 3 - u2 * 3, y: (mini ? 45 : 39) - arc7(u2) * 5 + 3 * u2 * u2, r: 3.5 * (1 - ease3(u2, 0.4, 1)), a: -PI * 2 - PI * 0.5 * u2, scale: 1 - 0.24 * spr(u2, 0, 0.32) };
+    }
+    const u = at3(t, leave, floorAt);
+    const endY = shield2 ? sy : mini ? 45 : 39;
+    const endX = shield2 ? sx : 3;
+    const kick = (R + 0.5) * 0.71 + 1.4;
+    return {
+      x: mix12(xt, endX, shield2 ? u : 1 - Math.pow(1 - u, 1.38)),
+      y: mix12(yt + (shield2 ? 6 : 10) - 0.76 * kick, endY, u) - arc7(u) * (shield2 ? 14 : 24.5) - 3.4 * spr(u, 0, 0.46),
+      r: mix12(R + 0.5, shield2 ? 2 : 3.5, ease3(u, 0.02, 0.92)),
+      a: -PI + (shield2 ? 1 : -1) * PI * u,
+      scale: mix12(0.76, 1, ease3(u, 0, 0.21))
+    };
+  }
+  function token(s) {
+    if (!s || s.r < 0.42) return;
+    const { x, y, r: r3, a, scale } = s;
+    const ca = Math.cos(a + PI / 4), sa = Math.sin(a + PI / 4);
+    const extent = Math.ceil(r3 * 1.3 + 1);
+    const width2 = Math.max(0.6, r3 * 0.245);
+    const step3 = r3 < 5 ? 0.5 : 1;
+    const cx = half5(x), cy = half5(y);
+    for (let row2 = -extent; row2 < extent; row2 += step3) {
+      const dy = (row2 + step3 / 2) / scale;
+      let from;
+      for (let col = -extent; col <= extent; col += step3) {
+        const dx = col + step3 / 2;
+        const u = Math.abs(dx * ca + dy * sa), v = Math.abs(-dx * sa + dy * ca);
+        const filled = Math.min(u, v) <= width2 && Math.max(u, v) <= r3;
+        if (filled && from === void 0) from = col;
+        else if (!filled && from !== void 0) {
+          box(cx + from, cy + row2, col - from, step3, red);
+          from = void 0;
+        }
+      }
+    }
+  }
+  function headTop(first, head) {
+    let top = head;
+    for (let i = first; i < paint2.parts.length; i++) {
+      const [x, y, w] = paint2.parts[i];
+      if (x < 36 && x + w > 12) top = Math.min(top, y);
+    }
+    return top;
+  }
+  function flatRing(x, head, t, shield2 = false, crash = false) {
+    const press3 = crash ? windowOf(t, 1.48, 1.63, 1.84, 2.05) : 0;
+    const spring = crash ? spr(t, 1.92, 2.22) : 0;
+    const centre = half5(x + (shield2 ? -1 : 1) * 2 * spring);
+    const h = half5(10 - 8 * press3), bottom = half5(head - 4 + 3.5 * press3 - 2 * spring);
+    if (h < 4) {
+      box(centre - 10, bottom - h, 20, h, violet);
+      return;
+    }
+    for (const { x: x2, y, w } of ribbon) box(centre + x2, bottom + y * h / 10, w, h / 10, violet);
+  }
+  function streaks(t, mini, shield2) {
+    const u = at3(t, release, contact);
+    if (u <= 0 || u >= 1) return;
+    const P = path(t, mini, shield2), Q = path(t - 0.058, mini, shield2);
+    for (let i = 0; i < 3; i++) {
+      const j = i - 1, xx = mix12(4, 1, u), yy = mix12(-1, 3, u);
+      const k = spr(u, 0.02, 1);
+      const shift = j * 4;
+      const x = Q.x + xx + shift, y = Q.y + yy - shift * 0.2;
+      if (k > 0.28) pixelLine(P.x + shift, P.y + 2, x, y, i === 1 ? 2 : 1, i === 1 ? red : lemon);
+    }
+    const emit = t - release;
+    if (emit > 0.02 && emit < 0.26) {
+      const X = mini ? 73 : 64, Y = mini ? 31 : 19;
+      const z = at3(emit, 0.02, 0.26);
+      for (let i = 0; i < 6; i++) {
+        const a = 0.13 + i * 0.8;
+        const d = (mini ? 4 : 6) + 3 * z;
+        pixelLine(
+          X + Math.cos(a) * d,
+          Y + Math.sin(a) * d,
+          X + Math.cos(a) * (d + 4 * (1 - z)),
+          Y + Math.sin(a) * (d + 4 * (1 - z)),
+          1,
+          i % 2 ? red : lemon
+        );
+      }
+    }
+  }
+  function slamFX(t, mini, shield2, front = false) {
+    const floor = mini ? 48 : 42;
+    const cx = shield2 ? 29 : 25, cy = floor - (shield2 ? 23 : 12);
+    if (t < contact || t > 2.28) return;
+    const delta = t - contact;
+    if (front) {
+      for (const side of [-1, 1]) {
+        const u = at3(delta, 0.04, 0.5);
+        const l = 24 + side * (13 + 8 * easeOut(u));
+        if (u > 0 && u < 1) {
+          const a = (1 - u) * 2.8;
+          box(l - 1.5 * a, floor - a, 3 * a, a, PALE3);
+          box(l - a, floor - 1.55 * a, 1.8 * a, 0.9 * a, PAPER2);
+          box(l + side * 3, floor - 2.6 * a, 1.4, 1.4, PALE3);
+        }
+      }
+      return;
+    }
+    const speed = easeOut(at3(delta, 0.01, 0.34));
+    if (delta < 0.26) for (const side of [-1, 1]) {
+      for (let i = 0; i < 3; i++) {
+        const a = 0.04 + i * 0.45;
+        const d = 5 + speed * 8;
+        const length = (i === 1 ? 13 : 10) * (1 - 0.62 * speed);
+        const x = cx + side * Math.cos(a) * d, y = cy - Math.sin(a) * d;
+        pixelLine(x, y, x + side * Math.cos(a) * length, y - Math.sin(a) * length, (i === 1 ? 3 : 2) * (1 - ease3(delta, 0.15, 0.26)), i === 1 ? ivory : lemon);
+      }
+    }
+    for (let i = 0; i < 10; i++) {
+      const u = at3(delta, 0.04 + i % 2 * 0.035, 0.42 + 0.045 * (i % 5));
+      if (!u || u >= 1) continue;
+      const a = -0.4 + i % 5 * 0.38, side = i % 2 ? -1 : 1;
+      const d = 10 + (7 + i % 3 * 2) * easeOut(u);
+      const xx = cx + side * Math.cos(a) * d, yy = cy - Math.sin(a) * d - 5 * arc7(u) + 9 * u * u;
+      if (xx < 1 || yy > floor - 2) continue;
+      if (i % 3 === 0) twinkle3(xx, yy, Math.sin(PI * u), lemon);
+      else box(xx - 0.8, yy - 1, Math.max(0.5, 2 - 2 * u), Math.max(0.5, 2.5 - 2 * u), i % 2 ? ivory : lemon);
+    }
+  }
+  function reactToMiss(t, persistent, mini, shield2) {
+    const ground = mini ? 48 : 42, H = ground - 20;
+    const press3 = hit(t), spring = spr(t, leave + 0.015, 2.1), settle3 = spr(t, 2.1, 2.26);
+    const alarmed = t > 1.87 && t < 2.82;
+    const jolt = alarmed && t > 2.07 ? Math.round(Math.sin((t - 2.07) * PI * 13) * unit((2.72 - t) / 0.43)) : 0;
+    const shelter = shield2 ? windowOf(t, 1.06, 1.36, 2.51, 2.86) : 0;
+    const push = shield2 ? 6 : 10;
+    const delta = Math.round(push * press3 - 3 * spring + 1.5 * settle3);
+    const cx = 24 + jolt, top = H + delta;
+    const claws = alarmed ? windowOf(t, 1.87, 1.98, 2.15, 2.4) * 6 : 0;
+    const keys3 = !mini && t < flash ? Math.floor(t * 10) % 2 : -1;
+    const pre = t > 1.11 && t < 1.63;
+    const looking = t > 1.94 && t < 2.67;
+    const peeking = shield2 ? t > 2.2 && t < 3.22 : t > 2.97 && t < 3.4;
+    const eyesClosed = t > 0.69 && t < 0.77 || t > 1.575 && t < 1.87 || (shield2 ? t > 1.24 && t <= 2.2 : t >= 2.82 && t <= 2.97);
+    const look = eyesClosed ? "shut" : peeking ? "peek" : alarmed ? "none" : "open";
+    const lookX = pre ? Math.round(mix12(2, 0, at3(t, 1.19, 1.55))) : shield2 && looking ? 0 : 2;
+    const lookY = pre ? -2 : 0;
+    slamFX(t, mini, shield2);
+    const first = paint2.parts.length;
+    paint2.drop = ground - 48;
+    const squish = delta;
+    const both = shelter * 9 + claws * (1 - shelter) + Math.max(0, squish - 7);
+    him3({ look: "none", lean: jolt, squash: squish, left: both + (keys3 === 0 ? -2 : 0), right: both + (keys3 === 1 ? -2 : 0) });
+    paint2.drop = 0;
+    const crown = headTop(first, top);
+    if (press3) {
+      const extra = Math.round(3 * press3);
+      box(cx - 12 - extra, top, 24 + 2 * extra, ground - top - 4 + Math.round(press3 * 2), CLAY2);
+      box(cx - 16 - extra, top + Math.min(6, 4 * press3 + 3), 4 + extra, 3, CLAY2);
+      box(cx + 12, top + Math.min(6, 4 * press3 + 3), 4 + extra, 3, CLAY2);
+    }
+    if (!shield2 && alarmed) dizzy(cx, top + 6);
+    else {
+      const normal = look === "none" ? "shut" : look;
+      const eyeY = top + 4 - 3 * press3 + lookY;
+      eyes2(cx - 8 + (press3 ? 0 : lookX), eyeY, normal, 14);
+    }
+    const y = mix12(ground - 12, top - 13, shelter);
+    if (shelter > 0.01) {
+      const grip = y + mix12(1, 9, shelter);
+      for (const x of [cx - 15, cx + 12]) {
+        box(x, Math.min(grip, top + 6), 3, Math.abs(grip - (top + 6)) + 1, CLAY2);
+        box(x - 0.5, grip, 4, 3, HAND2);
+      }
+      cap2(cx, y + 9 * (1 - Math.min(1, shelter * 3)));
+      if (!mini && shelter < 0.28) computerAt2(2).desk.keys();
+    }
+    if (persistent) flatRing(cx, shield2 ? Math.min(y, crown) : crown, t, shield2, true);
+    if (!shield2) alarm(cx, crown, t - 0.66, persistent);
+    sweat(cx - 15, top - 1, t - (shield2 ? 2.31 : 2.765));
+    streaks(t, mini, shield2);
+    const tokenStart = paint2.parts.length;
+    const trajectory = path(t, mini, shield2);
+    token(trajectory);
+    if (trajectory && t >= 1.5 && t <= 2.06) {
+      const underside = Math.max(...paint2.parts.slice(tokenStart).map((p) => p[1] + p[3]));
+      const gap3 = (shield2 ? y : crown) - underside;
+      const lift3 = t >= contact && t <= leave ? gap3 : Math.min(gap3, 0);
+      if (lift3 !== 0) for (let j = tokenStart; j < paint2.parts.length; j++) {
+        const [x, v, w, h, c] = paint2.parts[j];
+        paint2.parts[j] = [x, v + half5(lift3), w, h, c];
+      }
+    }
+    slamFX(t, mini, shield2, true);
+    if (!shield2 && t > 2.32 && t < 2.57) {
+      const u = at3(t, 2.32, 2.57);
+      box(6 + 4 * u, ground - 3 + u, 3 * (1 - u), 1, lemon);
+      box(-0.5 - 2 * u, ground - 3 - 4 * u, 1, 2 * (1 - u), ivory);
+    }
+    if (shield2 && t > 2.31 && t < 2.72) starTrail(mini ? 71 : 64, mini ? 31 : 19, t - 2.31, 6, 0.7);
+  }
+  function celebrate(t, persistent, mini) {
+    const fg = mini ? 0 : 6;
+    const keys3 = !mini && t < 0.59 ? Math.floor(t * 10) % 2 : -1;
+    const squash3 = Math.round(2 * spr(t, 1, 1.25) + 2 * spr(t, 1.69, 1.94));
+    const up = Math.round(6 * spr(t, 1.25, 1.69) + 2 * spr(t, 2.05, 2.35));
+    const clap = windowOf(t, 1.13, 1.3, 2.36, 2.69) * 6;
+    const happy = t > 1.2 && t < 2.62;
+    const blink3 = t > 0.72 && t < 0.82 || t > 2.65 && t < 2.78;
+    const top = 28 - fg + squash3 - up;
+    const first = paint2.parts.length;
+    paint2.drop = -fg - up;
+    him3({
+      look: happy ? "happy" : blink3 ? "shut" : "open",
+      squash: squash3,
+      ex: happy ? 0 : 2,
+      left: keys3 === 0 ? -2 : clap,
+      right: keys3 === 1 ? -2 : clap
+    });
+    paint2.drop = 0;
+    if (persistent) flatRing(24, headTop(first, top), t);
+    if (t > 0.89 && t < 1.3) {
+      const p = at3(t, 0.89, 1.3);
+      for (let i = 2; i >= 0; i--) {
+        const u = Math.max(0, p - i * 0.095);
+        const X = mix12(mini ? 73 : 64, 37, u), Y = mix12(mini ? 31 : 19, top + 3, u) - 11 * arc7(u);
+        if (i) box(X - 1, Y - 1, 2, 2, i === 2 ? emerald : aqua);
+        else twinkle3(X, Y, 1.4, lemon);
+      }
+    }
+    for (let k = 0; k < 14; k++) {
+      const u = at3(t, 1.24 + k % 4 * 0.035, 1.95 + k % 4 * 0.125);
+      if (u === 0 || u === 1) continue;
+      const side = k % 2 === 0 ? 1 : -1;
+      const xx = 24 + side * (11 + (5 + k % 5 * 1.3) * easeOut(u));
+      const yy = 22 + 5 * (k % 3) - arc7(u) * (13 + k % 4 * 3) + u * u * 9 + (mini ? 6 : 0);
+      const color = [lemon, aqua, "#cda8ff", ivory][k % 4];
+      if (k % 3 === 1) twinkle3(xx, yy, Math.sin(u * PI) * 0.87, color);
+      else box(xx - 1, yy - 1, Math.max(0.5, 2 - u), Math.max(0.5, 3 - 2 * u), color);
+    }
+    for (let j = 0; j < 4; j++) {
+      const k = t - 1.46 - j * 0.16;
+      if (k > 0 && k < 0.55) twinkle3([40, 8, 35, 11][j], top - 3 - 8 * k, Math.sin(k * PI / 0.55), j % 2 ? lemon : aqua);
+    }
+    if (t > 1.65 && t < 1.96) {
+      const u = at3(t, 1.65, 1.96);
+      for (const side of [-1, 1]) box(22 + side * (11 + 5 * u), 40 - fg + 6 - 2 * u, 5 * (1 - u), 2 * (1 - u), PALE3);
+    }
+  }
+  function drawCommand(t, scene2, persistent, mini) {
+    prop(t, scene2, mini);
+    if (scene2 === "fixed") celebrate(t, persistent, mini);
+    else reactToMiss(t, persistent, mini, scene2 === "shield");
+  }
+
+  // src/press-art.ts
+  var face = "#b8d8c6";
+  var mint = "#80d5b4";
+  var light = "#e2f1dd";
+  var edge3 = "#72968a";
+  var base = "#55776e";
+  var dark = "#294641";
+  var well = "#172d2f";
+  var page5 = "#fff8e6";
+  var shade = "#dfdaca";
+  var fold = "#adafa5";
+  var ruled = "#899a91";
+  var teal = "#478274";
+  var purple = "#ad87e9";
+  var lilac = "#dfc5ff";
+  var iris = "#78549c";
+  var sun = "#ffc75d";
+  var glow = "#ffedaa";
+  var ember = "#cf7842";
+  var red2 = "#e67356";
+  var q = half5;
+  function box2(x, y, w, h, ink3) {
+    put2(q(x), q(y), q(x + w) - q(x), q(y + h) - q(y), ink3);
+  }
+  function bump5(t, a, b) {
+    return t <= a || t >= b ? 0 : Math.sin(Math.PI * (t - a) / (b - a));
+  }
+  function sparkle(x, y, v, ink3) {
+    if (v < 0.15) return;
+    const n = q(3 * v);
+    box2(x - n, y - 0.5, n * 2, 1, ink3);
+    box2(x - 0.5, y - n, 1, n * 2, ink3);
+    if (v > 0.65) box2(x - 1, y - 1, 2, 2, glow);
+  }
+  function bolt(x, y) {
+    r2(x, y, 2, 2, base);
+    r2(x, y, 1, 1, light);
+  }
+  function paper2(flat, rise, bound = 0) {
+    const h = 31 - 25 * flat;
+    const left = 47, right = 72, y0 = 36 - h;
+    const accent = iris;
+    const inks = [accent, ruled, red2, ruled, teal, ruled];
+    const lineEnds = [13, 16, 11, 14, 15, 9];
+    const pleat = q(flat * 3 * (1 - bound));
+    const row2 = h / 6;
+    const through4 = rise * 31;
+    within2(41, 0, 77, 36, () => {
+      for (let i = 0; i < 6; i++) {
+        const y = y0 + i * row2 + through4;
+        const odd = i % 2 !== 0;
+        const shift = odd ? pleat : -pleat;
+        const l = left + shift, w = right - left;
+        const ink3 = odd ? "#fbf4e3" : page5;
+        if (i > 0 && pleat > 0) box2(left, y - 0.5, w, 1, shade);
+        box2(l, y, w, row2, ink3);
+        box2(l + w - 1, y, 1, row2, shade);
+        if (flat > 0.05) {
+          box2(l + 1, y + row2 - Math.min(1, row2 / 2), w - 1, Math.min(1, row2 / 2), flat > 0.53 ? fold : shade);
+          if (odd) {
+            box2(l - 2 * pleat, y, 2 * pleat, row2 * 0.5, fold);
+            box2(l + 1, y, w - 2, row2 * 0.28, shade);
+          } else if (i > 0) box2(l + w, y, 2 * pleat, row2 * 0.5, fold);
+        }
+        if (row2 >= 1.95) {
+          const high = q(Math.min(2, row2 * 0.38));
+          const yy = q(y + row2 * 0.36);
+          const n = lineEnds[i];
+          box2(l + 3, yy, n, high, inks[i]);
+          if (i === 0 || i === 2 || i === 5) box2(l + n + 4.5, yy, i === 5 ? 6 : 4, high, shade);
+        }
+      }
+    });
+  }
+  function machine(head, press3, t, lights) {
+    r2(74, 3, 5, 34, base);
+    r2(74, 3, 2, 34, face);
+    r2(76, 3, 1, 33, edge3);
+    r2(73, 2, 7, 4, edge3);
+    r2(74, 1, 5, 2, face);
+    for (let i = 0; i < 7; i++) r2(76, 7 + i * 4, 2, 2, dark);
+    const y = q(head);
+    box2(43, y - 4, 36, 4, edge3);
+    box2(43, y - 4, 33, 2, face);
+    box2(44, y - 4, 28, 1, light);
+    box2(45, y - 1, 28, 1, base);
+    box2(73, y - 4, 7, 6, base);
+    box2(73, y - 4, 5, 5, face);
+    box2(75, y - 2, 2, 2, dark);
+    box2(46, y - 2, 26, 2, press3 > 0.8 ? sun : "#ebaa54");
+    r2(42, 37, 38, 9, base);
+    r2(44, 36, 34, 12, base);
+    r2(43, 36, 36, 10, edge3);
+    r2(43, 36, 34, 8, face);
+    r2(42, 36, 36, 2, light);
+    r2(45, 36, 29, 2, well);
+    r2(42, 44, 37, 2, base);
+    r2(45, 46, 5, 2, dark);
+    r2(72, 46, 5, 2, dark);
+    r2(52, 39, 14, 4, dark);
+    for (let i = 0; i < 3; i++) r2(54 + 4 * i, 40, 2, 2, lights === 2 ? mint : lights === 1 ? sun : Math.floor(t * 4.8) % 3 === i ? lilac : base);
+    r2(70, 40, 4, 2, base);
+    bolt(75, 40);
+  }
+  function lever(x, y) {
+    for (let i = 0; i <= 8; i++) {
+      const u = i / 8;
+      const px = x + (46 - x) * u, py = y + (41 - y) * u;
+      box2(px - 1, py - 1, 2, 3, dark);
+      box2(px - 1, py - 1, 2, 1.5, PALE3);
+    }
+    r2(44, 39, 5, 5, base);
+    r2(45, 40, 3, 3, dark);
+    r2(45, 40, 2, 2, light);
+    box2(x - 3, y - 2, 6, 4, ember);
+    box2(x - 2, y - 3, 4, 6, ember);
+    box2(x - 2, y - 2, 4, 4, sun);
+    box2(x - 1, y - 2, 2, 1, glow);
+  }
+  function booklet(t, finish3) {
+    const open = ease3(t, 1.51, 2.23);
+    const tuck = ease3(t, 3.56, 4.06);
+    const w = q(24 - 7 * open), h = q(6 + 12 * open);
+    const x = q(59.5 - w / 2), y = q(36 - h - open * 3 - 2 * bump5(t, 1.77, 2.37) - bump5(t, 2.63, 3.48) + tuck * 23);
+    const seal = ease3(t, 1.25, 1.51);
+    within2(x, 0, x + q(w * seal), 36, () => {
+      box2(x, y, w, h, iris);
+      box2(x, y, w - 1, h - 1, purple);
+      box2(x + 2, y + 1, w - 3, h - 3, shade);
+      box2(x + 2, y + 1, w - 4, h - 4, page5);
+      box2(x + 1, y + 1, 1, h - 2, lilac);
+      if (open > 0.4) {
+        box2(x + w - 6, y, 3, 5, red2);
+        box2(x + w - 5, y + 4, 1, 1, page5);
+      }
+      if (open > 0.64) {
+        const checked2 = finish3 ? ease3(t, 2.31, 2.57) : 0;
+        const mid = q(y + 7.5);
+        if (checked2 < 1) {
+          box2(x + 4, mid - 2, 5 * ease3(t, 1.93, 2.06), 1.5, iris);
+          box2(x + 4, mid + 1, 8 * ease3(t, 2.01, 2.13), 1.5, ruled);
+          box2(x + 4, mid + 4, 6 * ease3(t, 2.08, 2.22), 1.5, ruled);
+        }
+        if (checked2 > 0) {
+          box2(x + 3, mid - 3, w - 6, 10, page5);
+          for (let i = 0; i < 7 * checked2; i++) {
+            box2(x + 4 + 1.25 * i, mid + 1 + (i < 2 ? i : 4 - i) * 1.25, 2, 2, GREEN2);
+          }
+        }
+      }
+    });
+    if (t > 2.05) {
+      const a = finish3 ? 2.31 : 2.06;
+      sparkle(46, 17, bump5(t, a, a + 0.44), sun);
+      sparkle(71, 11, bump5(t, a + 0.11, a + 0.64), finish3 ? mint : lilac);
+      sparkle(71, 27, bump5(t, a + 0.32, a + 0.7), glow);
+    }
+  }
+  function drawPress(time, finish3) {
+    const t = time % 5;
+    const drive = ease3(t, 0.55, 1.14);
+    const lift3 = ease3(t, 1.47, 2.14);
+    const flat = drive * (1 - lift3);
+    const ready = bump5(t, 0.07, 0.68);
+    const shove = ease3(t, 0.48, 1.01) * (1 - ease3(t, 1.37, 1.94));
+    const glance = ease3(t, 2.07, 2.59) * (1 - ease3(t, 3.23, 3.81));
+    const brace = 2 * bump5(t, 0.86, 1.42);
+    const handleY = q(30 + 11 * shove - 1.5 * ready);
+    const handleX = q(42 - 1.3 * bump5(t, 0.49, 0.97) - 1 * bump5(t, 1.4, 1.95));
+    const done = finish3 && t >= 2.55 && t < 3.6;
+    if (t < 1.51) paper2(drive, 0, ease3(t, 1.18, 1.49));
+    if (t >= 4.06) paper2(0, 1 - ease3(t, 4.06, 4.84));
+    machine(5 + 25 * flat, flat, time, done ? 2 : flat > 0.75 ? 1 : 0);
+    if (t >= 1.25 && t < 4.06) booklet(t, finish3);
+    if (t >= 1 && t <= 1.55) {
+      const p = ease3(t, 1.01, 1.55);
+      sparkle(45 - 4 * p, 32 - 4 * p, Math.sin(Math.PI * p), sun);
+      sparkle(79 + 3 * p, 30 - 5 * p, Math.sin(Math.PI * p) * 0.85, glow);
+    }
+    lever(handleX, handleY);
+    const give = Math.round(2 * shove + brace - ready);
+    const jump = done ? Math.round(3 * bump5(t, 2.56, 3.03)) : 0;
+    paint2.drop = -jump;
+    paint2.isBlinking = t > 3.74 && t < 3.88;
+    him3({
+      look: done ? "happy" : t > 0.84 && t < 1.48 ? "shut" : "open",
+      ex: done ? 0 : 2,
+      ey: Math.round(-1 + 3 * shove + glance),
+      lean: Math.round(shove - ready * 0.7),
+      squash: give,
+      left: Math.round(4 * shove + ready + 3 * glance + (done ? 3 : 0)),
+      right: Math.round(36 + give - handleY + 2 - jump)
+    });
+    paint2.drop = 0;
+  }
+
+  // src/desktop-art.ts
+  function clawdPicture(engine2, unread = false, halo = true) {
+    const { live: live2, room, steps: steps2, still } = engine2;
+    const parts = engine2.draw(void 0, true);
+    const sleeping = live2.doing.act === "sleep";
+    const show3 = halo && live2.doing.persistent === true;
+    const ring = show3 ? haloFrame(steps2, still, sleeping) : void 0;
+    const hold = live2.scene === "compact" && live2.doing.isCompacted;
+    const clip = engine2.reactions.frame(steps2, still) ?? (hold ? { kind: "summary", mini: false, time: 3.48 } : void 0);
+    if (!clip || live2.isLookingUp) {
+      return { parts, room, unread, sleeping, resting: engine2.resting, haloFrame: ring };
+    }
+    const base2 = room * HELPER_WIDTH2;
+    const pieces = parts.filter(([x, , w]) => x + w <= base2);
+    const command = clip.kind !== "fold" && clip.kind !== "summary";
+    const before = { ...paint2 };
+    try {
+      Object.assign(paint2, { parts: [], origin: 0, drop: 0, into: 1, isBlinking: false, fit: void 0, window: void 0 });
+      dress2(live2.outfit);
+      if (clip.kind === "fold" || clip.kind === "summary") drawPress(clip.time, clip.kind === "summary");
+      else drawCommand(clip.time, clip.kind, show3, clip.mini);
+      sew2();
+      for (const [x, y, w, h, color] of paint2.parts) {
+        pieces.push([base2 + LEFT2 + x, y, w, h, color]);
+      }
+    } finally {
+      Object.assign(paint2, before);
+    }
+    return {
+      parts: pieces,
+      room,
+      unread,
+      resting: "terminal",
+      reaction: true,
+      drawnHalo: command && show3,
+      haloFrame: command ? void 0 : ring
+    };
+  }
+
+  // src/zh.ts
+  var zh = {
+    "Wardrobe": "\u8863\u67DC",
+    "Crews": "\u56E2\u961F",
+    "Favorites": "\u6536\u85CF",
+    "Schedule": "\u5B9A\u65F6\u6362\u88C5",
+    "Motion": "\u52A8\u4F5C",
+    "Preferences": "\u8BBE\u7F6E",
+    "Done": "\u5B8C\u6210",
+    "Animated Codex companion": "Codex \u52A8\u753B\u4F19\u4F34",
+    "Standing by": "\u7B49\u4F60\u56DE\u6765",
+    "Waiting for a timer": "\u5B9A\u65F6\u7B49\u5F85\u4E2D\uFF0C\u6B63\u5728\u6253\u76F9",
+    "Thinking": "\u6B63\u5728\u601D\u8003",
+    "Paused": "\u5DF2\u6682\u505C",
+    "Disconnected": "\u8FDE\u63A5\u4E2D\u65AD",
+    "Usage limit": "\u5DF2\u8FBE\u7528\u91CF\u4E0A\u9650",
+    "Compacting": "\u6B63\u5728\u538B\u7F29\u4E0A\u4E0B\u6587",
+    "Finished": "\u4EFB\u52A1\u5B8C\u6210",
+    "Running a command": "\u6B63\u5728\u8FD0\u884C\u547D\u4EE4",
+    "Editing": "\u6B63\u5728\u4FEE\u6539\u6587\u4EF6",
+    "Reading": "\u6B63\u5728\u9605\u8BFB",
+    "Browsing": "\u6B63\u5728\u6D4F\u89C8\u7F51\u9875",
+    "Writing": "\u6B63\u5728\u5199\u56DE\u590D",
+    "Coordinating": "\u6B63\u5728\u534F\u8C03\u5B50\u4EE3\u7406",
+    "Retrying": "\u6B63\u5728\u91CD\u8BD5",
+    "Dress": "\u9009\u62E9\u6210\u5458",
+    "Hats": "\u5E3D\u5B50",
+    "Clothes": "\u8863\u670D",
+    "Extras": "\u914D\u9970",
+    "\u2605 Saved": "\u2605 \u5DF2\u6536\u85CF",
+    "\u2606 Save crew": "\u2606 \u6536\u85CF\u56E2\u961F",
+    "None": "\u65E0",
+    "Original": "\u539F\u59CB\u88C5\u626E",
+    "Save a crew in Wardrobe to keep its six outfits here.": "\u5728\u8863\u67DC\u4E2D\u6536\u85CF\u56E2\u961F\uFF0C\u5C31\u80FD\u628A\u516D\u4F4D\u6210\u5458\u7684\u88C5\u626E\u4E00\u8D77\u4FDD\u5B58\u5230\u8FD9\u91CC\u3002",
+    "Choose a look for Codex and all five agents.": "\u4E3A Codex \u548C\u4E94\u4F4D\u5C0F\u52A9\u624B\u9009\u62E9\u4E00\u5957\u88C5\u626E\u3002",
+    "Remove selected crew": "\u79FB\u9664\u5F53\u524D\u6536\u85CF",
+    "Schedule the current outfits in local time. The first matching schedule wins.": "\u6309\u672C\u5730\u65F6\u95F4\u81EA\u52A8\u6362\u4E0A\u5F53\u524D\u88C5\u626E\u3002\u65F6\u6BB5\u91CD\u53E0\u65F6\u4F18\u5148\u4F7F\u7528\u6392\u5728\u524D\u9762\u7684\u65B9\u6848\u3002",
+    "Days": "\u65E5\u671F",
+    "Every day": "\u6BCF\u5929",
+    "Weekdays": "\u5DE5\u4F5C\u65E5",
+    "Weekends": "\u5468\u672B",
+    "From": "\u5F00\u59CB",
+    "To": "\u7ED3\u675F",
+    "to": "\u81F3",
+    "Add schedule": "\u6DFB\u52A0\u65F6\u6BB5",
+    "On": "\u542F\u7528",
+    "Off": "\u505C\u7528",
+    "Move to top": "\u7F6E\u9876",
+    "Remove": "\u79FB\u9664",
+    "Animation": "\u52A8\u753B",
+    "System motion": "\u8DDF\u968F\u7CFB\u7EDF",
+    "Always animate": "\u59CB\u7EC8\u64AD\u653E",
+    "Hold still": "\u9759\u6B62",
+    "Agent limit": "\u5C0F\u52A9\u624B\u4E0A\u9650",
+    "Hide agents": "\u9690\u85CF\u5C0F\u52A9\u624B",
+    "Reset motion": "\u91CD\u7F6E\u52A8\u4F5C",
+    "Turning up": "\u51FA\u573A\u65B9\u5F0F",
+    "At the computer": "\u4F7F\u7528\u7535\u8111",
+    "Lost in thought": "\u601D\u8003\u65F6\u7684\u5C0F\u52A8\u4F5C",
+    "Waiting for you": "\u7B49\u5F85\u65F6\u7684\u5C0F\u52A8\u4F5C",
+    "Messaging a subagent": "\u8054\u7CFB\u5B50\u4EE3\u7406",
+    "Letters between sessions": "\u4F1A\u8BDD\u4E4B\u95F4\u4F20\u4FE1",
+    "Out of usage": "\u7528\u91CF\u8017\u5C3D",
+    "Character": "\u89D2\u8272",
+    "Builder\u2019s helmet": "\u5DE5\u4EBA\u5B89\u5168\u5E3D",
+    "Foreman\u2019s helmet": "\u5DE5\u5934\u5B89\u5168\u5E3D",
+    "Welding mask": "\u710A\u63A5\u9762\u7F69",
+    "Business suit": "\u5546\u52A1\u897F\u88C5",
+    "Navy suit": "\u85CF\u9752\u897F\u88C5",
+    "Grey suit": "\u7070\u8272\u897F\u88C5",
+    "Brown suit": "\u68D5\u8272\u897F\u88C5",
+    "Green suit": "\u7EFF\u8272\u897F\u88C5",
+    "Burgundy suit": "\u9152\u7EA2\u897F\u88C5",
+    "Builder\u2019s dungarees": "\u5DE5\u88C5\u80CC\u5E26\u88E4",
+    "Check shirt and tool belt": "\u683C\u5B50\u886C\u8863\u4E0E\u5DE5\u5177\u8170\u5E26",
+    "Foreman\u2019s vest and tie": "\u5DE5\u5934\u9A6C\u7532\u4E0E\u9886\u5E26",
+    "Painter\u2019s overalls": "\u6CB9\u6F06\u5DE5\u8FDE\u4F53\u670D",
+    "Leather apron": "\u76AE\u56F4\u88D9",
+    "Builder\u2019s hammer": "\u94C1\u9524",
+    "Wrench": "\u6273\u624B",
+    "Paint roller": "\u6EDA\u7B52\u5237",
+    "Clipboard": "\u5199\u5B57\u677F",
+    "Welding torch": "\u710A\u67AA",
+    "Gentleclawds": "\u7EC5\u58EB Clawd",
+    "Clawd the Builder": "\u5EFA\u7B51\u5C0F\u961F",
+    "Serious Business": "\u5546\u52A1\u7CBE\u82F1",
+    "Dr Clawd": "Clawd \u533B\u751F",
+    "Let Him Cook": "\u53A8\u623F\u5C0F\u961F",
+    "Shiver Me Tokens": "\u6D77\u76D7\u5C0F\u961F",
+    "God Save the Clawd": "\u7687\u5BB6\u536B\u961F",
+    "Builders (old)": "\u5EFA\u7B51\u5C0F\u961F\uFF08\u65E7\u7248\uFF09",
+    "Shivers": "\u6253\u5BD2\u6218",
+    "Blue cloud": "\u7ECF\u5178\u84DD\u4E91",
+    "Peach cloud": "\u665A\u971E\u6A59\u4E91",
+    "Agent 1": "\u52A9\u624B 1",
+    "1 agent": "1 \u4F4D\u5C0F\u52A9\u624B",
+    "Agent 2": "\u52A9\u624B 2",
+    "2 agents": "2 \u4F4D\u5C0F\u52A9\u624B",
+    "Agent 3": "\u52A9\u624B 3",
+    "3 agents": "3 \u4F4D\u5C0F\u52A9\u624B",
+    "Agent 4": "\u52A9\u624B 4",
+    "4 agents": "4 \u4F4D\u5C0F\u52A9\u624B",
+    "Agent 5": "\u52A9\u624B 5",
+    "5 agents": "5 \u4F4D\u5C0F\u52A9\u624B",
+    "Santa hat": "\u5723\u8BDE\u5E3D",
+    "Chef\u2019s hat": "\u53A8\u5E08\u5E3D",
+    "Hard hat": "\u5B89\u5168\u5E3D",
+    "Cowboy hat": "\u725B\u4ED4\u5E3D",
+    "Wizard\u2019s hat": "\u5DEB\u5E08\u5E3D",
+    "Space helmet": "\u592A\u7A7A\u5934\u76D4",
+    "Crown": "\u738B\u51A0",
+    "Graduation cap": "\u5B66\u58EB\u5E3D",
+    "Headband": "\u53D1\u5E26",
+    "Antennae": "\u89E6\u89D2",
+    "Big bow": "\u5927\u8774\u8776\u7ED3",
+    "Top hat": "\u9AD8\u9876\u793C\u5E3D",
+    "Bowler hat": "\u5706\u9876\u793C\u5E3D",
+    "Straw hat": "\u8349\u5E3D",
+    "Frog hood": "\u9752\u86D9\u5934\u5957",
+    "Rubber duck": "\u5C0F\u9EC4\u9E2D",
+    "Beret": "\u8D1D\u96F7\u5E3D",
+    "Pumpkin": "\u5357\u74DC",
+    "Reindeer antlers": "\u9A6F\u9E7F\u89D2",
+    "Christmas tree": "\u5723\u8BDE\u6811",
+    "Beanie": "\u6BDB\u7EBF\u5E3D",
+    "Cap": "\u9E2D\u820C\u5E3D",
+    "Flower": "\u5C0F\u82B1",
+    "Sprout": "\u5AE9\u82BD",
+    "Bright idea": "\u7075\u611F\u706F\u6CE1",
+    "Mushroom": "\u8611\u83C7",
+    "Pirate hat": "\u6D77\u76D7\u5E3D",
+    "Viking helmet": "\u7EF4\u4EAC\u5934\u76D4",
+    "Party hat": "\u6D3E\u5BF9\u5E3D",
+    "Propeller cap": "\u87BA\u65CB\u6868\u5E3D",
+    "Headphones": "\u8033\u673A",
+    "Halo": "\u5149\u73AF",
+    "Bunny ears": "\u5154\u8033",
+    "Cat ears": "\u732B\u8033",
+    "Fried egg": "\u714E\u86CB",
+    "Stack of books": "\u4E00\u645E\u4E66",
+    "Traffic cone": "\u8DEF\u9525",
+    "Umbrella hat": "\u96E8\u4F1E\u5E3D",
+    "Sailor\u2019s cap": "\u6C34\u624B\u5E3D",
+    "Headscarf": "\u5934\u5DFE",
+    "Nurse\u2019s cap": "\u62A4\u58EB\u5E3D",
+    "Doctor\u2019s mirror": "\u533B\u751F\u989D\u955C",
+    "Jester\u2019s hat": "\u5C0F\u4E11\u5E3D",
+    "Elf\u2019s hat": "\u7CBE\u7075\u5E3D",
+    "Sheep\u2019s wool": "\u7F8A\u6BDB\u5377",
+    "Cow\u2019s horns": "\u725B\u89D2",
+    "Pig\u2019s ears": "\u732A\u8033",
+    "Hen\u2019s comb": "\u9E21\u51A0",
+    "Eggshell": "\u86CB\u58F3",
+    "Football": "\u8DB3\u7403",
+    "Clapperboard": "\u573A\u8BB0\u677F",
+    "New Year headband": "\u65B0\u5E74\u5934\u5E26",
+    "Alarm clock": "\u95F9\u949F",
+    "Nightcap": "\u7761\u5E3D",
+    "Hair curlers": "\u5377\u53D1\u7B52",
+    "Sleep mask": "\u7761\u7720\u773C\u7F69",
+    "Suit": "\u897F\u88C5",
+    "Chef\u2019s jacket": "\u53A8\u5E08\u670D",
+    "Hi-vis vest": "\u53CD\u5149\u80CC\u5FC3",
+    "Sheriff": "\u8B66\u957F\u5236\u670D",
+    "Wizard\u2019s robe": "\u5DEB\u5E08\u957F\u888D",
+    "Space suit": "\u822A\u5929\u670D",
+    "Royal robe": "\u738B\u5BA4\u957F\u888D",
+    "Graduation gown": "\u5B66\u4F4D\u670D",
+    "Karate suit": "\u7A7A\u624B\u9053\u670D",
+    "Bee": "\u871C\u8702\u88C5",
+    "Present": "\u793C\u7269\u76D2",
+    "Tuxedo": "\u71D5\u5C3E\u670D",
+    "Waistcoat and tie": "\u9A6C\u7532\u9886\u5E26",
+    "Holiday shirt": "\u5EA6\u5047\u886C\u886B",
+    "Raincoat": "\u96E8\u8863",
+    "Bathrobe": "\u6D74\u888D",
+    "Striped jumper": "\u6761\u7EB9\u6BDB\u8863",
+    "Skeleton": "\u9AB7\u9AC5\u88C5",
+    "Christmas jumper": "\u5723\u8BDE\u6BDB\u8863",
+    "Santa suit": "\u5723\u8BDE\u8001\u4EBA\u88C5",
+    "Glitter jacket": "\u4EAE\u7247\u5916\u5957",
+    "Hoodie": "\u8FDE\u5E3D\u886B",
+    "Varsity jacket": "\u68D2\u7403\u5939\u514B",
+    "Heart T-shirt": "\u7231\u5FC3\u77ED\u8896",
+    "Strawberry": "\u8349\u8393\u88C5",
+    "Lab coat": "\u5B9E\u9A8C\u670D",
+    "Scrubs": "\u624B\u672F\u670D",
+    "Dungarees": "\u80CC\u5E26\u88E4",
+    "Striped apron": "\u6761\u7EB9\u56F4\u88D9",
+    "Football shirt": "\u8DB3\u7403\u886B",
+    "Superhero": "\u8D85\u7EA7\u82F1\u96C4\u88C5",
+    "Pyjamas": "\u7761\u8863",
+    "Moon and stars pyjamas": "\u6708\u4EAE\u661F\u661F\u7761\u8863",
+    "Bear onesie": "\u5C0F\u718A\u8FDE\u4F53\u670D",
+    "Dinosaur onesie": "\u6050\u9F99\u8FDE\u4F53\u670D",
+    "Watermelon": "\u897F\u74DC\u88C5",
+    "Cardboard box": "\u7EB8\u7BB1",
+    "Rubber ring": "\u6E38\u6CF3\u5708",
+    "Snowman": "\u96EA\u4EBA\u88C5",
+    "Ghost": "\u5E7D\u7075\u88C5",
+    "Penguin": "\u4F01\u9E45\u88C5",
+    "Duck suit": "\u9E2D\u5B50\u88C5",
+    "Cow": "\u5976\u725B\u88C5",
+    "Fleece": "\u7F8A\u7F94\u7ED2",
+    "Monocle on a chain": "\u94FE\u5F0F\u5355\u7247\u955C",
+    "Plain monocle": "\u5355\u7247\u955C\u6846",
+    "Monocle with glass": "\u5355\u7247\u773C\u955C",
+    "Round glasses": "\u5706\u6846\u773C\u955C",
+    "Sunglasses": "\u58A8\u955C",
+    "3D glasses": "\u7ACB\u4F53\u773C\u955C",
+    "Heart glasses": "\u7231\u5FC3\u773C\u955C",
+    "Eyepatch": "\u72EC\u773C\u773C\u7F69",
+    "Hero mask": "\u82F1\u96C4\u9762\u7F69",
+    "Snorkel": "\u547C\u5438\u7BA1",
+    "Moustache": "\u5C0F\u80E1\u5B50",
+    "White beard": "\u767D\u80E1\u5B50",
+    "Red nose": "\u7EA2\u9F3B\u5B50",
+    "Rosy cheeks": "\u816E\u7EA2",
+    "Whiskers": "\u732B\u987B",
+    "Face mask": "\u53E3\u7F69",
+    "Pencil behind his ear": "\u8033\u540E\u94C5\u7B14",
+    "Scarf": "\u56F4\u5DFE",
+    "Bow tie": "\u9886\u7ED3",
+    "Tie": "\u9886\u5E26",
+    "Neckerchief": "\u65B9\u5DFE",
+    "Gold medal": "\u91D1\u724C",
+    "Work badge": "\u5DE5\u724C",
+    "Collar with a bell": "\u94C3\u94DB\u9879\u5708",
+    "Little bird": "\u5C0F\u9E1F",
+    "Angel wings": "\u5929\u4F7F\u7FC5\u8180",
+    "Bat wings": "\u8759\u8760\u7FC5\u8180",
+    "Stethoscope": "\u542C\u8BCA\u5668",
+    "Pig\u2019s snout": "\u732A\u9F3B\u5B50",
+    "Beak": "\u9E1F\u5599",
+    "Party horn": "\u6D3E\u5BF9\u5587\u53ED",
+    "Teddy": "\u6CF0\u8FEA\u718A",
+    "Sparkler": "\u4ED9\u5973\u68D2",
+    "Gentlemen": "\u7EC5\u58EB\u56E2",
+    "Pirates": "\u6D77\u76D7\u56E2",
+    "Dr Codex": "\u533B\u7597\u5C0F\u961F",
+    "Kitchen": "\u53A8\u623F",
+    "Building site": "\u5EFA\u7B51\u5DE5\u5730",
+    "Royal court": "\u738B\u5BA4",
+    "Wizard school": "\u9B54\u6CD5\u5B66\u6821",
+    "Santa\u2019s workshop": "\u5723\u8BDE\u5DE5\u574A",
+    "Space mission": "\u592A\u7A7A\u63A2\u7D22",
+    "Wild West": "\u897F\u90E8\u725B\u4ED4",
+    "Beehive": "\u8702\u5DE2",
+    "Farm": "\u519C\u573A",
+    "Mother duck": "\u9E2D\u5988\u5988",
+    "Halloween": "\u4E07\u5723\u8282",
+    "New Year": "\u65B0\u5E74",
+    "Snowman and penguins": "\u96EA\u4EBA\u548C\u4F01\u9E45",
+    "Laboratory": "\u5B9E\u9A8C\u5BA4",
+    "Football team": "\u8DB3\u7403\u961F",
+    "Garden": "\u82B1\u56ED",
+    "Film crew": "\u7535\u5F71\u5267\u7EC4",
+    "Classic": "\u7ECF\u5178",
+    "Sleepover": "\u7761\u8863\u6D3E\u5BF9",
+    "Looks around": "\u4E1C\u5F20\u897F\u671B",
+    "Looks at the message box": "\u770B\u5411\u8F93\u5165\u6846",
+    "Yawns": "\u6253\u54C8\u6B20",
+    "Stretches": "\u4F38\u61D2\u8170",
+    "Taps his foot": "\u811A\u5C16\u6253\u62CD\u5B50",
+    "Sways": "\u5DE6\u53F3\u6447\u6446",
+    "Hums a tune": "\u54FC\u5C0F\u66F2",
+    "Waves": "\u6325\u624B",
+    "Has a coffee": "\u559D\u5496\u5561",
+    "Reads a little book": "\u770B\u5C0F\u4E66",
+    "Meets a butterfly": "\u9047\u89C1\u8774\u8776",
+    "Sits down for a bit": "\u5750\u4E00\u4F1A\u513F",
+    "Goes for a little stroll": "\u6563\u6B65",
+    "Sneezes": "\u6253\u55B7\u568F",
+    "Balances on one side": "\u5355\u811A\u7AD9\u7ACB",
+    "Bounces a ball": "\u62CD\u7403",
+    "Watches a sprout grow": "\u770B\u5AE9\u82BD\u957F\u5927",
+    "Listens to music": "\u542C\u97F3\u4E50",
+    "Catches a leaf on his head": "\u5934\u9876\u843D\u53F6",
+    "Hides, then peeks": "\u8EB2\u8D77\u6765\u518D\u63A2\u5934",
+    "Scratches his head": "\u6320\u5934",
+    "Turns round": "\u8F6C\u4E2A\u8EAB",
+    "Blows a bubble": "\u5439\u6CE1\u6CE1",
+    "Sweeps up": "\u626B\u5730",
+    "Moonwalks": "\u592A\u7A7A\u6B65",
+    "Trips over nothing": "\u5E73\u5730\u7ECA\u4E00\u8DE4",
+    "Laptop": "\u7B14\u8BB0\u672C\u7535\u8111",
+    "Giant keyboard": "\u5DE8\u578B\u952E\u76D8",
+    "Big keyboard": "\u5927\u952E\u76D8",
+    "Small keyboard": "\u5C0F\u952E\u76D8",
+    "Behind the laptop": "\u8EB2\u5728\u7535\u8111\u540E\u9762",
+    "Hops twice": "\u8FDE\u8DF3\u4E24\u4E0B",
+    "Climbs up": "\u722C\u4E0A\u6765",
+    "Drops in": "\u4ECE\u5929\u800C\u964D",
+    "Switches on": "\u5F00\u673A",
+    "Comes up in a lift": "\u5750\u7535\u68AF",
+    "Pops up and waves": "\u63A2\u5934\u6325\u624B",
+    "Springs up": "\u5F39\u4E0A\u6765",
+    "Sprouts": "\u53D1\u82BD",
+    "Builds up": "\u62FC\u8D77\u6765",
+    "Is delivered": "\u5FEB\u9012\u9001\u8FBE",
+    "Bonks his forehead on the desk": "\u8111\u95E8\u78D5\u684C\u5B50",
+    "Spins slowly round": "\u6162\u60A0\u60A0\u8F6C\u5708",
+    "Juggles his three dots": "\u629B\u63A5\u4E09\u4E2A\u70B9",
+    "Gets tangled in his thought": "\u88AB\u601D\u7EEA\u7F20\u4F4F",
+    "Blows it up until it pops": "\u5439\u7834\u6C14\u6CE1",
+    "Gets rained on": "\u5934\u9876\u4E0B\u96E8",
+    "A paper plane": "\u7EB8\u98DE\u673A",
+    "A call": "\u6253\u7535\u8BDD",
+    "Pushed through the screen": "\u7A7F\u8FC7\u5C4F\u5E55",
+    "Handed over": "\u4EB2\u624B\u9012\u4FE1",
+    "Asleep on his keyboard": "\u8DB4\u5728\u952E\u76D8\u4E0A\u7761\u89C9",
+    "Nightcap and cocoa": "\u7761\u5E3D\u4E0E\u70ED\u53EF\u53EF",
+    "At the bar": "\u5750\u5728\u5427\u53F0\u65C1"
+  };
+  function chinese(value) {
+    if (Object.hasOwn(zh, value)) return zh[value];
+    return value.replace(/^Crew (\d+)$/, "\u56E2\u961F $1").replace(/^Every day,? /, "\u6BCF\u5929 ").replace(/^Weekdays,? /, "\u5DE5\u4F5C\u65E5 ").replace(/^Weekends,? /, "\u5468\u672B ").replace(/midnight/g, "00:00").replace("all day", "\u5168\u5929").replace(" to ", " \u81F3 ");
+  }
+
+  // src/clawd.ts
+  var clawd_exports = {};
+  __export(clawd_exports, {
+    ARRIVE: () => ARRIVE2,
+    CHEER: () => CHEER2,
+    COMPUTER: () => COMPUTER2,
+    CREWS: () => CREWS2,
+    FRAMES_PER_TICK: () => FRAMES_PER_TICK2,
+    IDLE: () => IDLE2,
+    LETTER: () => LETTER2,
+    MESSAGE: () => MESSAGE2,
+    NOBODY: () => NOBODY2,
+    SILLY: () => SILLY2,
+    SPENT: () => SPENT2,
+    WARDROBE: () => WARDROBE2,
+    begin: () => begin2,
+    betweenOf: () => betweenOf2,
+    chosenFrom: () => chosenFrom2,
+    deliver: () => deliver2,
+    dropOf: () => dropOf2,
+    everyoneFrom: () => everyoneFrom2,
+    favouritesFrom: () => favouritesFrom2,
+    frame: () => frame2,
+    greet: () => greet2,
+    hear: () => hear2,
+    idleOf: () => idleOf2,
+    isSameEveryone: () => isSameEveryone2,
+    isTicked: () => isTicked2,
+    move: () => move2,
+    nextArrival: () => nextArrival2,
+    paint: () => paint2,
+    pick: () => pick4,
+    pickPlace: () => pickPlace2,
+    press: () => press2,
+    step: () => step2,
+    stepped: () => stepped2,
+    stillOf: () => stillOf2,
+    stillTimeOf: () => stillTimeOf2,
+    tick: () => tick5,
+    tickedOf: () => tickedOf2,
+    timeOf: () => timeOf3,
+    timetableFrom: () => timetableFrom2,
+    toggle: () => tick3,
+    typing: () => typing2,
+    wearsAt: () => wearsAt2
+  });
+
+  // vendor/busy-clawd/hooks/dials.ts
+  var DIALS = {
+    // Only in the app. A terminal has its characters in one size.
+    size: {
+      group: "looks",
+      title: "His size",
+      comes: 100,
+      steps: [
+        [75, "75%"],
+        [100, "100%"],
+        [125, "125%"],
+        [150, "150%"]
+      ],
+      less: "Makes him smaller",
+      more: "Makes him larger"
+    },
+    idle: {
+      group: "often",
+      title: "Idles come",
+      comes: 60,
+      steps: [
+        [20, "every 20 seconds"],
+        [30, "every 30 seconds"],
+        [40, "every 40 seconds"],
+        [60, "every minute"],
+        [90, "every 1\xBD minutes"],
+        [120, "every 2 minutes"],
+        [180, "every 3 minutes"],
+        [300, "every 5 minutes"],
+        [600, "every 10 minutes"],
+        ["never", "never"]
+      ],
+      less: "Idles come more often",
+      more: "Idles come less often"
+    },
+    first: {
+      group: "often",
+      title: "The first after an answer comes",
+      comes: 4,
+      steps: [
+        [4, "after 4 seconds"],
+        [10, "after 10 seconds"],
+        [20, "after 20 seconds"],
+        [30, "after 30 seconds"],
+        ["same", "like the others"]
+      ],
+      less: "The first idle after an answer comes sooner",
+      more: "The first idle after an answer comes later"
+    },
+    silly: {
+      group: "often",
+      title: "Gets silly in a long think",
+      comes: 6,
+      steps: [
+        ["never", "never"],
+        [20, "1 time in 20"],
+        [10, "1 time in 10"],
+        [6, "1 time in 6"],
+        [3, "1 time in 3"],
+        [2, "1 time in 2"],
+        [1, "every time"]
+      ],
+      less: "Gets silly in a long think less often",
+      more: "Gets silly in a long think more often"
+    },
+    cheer: {
+      group: "often",
+      title: "Celebrates answers",
+      comes: 0,
+      steps: [
+        [0, "of any length"],
+        [30, "over 30 seconds"],
+        [60, "over 1 minute"],
+        [300, "over 5 minutes"]
+      ],
+      less: "Celebrates shorter answers too",
+      more: "Celebrates only longer answers"
+    },
+    sleep: {
+      group: "long",
+      title: "Falls asleep",
+      comes: 300,
+      steps: [
+        [60, "after 1 minute"],
+        [120, "after 2 minutes"],
+        [180, "after 3 minutes"],
+        [300, "after 5 minutes"],
+        [600, "after 10 minutes"],
+        [900, "after 15 minutes"],
+        [1800, "after 30 minutes"],
+        [3600, "after 1 hour"],
+        ["never", "never"]
+      ],
+      less: "Falls asleep sooner",
+      more: "Falls asleep later"
+    },
+    pause: {
+      group: "long",
+      title: "Stays at his desk if you stop Claude",
+      comes: 30,
+      steps: [
+        [5, "for 5 seconds"],
+        [10, "for 10 seconds"],
+        [30, "for 30 seconds"],
+        [60, "for 1 minute"],
+        [120, "for 2 minutes"],
+        [300, "for 5 minutes"]
+      ],
+      less: "Leaves his desk sooner if you stop Claude",
+      more: "Stays at his desk longer if you stop Claude"
+    },
+    screen: {
+      group: "long",
+      title: "Each screen stays up for at least",
+      comes: 1.5,
+      steps: [
+        [1.5, "1.5 seconds"],
+        [3, "3 seconds"],
+        [5, "5 seconds"]
+      ],
+      less: "Screens may change sooner",
+      more: "Each screen stays up longer"
+    }
+  };
+  var DIAL_IDS = Object.keys(DIALS);
+  var setTo = (id, dials) => dials[id] ?? DIALS[id].comes;
+  var tenthsOf = (id, dials) => {
+    const is = setTo(id, dials);
+    return typeof is === "number" ? is * 10 : Infinity;
+  };
+  var idlesIn = (isFirst, dials) => tenthsOf(isFirst && setTo("idle", dials) !== "never" && setTo("first", dials) !== "same" ? "first" : "idle", dials);
 
   // vendor/busy-clawd/hooks/trying.ts
   var FRAME3 = 1 / 3;
@@ -15738,15 +16458,15 @@
   var REDDENS = 6;
   var redden = (live2, isStill) => {
     const { trials, shown, scene: scene2 } = live2;
-    const red = shown?.red;
-    if (red !== void 0 && red.by < 1 && shown !== void 0 && shown.t >= printedAt(red.rounds.at(-1) ?? 0)) red.by = Math.min(1, red.by + 1 / REDDENS);
+    const red3 = shown?.red;
+    if (red3 !== void 0 && red3.by < 1 && shown !== void 0 && shown.t >= printedAt(red3.rounds.at(-1) ?? 0)) red3.by = Math.min(1, red3.by + 1 / REDDENS);
     if (isStill && scene2 === "command") delete shown?.red;
     if (trials.failed === void 0) return;
     trials.failed += 1;
     if (trials.failed > LATE2) return void delete trials.failed;
     if (shown?.act !== "command" || isStill && scene2 === "command") return;
     const round = roundAt(shown.t, scene2 !== "command" || live2.finishing !== void 0 || live2.isResting === true);
-    shown.red = { rounds: [...(red?.rounds ?? []).filter((one) => one !== round).slice(-1), round], by: 0 };
+    shown.red = { rounds: [...(red3?.rounds ?? []).filter((one) => one !== round).slice(-1), round], by: 0 };
     delete trials.failed;
   };
   var hasSeen = ({ trials, shown }) => shown?.act === "plan" || trials.failed === void 0 && (shown?.red === void 0 || shown.red.by > 0);
@@ -15780,13 +16500,13 @@
   var isTaken3 = (live2) => isNoticing(live2) || isAtLock(live2) && isLockMoving(live2.shown?.t ?? 0);
   var stillPage = (act) => act === "lock" ? STILL_LOCK : act === "plan" ? STILL_PLAN : 18;
   var locks = (live2, show3) => {
-    if (live2.shown?.act !== "lock" || live2.shown.t >= OPENS3) show3(live2, { act: "lock", t: 0 });
+    if (live2.shown?.act !== "lock" || live2.shown.t >= OPENS2) show3(live2, { act: "lock", t: 0 });
     else live2.shown.t = Math.min(live2.shown.t, AGAIN3);
   };
   var AGAIN3 = 8;
   var isAtLock = ({ scene: scene2, shown }) => shown?.act === "lock" && (scene2 === "lost" || scene2 === "think" || scene2 === "pause");
-  var keepsLock = (live2) => isAtLock(live2) && (live2.doing.isLocked === true || (live2.shown?.t ?? 0) < OPENS3 + STAYS_OPEN);
-  var isOpening = (live2) => isAtLock(live2) && live2.shown !== void 0 && live2.shown.t >= OPENS3 && isLockMoving(live2.shown.t);
+  var keepsLock = (live2) => isAtLock(live2) && (live2.doing.isLocked === true || (live2.shown?.t ?? 0) < OPENS2 + STAYS_OPEN);
+  var isOpening = (live2) => isAtLock(live2) && live2.shown !== void 0 && live2.shown.t >= OPENS2 && isLockMoving(live2.shown.t);
   var PLANS = ["read", "code", "think", "pause"];
   var isPlanning = (live2) => live2.doing.isPlanning === true && isOn(live2, "plan") && PLANS.includes(live2.scene) && live2.mouse === void 0;
   var pageFor = (live2) => isPlanning(live2) ? { act: "plan", t: live2.trials.plan } : isScreenAct2(live2.scene) ? { act: live2.scene, t: 0 } : void 0;
@@ -15799,7 +16519,7 @@
     const { doing, shown, swap } = live2;
     if (shown?.act !== "lock" || swap !== void 0) return;
     if (!isAtLock(live2)) return void delete live2.shown;
-    if (doing.isLocked !== true && shown.t < OPENS3) shown.t = isStill ? OPENS3 + STAYS_OPEN : OPENS3;
+    if (doing.isLocked !== true && shown.t < OPENS2) shown.t = isStill ? OPENS2 + STAYS_OPEN : OPENS2;
     else if (isLockMoving(shown.t)) shown.t += FRAME3;
   };
   var untried = () => ({ pile: { high: 0, told: 0, risen: RISES, ducked: 0, isLess: false, rests: 0, give: 0 }, seen: { mishap: 0, page: 0 }, due: {}, calm: MINUTE, plan: 0 });
@@ -15822,8 +16542,8 @@
     const { minds: minds2 } = live2.trials;
     if (minds2 === void 0 || isStill && minds2.what === "mishap") return pile && { pile };
     if (minds2.what === "mishap") return { pile, minds: winces(minds2.t) };
-    const page5 = { t: isStill ? STANDS2 : minds2.t, onto: minds2.onto };
-    return { pile, page: page5, minds: isStill ? void 0 : nods(minds2.t) };
+    const page6 = { t: isStill ? STANDS2 : minds2.t, onto: minds2.onto };
+    return { pile, page: page6, minds: isStill ? void 0 : nods(minds2.t) };
   };
 
   // vendor/busy-clawd/hooks/motion.ts
@@ -15913,7 +16633,7 @@
     return spent.how === "bar" ? "bar" : "spent";
   };
   var isSpent2 = (scene2) => scene2 === "spent" || scene2 === "nap" || scene2 === "flop" || scene2 === "bar";
-  var isOutOfUsage2 = ({ scene: scene2, cap: cap2 }) => isSpent2(scene2) || scene2 === "sleep" && cap2 > 0;
+  var isOutOfUsage2 = ({ scene: scene2, cap: cap3 }) => isSpent2(scene2) || scene2 === "sleep" && cap3 > 0;
   var isNapping2 = ({ scene: scene2 }) => scene2 === "nap" || scene2 === "flop";
   var isAtPost = (live2) => (live2.post.waiting.length > 0 || live2.show !== void 0 || live2.planes.length > 0) && !isAtNote(live2);
   var nextMouse = (live2) => {
@@ -15927,16 +16647,16 @@
   var isDressing2 = (live2) => live2.isChanging === true && live2.wanted === live2.scene && isSameSeat2(live2);
   var isAway2 = ({ idle: idle2 }) => idle2 !== void 0 && idle2.away === void 0 && (IDLES2[idle2.which]?.at?.(idle2.t, idle2.free ?? 0) ?? 0) < -OWN2;
   var needsTheirPlace2 = ({ idle: idle2 }) => {
-    const { at: at3, lasts } = IDLES2[idle2?.which ?? -1] ?? { lasts: 0 };
-    if (idle2 === void 0 || idle2.away !== void 0 || at3 === void 0) return false;
-    return Array.from({ length: Math.max(0, lasts - idle2.t) }, (_, i) => at3(idle2.t + i, idle2.free ?? 0)).some((dx) => dx < -OWN2);
+    const { at: at4, lasts } = IDLES2[idle2?.which ?? -1] ?? { lasts: 0 };
+    if (idle2 === void 0 || idle2.away !== void 0 || at4 === void 0) return false;
+    return Array.from({ length: Math.max(0, lasts - idle2.t) }, (_, i) => at4(idle2.t + i, idle2.free ?? 0)).some((dx) => dx < -OWN2);
   };
   var isOnFeet2 = (live2) => seatOf2(live2.scene, 0) === -1 && (live2.swap === void 0 || live2.swap >= DUCK2 || isDressing2(live2) || isSameSeat2(live2) && isAway2(live2));
   var isShowing = ({ leftOn: leftOn3, scene: scene2, wanted }) => leftOn3 !== void 0 && (leftOn3.news !== void 0 || leftOn3.over !== void 0 && leftOn3.over < showsEnd2(leftOn3.how)) && seatOf2(scene2, 0) === -1 && seatOf2(wanted, 0) !== -1;
   var isFreeForNote = (live2) => {
-    const { scene: scene2, wanted, idle: idle2, silly, show: show3, stop, swap, off, cap: cap2, arriving } = live2;
+    const { scene: scene2, wanted, idle: idle2, silly, show: show3, stop, swap, off, cap: cap3, arriving } = live2;
     if (isScreenAct2(wanted) || wanted === "compact" || isSpent2(wanted)) return false;
-    const isCalm = scene2 === "idle" || scene2 === "ponder" || scene2 === "sleep" && cap2 === 0 || scene2 === "think" || scene2 === "pause" || scene2 === "lost" || scene2 === "done" && !isJumping2(live2);
+    const isCalm = scene2 === "idle" || scene2 === "ponder" || scene2 === "sleep" && cap3 === 0 || scene2 === "think" || scene2 === "pause" || scene2 === "lost" || scene2 === "done" && !isJumping2(live2);
     return isCalm && idle2 === void 0 && silly === void 0 && show3 === void 0 && stop === void 0 && swap === void 0 && off === void 0 && arriving?.up === void 0 && !isTaken3(live2);
   };
   var isAtNote = (live2) => live2.note?.t !== void 0 && (live2.note.t >= TAKES_IT || isFreeForNote(live2));
@@ -15979,8 +16699,8 @@
   var wayOf2 = ({ doing }, act) => act === "mouse" ? { way: doing.mouse ?? 0 } : {};
   var isOtherWay = (live2, act) => act === "mouse" && live2.shown?.way !== (live2.doing.mouse ?? 0);
   var turnTo = (live2) => {
-    const page5 = pageFor(live2);
-    if (page5 !== void 0 && (live2.shown?.act !== page5.act || isOtherWay(live2, page5.act))) show2(live2, { ...page5, ...wayOf2(live2, page5.act) });
+    const page6 = pageFor(live2);
+    if (page6 !== void 0 && (live2.shown?.act !== page6.act || isOtherWay(live2, page6.act))) show2(live2, { ...page6, ...wayOf2(live2, page6.act) });
   };
   var recall2 = (live2) => {
     if (keepsLock(live2)) return;
@@ -16078,11 +16798,11 @@
     if (live2.scene === "nap") live2.shown = { act: "zeds", t: STILL_PAGE2 };
     live2.clock = hasAlarm2(live2) ? CLOCK_UP2 : 0;
   };
-  var hasAlarm2 = ({ alarm }) => alarm?.until !== void 0;
+  var hasAlarm2 = ({ alarm: alarm2 }) => alarm2?.until !== void 0;
   var setClock2 = (live2, spent) => {
-    const { alarm, clock: clock3, now } = live2;
-    if (live2.isAgain === true || JSON.stringify(spent) === JSON.stringify(alarm)) return;
-    if (clock3 >= CLOCK_UP2 && isOutOfUsage2(live2) && alarm?.until !== void 0 && now >= alarm.until && spent.until !== alarm.until) Object.assign(live2, { rung: 0, isAgain: true });
+    const { alarm: alarm2, clock: clock3, now } = live2;
+    if (live2.isAgain === true || JSON.stringify(spent) === JSON.stringify(alarm2)) return;
+    if (clock3 >= CLOCK_UP2 && isOutOfUsage2(live2) && alarm2?.until !== void 0 && now >= alarm2.until && spent.until !== alarm2.until) Object.assign(live2, { rung: 0, isAgain: true });
     else live2.alarm = spent;
   };
   var LEFT_ON = ["watch", "command"];
@@ -16225,7 +16945,7 @@
   };
   var isExpecting2 = ({ post: post2, planes, show: show3 }, id) => post2.waiting.some(({ mail }) => mail.to === id) || planes.some(({ to, fallen: fallen2 }) => to === id && fallen2 === void 0) || show3?.to === id && show3.isSent !== true && show3.away === void 0;
   var isWithMessage2 = ({ awaits, reads: reads3 }) => awaits === true || reads3 !== void 0;
-  var tick4 = (live2, isWatched = true, room = 0) => {
+  var tick5 = (live2, isWatched = true, room = 0) => {
     live2.helpers.forEach((helper) => {
       if ((helper.cut === void 0 || (helper.leaving ?? 0) < 0) && !isWithMessage2(helper)) helper.age += 1;
       blink2(helper.lids);
@@ -16292,7 +17012,7 @@
     if (live2.off !== void 0 && isSpent2(live2.wanted)) live2.off = Math.min(GOES_OFF2, live2.off + 1);
     else if (live2.off !== void 0 && --live2.off <= 0) delete live2.off;
     const isKept = (scene2) => live2.scene === scene2 && (live2.wanted === scene2 || live2.wanted === "sleep" || live2.rung !== void 0 && live2.finishing === void 0);
-    const towards3 = (at3, isWanted) => isStill ? Number(isWanted) : Math.max(0, Math.min(1, at3 + (isWanted ? 1 / DON2 : -1 / DOFF2)));
+    const towards3 = (at4, isWanted) => isStill ? Number(isWanted) : Math.max(0, Math.min(1, at4 + (isWanted ? 1 / DON2 : -1 / DOFF2)));
     const hasCap = (live2.swap === void 0 || isDressing2(live2)) && (isKept("spent") || live2.cap > 0 && isKept("sleep"));
     live2.cap = towards3(live2.cap, hasCap);
     live2.cocoa = towards3(live2.cocoa, hasCap && live2.cap === 1 && live2.isLookingUp !== true && live2.scene === "spent" && live2.wanted === "spent");
@@ -16327,7 +17047,7 @@
       delete live2.isAgain;
     }
   };
-  var near2 = (at3, to, frames) => at3 < to ? Math.min(to, at3 + 1 / frames) : Math.max(to, at3 - 1 / frames);
+  var near2 = (at4, to, frames) => at4 < to ? Math.min(to, at4 + 1 / frames) : Math.max(to, at4 - 1 / frames);
   var pressOn2 = (live2, isStill) => {
     const { press: press3, scene: scene2, swap, wanted, doing } = live2;
     if (press3 === void 0 || scene2 !== "compact" || swap !== void 0) return;
@@ -16608,13 +17328,13 @@
   var timeOf3 = (live2) => live2.since + (isJumping2(live2) || isGesturing2(live2.scene, live2.since) || isSpent2(live2.scene) && isStirring4(live2) ? live2.part : 0);
   var stillTimeOf2 = ({ scene: scene2 }) => scene2 === "nap" || scene2 === "flop" ? STILL_ASLEEP2 : scene2 === "bar" ? STILL_BAR2 : 18;
   var leftOnOf = ({ leftOn: leftOn3 }) => leftOn3 && { what: leftOn3.what, t: leftOn3.age, over: leftOn3.over, how: leftOn3.how, news: leftOn3.news, drop: LEFT_ON_HEIGHT[leftOn3.what] * (leftOn3.ducked > 0 ? duck2(leftOn3.ducked / DUCK2) : 1 - popUp6(leftOn3.risen / RISE2)) };
-  var clockOf3 = ({ alarm, clock: clock3, now, isTwelve: isTwelve3, rung, finishing }) => {
-    if (alarm?.until === void 0 || clock3 <= 0) return void 0;
-    const { from, until } = alarm;
-    return { text: untilText2(until, now, isTwelve3 && alarm.isTwelve === true), gone: Math.max(0, Math.min(1, (now - from) / Math.max(1, until - from))), up: popUp6(clock3 / CLOCK_UP2), rung: finishing === void 0 ? rung : void 0 };
+  var clockOf3 = ({ alarm: alarm2, clock: clock3, now, isTwelve: isTwelve3, rung, finishing }) => {
+    if (alarm2?.until === void 0 || clock3 <= 0) return void 0;
+    const { from, until } = alarm2;
+    return { text: untilText2(until, now, isTwelve3 && alarm2.isTwelve === true), gone: Math.max(0, Math.min(1, (now - from) / Math.max(1, until - from))), up: popUp6(clock3 / CLOCK_UP2), rung: finishing === void 0 ? rung : void 0 };
   };
   var betweenOf2 = (live2) => {
-    const { beat, isResting, cover, aloft, finishing, stop = 0, show: show3, planes, off = 0, cap: cap2, cocoa } = live2;
+    const { beat, isResting, cover, aloft, finishing, stop = 0, show: show3, planes, off = 0, cap: cap3, cocoa } = live2;
     return {
       beat,
       isResting: isResting === true,
@@ -16622,7 +17342,7 @@
       aloft: aloft / ALOFT2,
       leaving: show3 === void 0 ? Math.min(1, (finishing ?? stop) / PUT_AWAY2) : holdsWork2(show3),
       off: off / GOES_OFF2,
-      cap: cap2,
+      cap: cap3,
       cocoa,
       leftOn: leftOnOf(live2),
       press: live2.press,
@@ -16642,8 +17362,8 @@
     };
   };
   var stillOf2 = (live2) => {
-    const { cap: cap2, cocoa, leftOn: leftOn3, show: show3, outfit, clock: clock3, guests, note: note3, mouse: mouse2 } = betweenOf2(live2);
-    return { beat: 0, isResting: true, show: show3, cap: cap2, cocoa, outfit, clock: clock3, guests, note: note3, mouse: mouse2, trying: tryingOf(live2, true), cheer: -1, press: { ...live2.isInTerminal === true ? STILL_SHOVE : { n: 0, p: 0 }, up: 1, sat: 1 }, leftOn: leftOn3 && { ...leftOn3, t: 18, ...leftOn3.over !== void 0 && { over: 5 } } };
+    const { cap: cap3, cocoa, leftOn: leftOn3, show: show3, outfit, clock: clock3, guests, note: note3, mouse: mouse2 } = betweenOf2(live2);
+    return { beat: 0, isResting: true, show: show3, cap: cap3, cocoa, outfit, clock: clock3, guests, note: note3, mouse: mouse2, trying: tryingOf(live2, true), cheer: -1, press: { ...live2.isInTerminal === true ? STILL_SHOVE : { n: 0, p: 0 }, up: 1, sat: 1 }, leftOn: leftOn3 && { ...leftOn3, t: 18, ...leftOn3.over !== void 0 && { over: 5 } } };
   };
   var dropOf2 = ({ swap, isInTerminal }) => {
     const down = swap === void 0 ? 0 : HEIGHT2 * downAt4(swap);
@@ -16709,16 +17429,16 @@
     if (isScreenAct2(scene2) || isAsleep) live2.isLookingUp = true;
     if (live2.silly !== void 0) live2.silly.away ??= 0;
     live2.untilSilly = Math.max(live2.untilSilly, WAVE2);
-    const at3 = idle2 === void 0 ? now : restInIdle2(idle2, idle2.t + live2.part);
-    him5.hello = { age: 0, lasts: isStanding ? WAVE2 : SMILE3, isWaving: isStanding, at: at3, scene: scene2, computer: computer3, idle: idle2 };
+    const at4 = idle2 === void 0 ? now : restInIdle2(idle2, idle2.t + live2.part);
+    him5.hello = { age: 0, lasts: isStanding ? WAVE2 : SMILE3, isWaving: isStanding, at: at4, scene: scene2, computer: computer3, idle: idle2 };
     if (isAsleep) him5.hello.zs = parts.filter(([x, , , , color]) => x >= his2 + LEFT2 + 42 && x < his2 + WIDTH2 && color === LINE3).sort(([, a], [, b]) => a - b);
   };
   var greetMini2 = (live2, helper) => {
     const { minis } = of2(live2);
     const mini = minis.get(helper.id) ?? { rested: 0 };
     if (mini.hello !== void 0 || helper.leaving !== void 0 || helper.reads !== void 0 || (helper.drop ?? 0) !== 0) return;
-    const at3 = restOfMini2(helper.id, helper.age - mini.rested);
-    minis.set(helper.id, { ...mini, hello: { age: 0, lasts: WAVE2, isWaving: true, at: at3, isStopping: true } });
+    const at4 = restOfMini2(helper.id, helper.age - mini.rested);
+    minis.set(helper.id, { ...mini, hello: { age: 0, lasts: WAVE2, isWaving: true, at: at4, isStopping: true } });
   };
   var press2 = (live2, room, event, draw2, open = () => void 0, isOnRight = false) => {
     if (event.type !== "down" || event.button !== "left" && event.button !== "right") return;
@@ -16763,13 +17483,13 @@
     const { him: him5, minis } = of2(live2);
     const { hello } = him5;
     if (hello !== void 0) {
-      const { scene: scene2, computer: computer3, idle: idle2, at: at3, age } = hello;
+      const { scene: scene2, computer: computer3, idle: idle2, at: at4, age } = hello;
       if (live2.idle !== void 0 && live2.idle !== idle2) {
         const { frames = 0 } = hello;
         Object.assign(hello, { idle: live2.idle, at: 0, isWaving: false, lasts: Math.max(SMILE3, frames + TURN2), letGo: { arm: armOf2(hello), turn: 1, since: 0, isAll: false } });
       }
       const own = idle2 === void 0 ? timeOf3(live2) : live2.idle === void 0 ? Number.POSITIVE_INFINITY : live2.idle.t + live2.part;
-      const isReady = own >= at3 && live2.silly === void 0 && live2.stop === void 0 && (!isScreenAct2(scene2 ?? "idle") || live2.isResting === true) && (scene2 !== "compact" || hasMoment2(live2)) && (live2.lids.shut === 0 || age >= LONGEST_WAIT2);
+      const isReady = own >= at4 && live2.silly === void 0 && live2.stop === void 0 && (!isScreenAct2(scene2 ?? "idle") || live2.isResting === true) && (scene2 !== "compact" || hasMoment2(live2)) && (live2.lids.shut === 0 || age >= LONGEST_WAIT2);
       const isOff = live2.finishing !== void 0 || live2.swap !== void 0 || hello.isPeeking === true && live2.rung !== void 0 || live2.scene !== scene2 || live2.computer !== computer3;
       advance2(him5, timeOf3(live2), isReady, isOff, isStill);
       if (him5.hello === void 0 || isOff) delete live2.isLookingUp;
@@ -16794,10 +17514,10 @@
   var half7 = (n) => Math.round(n * 2) / 2;
   var isMiniBody2 = ([, , w, , color]) => w === 12 && color === CLAY2;
   var lift2 = (w, h, color, by) => {
-    const at3 = paint2.parts.findLastIndex((part) => part[2] === w && part[3] === h && part[4] === color);
-    if (at3 === -1) return;
+    const at4 = paint2.parts.findLastIndex((part) => part[2] === w && part[3] === h && part[4] === color);
+    if (at4 === -1) return;
     const has = 1 + (w === 5 ? dressed3.sleeve ?? 0 : 0);
-    paint2.parts.slice(at3, at3 + has).forEach(([x, y, ...rest], i) => paint2.parts[at3 + i] = [x, y - by, ...rest]);
+    paint2.parts.slice(at4, at4 + has).forEach(([x, y, ...rest], i) => paint2.parts[at4 + i] = [x, y - by, ...rest]);
   };
   var drawHim2 = (hello, isStill, left, y, gap3) => {
     const { frames = -1, letGo, zs = [], age } = hello;
@@ -16817,8 +17537,8 @@
     if (body3 === void 0 || turn === 0) return false;
     const to = { left: body3[0] - paint2.origin + 4, y: Math.round(body3[1] - paint2.drop) + 4, gap: 14 };
     const isThere = turn === 1 || left === to.left && y === to.y;
-    const mix12 = (from, end) => from + (end - from) * turn;
-    eyes2(mix12(left, to.left), mix12(y, to.y), isThere && letGo?.isAll !== true ? "happy" : "open", mix12(gap3, to.gap));
+    const mix13 = (from, end) => from + (end - from) * turn;
+    eyes2(mix13(left, to.left), mix13(y, to.y), isThere && letGo?.isAll !== true ? "happy" : "open", mix13(gap3, to.gap));
     return true;
   };
   var drawMini2 = (hello, isStill) => {
@@ -16826,10 +17546,10 @@
     const top = (paint2.parts.findLast(isMiniBody2)?.[1] ?? 0) - paint2.drop;
     const turn = isStill ? 0 : turnOf2(hello);
     const smile = (by2) => miniEyes2().forEach((eye) => {
-      const q = eye - by2;
-      put2(q - 1, top + 3, 1, 1, INK2);
-      put2(q, top + 2, 1, 1, INK2);
-      put2(q + 1, top + 3, 1, 1, INK2);
+      const q2 = eye - by2;
+      put2(q2 - 1, top + 3, 1, 1, INK2);
+      put2(q2, top + 2, 1, 1, INK2);
+      put2(q2 + 1, top + 3, 1, 1, INK2);
     });
     if (isStill && frames >= 0 && paint2.isCoarse) coarseEyes(MINI_TOP, "happy");
     else if (isStill && frames >= 0) {
@@ -16838,9 +17558,9 @@
     }
     if (isStill) return frames >= 0;
     const by = paint2.isCoarse ? STEP * Math.round(armOf2(hello) / 4.5) : half7(armOf2(hello) / 2);
-    clicked2.arm?.forEach((at3) => {
-      const piece = paint2.parts[at3];
-      if (piece !== void 0) paint2.parts[at3] = [piece[0], paint2.isCoarse ? Math.min(piece[1], HEIGHT2 - 2 * STEP - by) : piece[1] - by, piece[2], piece[3], piece[4]];
+    clicked2.arm?.forEach((at4) => {
+      const piece = paint2.parts[at4];
+      if (piece !== void 0) paint2.parts[at4] = [piece[0], paint2.isCoarse ? Math.min(piece[1], HEIGHT2 - 2 * STEP - by) : piece[1] - by, piece[2], piece[3], piece[4]];
     });
     clicked2.sew?.(by);
     if (turn === 0 || letGo?.isAll === true) return false;
@@ -16850,7 +17570,7 @@
     }
     clicked2.face?.(half7(4 - turn), top + 2);
     if (turn === 1) smile(1);
-    else miniEyes2().forEach((q) => put2(half7(q - turn), top + 2, 1, 2, INK2));
+    else miniEyes2().forEach((q2) => put2(half7(q2 - turn), top + 2, 1, 2, INK2));
     return true;
   };
   var greet2 = (live2, isStill) => {
@@ -16889,8 +17609,8 @@
   var isForSession2 = (mail) => mail.to === void 0;
   var helperOf2 = (live2, id) => live2.helpers.find((helper) => helper.id === id);
   var canSee2 = (live2, room, id) => {
-    const at3 = live2.helpers.findIndex((helper) => helper.id === id);
-    return at3 >= 0 && at3 < besideHim2(live2, room);
+    const at4 = live2.helpers.findIndex((helper) => helper.id === id);
+    return at4 >= 0 && at4 < besideHim2(live2, room);
   };
   var arrive4 = (live2, room, id, how, t = 0) => {
     const helper = helperOf2(live2, id);
@@ -16940,8 +17660,8 @@
   var flyOn2 = (live2, room) => {
     live2.planes = live2.planes.filter((plane3) => {
       plane3.t += FRAME4;
-      const at3 = helperOf2(live2, plane3.to)?.place ?? plane3.place ?? 0;
-      plane3.place = plane3.place === void 0 ? at3 : plane3.place + Math.max(-GLIDE2, Math.min(GLIDE2, at3 - plane3.place));
+      const at4 = helperOf2(live2, plane3.to)?.place ?? plane3.place ?? 0;
+      plane3.place = plane3.place === void 0 ? at4 : plane3.place + Math.max(-GLIDE2, Math.min(GLIDE2, at4 - plane3.place));
       if (plane3.fallen === void 0 && !canSee2(live2, room, plane3.to)) plane3.fallen = 0;
       if (plane3.fallen !== void 0) return (plane3.fallen += 1 / FALL2) < 1;
       if (!plane3.isDiving && plane3.t >= landsAt2(plane3) - 1.5) {
@@ -17371,14 +18091,14 @@
   var MIDNIGHT2 = 24 * 60;
   var dayOf2 = (year, month, date) => Date.UTC(year, month - 1, date) / A_DAY2;
   var dateOf2 = (day) => {
-    const at3 = new Date(day * A_DAY2);
-    return { year: at3.getUTCFullYear(), month: at3.getUTCMonth() + 1, date: at3.getUTCDate() };
+    const at4 = new Date(day * A_DAY2);
+    return { year: at4.getUTCFullYear(), month: at4.getUTCMonth() + 1, date: at4.getUTCDate() };
   };
   var weekdayOf2 = (day) => ((day + 4) % 7 + 7) % 7;
   var HERE2 = {
     at: (ms) => {
-      const at3 = new Date(ms);
-      return { day: dayOf2(at3.getFullYear(), at3.getMonth() + 1, at3.getDate()), minutes: at3.getHours() * 60 + at3.getMinutes() };
+      const at4 = new Date(ms);
+      return { day: dayOf2(at4.getFullYear(), at4.getMonth() + 1, at4.getDate()), minutes: at4.getHours() * 60 + at4.getMinutes() };
     },
     ms: (day, minutes) => {
       const { year, month, date } = dateOf2(day);
@@ -17387,8 +18107,8 @@
   };
   var momentOf2 = (zone, day, minutes) => {
     const ms = zone.ms(day, minutes);
-    const past = (at3) => {
-      const wall = zone.at(at3);
+    const past = (at4) => {
+      const wall = zone.at(at4);
       return (wall.day - day) * MIDNIGHT2 + wall.minutes - minutes;
     };
     let [before, after] = [-Math.max(0, past(ms)), 0];
@@ -17629,17 +18349,8 @@
     if (native) {
       const pictures = actors.map(({ engine: engine2, unread }) => {
         engine2.advance();
-        const showHalo = prefs.halo && art === clawd && engine2.live.doing.persistent;
-        const sleeping = engine2.live.doing.act === "sleep";
-        const resting2 = art === clawd ? engine2.resting : void 0;
-        return {
-          parts: engine2.draw(void 0, true),
-          room: engine2.room,
-          unread,
-          sleeping,
-          resting: resting2,
-          haloFrame: showHalo ? haloFrame(engine2.steps, engine2.still, sleeping) : void 0
-        };
+        if (art === clawd) return clawdPicture(engine2, unread, prefs.halo);
+        return { parts: engine2.draw(void 0, true), room: engine2.room, unread };
       });
       const hash2 = JSON.stringify(pictures);
       if (last === hash2) return;
@@ -17656,11 +18367,12 @@
       return;
     }
     engine.advance();
-    const parts = engine.draw();
+    const extra = art === clawd ? 16 : 0;
+    const parts = extra ? clawdPicture(engine, false, prefs.halo).parts : engine.draw();
     const hash = JSON.stringify(parts);
     if (last === hash && width === engine.width) return;
     last = hash;
-    draw(canvas, parts, engine.width, HEIGHT);
+    draw(canvas, parts, engine.width, HEIGHT + extra, 0, extra);
     width = engine.width;
   }
   window.resizeCrew = (size) => {
@@ -17678,6 +18390,7 @@
       configure(actor);
       actor.update(state);
       if (native && hidden3) {
+        if (state.act !== "compact") actor.reactions.clear();
         const expected = Math.min(actor.limit, state.helpers.length);
         for (let i = 0; i < 150 && actor.room !== expected; i++) actor.advance();
       }
@@ -17716,15 +18429,15 @@
     const r3 = canvas.getBoundingClientRect();
     if (native && layout) {
       const ratio = Math.min(r3.width / viewport.width, r3.height / viewport.height);
-      const at3 = locate(
+      const at4 = locate(
         layout,
         (e.clientX - r3.left - r3.width / 2) / ratio + viewport.width / 2,
         (e.clientY - r3.bottom) / ratio + viewport.height
       );
-      if (at3) actors[at3.desk].engine.click(at3.x, at3.y, true);
+      if (at4) actors[at4.desk].engine.click(at4.x, at4.y, true);
       return;
     }
-    const scale = Math.min(r3.width / engine.width, r3.height / HEIGHT);
+    const scale = Math.min(r3.width / engine.width, r3.height / (HEIGHT + (art === clawd ? 16 : 0)));
     engine.click((e.clientX - r3.left - r3.width / 2) / scale + engine.width / 2, (e.clientY - r3.bottom) / scale + HEIGHT);
   };
   canvas.onkeydown = (e) => {
@@ -17780,9 +18493,9 @@
     return el;
   }
   var row = () => add(parent, "div", "", "row");
-  function button(to, text, click, active2) {
+  function button(to, text, click, active) {
     const b = add(to, "button", text);
-    if (active2 !== void 0) b.setAttribute("aria-pressed", String(active2));
+    if (active !== void 0) b.setAttribute("aria-pressed", String(active));
     b.onclick = click;
     return b;
   }
@@ -17801,15 +18514,15 @@
   }
   function wear(everyone) {
     prefs.everyone = art.everyoneFrom(everyone);
-    const active2 = art.wearsAt(prefs.table, Date.now()).span;
-    if (active2) plan({ is: "dressed", byHand: { id: active2.entry.id, day: active2.day, everyone: prefs.everyone } });
+    const active = art.wearsAt(prefs.table, Date.now()).span;
+    if (active) plan({ is: "dressed", byHand: { id: active.entry.id, day: active.day, everyone: prefs.everyone } });
     else {
       save();
       panel(true);
     }
   }
-  function tile(to, title, look, click, active2) {
-    const b = button(to, "", click, active2);
+  function tile(to, title, look, click, active) {
+    const b = button(to, "", click, active);
     b.className = "tile";
     const c = add(b, "canvas");
     draw(c, art.frame("idle", 0, 0, void 0, void 0, 0, void 0, false, { outfit: look }), 54, 36, -9, -12);
@@ -17891,14 +18604,14 @@
       const end = select(top, "To", hours.slice(1), 33);
       button(top, "Add schedule", () => plan({ is: "put", isNow: true, entry: { id: crypto.randomUUID(), from: start.selectedIndex, to: end.selectedIndex + 1, days: Object.values(DAYS2)[days.selectedIndex], everyone: all3, isOn: true } })).disabled = prefs.table.entries.length >= MOST_ENTRIES;
       for (const entry of prefs.table.entries) {
-        const line = row();
-        const c = add(line, "canvas");
+        const line2 = row();
+        const c = add(line2, "canvas");
         draw(c, art.frame("idle", 0, 0, void 0, void 0, 0, void 0, false, { outfit: entry.everyone.him }), 54, 36, -9, -12);
         c.className = "thumb";
-        add(line, "span", whenText(entry));
-        button(line, entry.isOn ? "On" : "Off", () => plan({ is: "switched", id: entry.id, isOn: !entry.isOn }), entry.isOn);
-        button(line, "\u2191", () => plan({ is: "first", id: entry.id })).title = localise("Move to top");
-        button(line, "Remove", () => plan({ is: "gone", id: entry.id }));
+        add(line2, "span", whenText(entry));
+        button(line2, entry.isOn ? "On" : "Off", () => plan({ is: "switched", id: entry.id, isOn: !entry.isOn }), entry.isOn);
+        button(line2, "\u2191", () => plan({ is: "first", id: entry.id })).title = localise("Move to top");
+        button(line2, "Remove", () => plan({ is: "gone", id: entry.id }));
       }
     } else {
       const top = row();
@@ -17938,9 +18651,9 @@
         add(haloLabel, "span", "\u4E3A Persistent \u4E3B Clawd \u663E\u793A\u83AB\u6BD4\u4E4C\u65AF\u5149\u73AF");
       }
       for (const kind of [ARRIVE3, COMPUTER3, CHEER3, SILLY3, IDLE3, MESSAGE3, LETTER3, SPENT3]) {
-        const fold = add(parent, "details");
-        add(fold, "summary", kind.title);
-        const list3 = add(fold, "div", "", "choices");
+        const fold2 = add(parent, "details");
+        add(fold2, "summary", kind.title);
+        const list3 = add(fold2, "div", "", "choices");
         for (const turn of kind.turns) {
           const label = add(list3, "label"), check = add(label, "input");
           check.type = "checkbox";

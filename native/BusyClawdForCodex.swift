@@ -95,6 +95,9 @@ private final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandle
     private var placement = "hidden"
     private var window: Target?
     private var measured: Composer?
+    // Geometry only. Never reuse AX objects, a question card or a click
+    // target across Spaces. The next probe can rediscover a custom column.
+    private var lastAnchor: (target: Target, box: CGRect, at: TimeInterval)?
     private var lastSuccess: TimeInterval = 0
     private var searchStarted: TimeInterval = 0
     private let probeQueue = DispatchQueue(label: "io.github.kagurasayuki.busy-clawd-for-codex.composer", qos: .userInitiated)
@@ -266,7 +269,7 @@ private final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandle
                 if (actor.width !== 1472 || actor.height !== 192) return false;
                 const hasHalo = () => {
                     const rgba = actor.getContext('2d').getImageData(916,0,556,actor.height).data;
-                    return rgba.some((v,p)=>p%4===0 && v===132 && rgba[p+1]===87 && rgba[p+2]===197);
+                    return rgba.some((v,p)=>p%4===0 && v===189 && rgba[p+1]===151 && rgba[p+2]===237);
                 };
                 if (!hasHalo()) return false;
                 halo.click();
@@ -423,6 +426,7 @@ private final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandle
             let allowed = AXIsProcessTrustedWithOptions(accessOptions(prompt: false) as CFDictionary)
             if allowed != trusted {
                 trusted = allowed
+                lastAnchor = nil
                 epoch += 1
                 probe = nil
                 searchStarted = now
@@ -444,7 +448,7 @@ private final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandle
             } else {
                 measured = nil
                 searchStarted = now
-                if old?.id != target.id || old?.pid != target.pid { probe = nil }
+                probe = nil
             }
         }
         // A missed AX sample says nothing about the width of a split pane.
@@ -453,7 +457,8 @@ private final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandle
         guard !settings, trusted, precise, !probing else { return }
         if probe == nil { probe = ComposerProbe(pid: target.pid) }
         guard let probe else { return }
-        let generation = epoch, previous = measured?.box, split = sidePanel, pending = question
+        let hint = lastAnchor.flatMap { $0.target == target && now - $0.at < 60 ? $0.box : nil }
+        let generation = epoch, previous = measured?.box ?? hint, split = sidePanel, pending = question
         probing = true
         probeQueue.async { [weak self] in
             let result = probe.measure(window: target.frame, previous: previous, split: split, question: pending)
@@ -462,8 +467,14 @@ private final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandle
                 self.probing = false
                 guard self.epoch == generation, self.window == target, !self.settings, self.precise,
                       NSWorkspace.shared.frontmostApplication?.processIdentifier == target.pid else { return }
+                if result == nil && self.measured == nil {
+                    // A Space switch can invalidate the application proxy as
+                    // well as its children. Start the next probe afresh.
+                    self.probe = nil
+                }
                 if let result {
                     self.lastSuccess = self.now
+                    self.lastAnchor = (target, result.box, self.lastSuccess)
                     if self.measured != result || self.placement != "measured" {
                         self.measured = result
                         self.layout()
@@ -520,7 +531,10 @@ private final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandle
                 setPlacement("hidden")
                 return
             }
-            var composer = measured ?? Composer.estimate(in: w, sidePanel: sidePanel, question: question, stacked: stacked)
+            // Manual single-row estimates must not pull the pets down into
+            // the current desktop's two-row composer while AX is catching up.
+            var composer = measured ?? Composer.estimate(in: w, sidePanel: sidePanel, question: question,
+                                                          stacked: stacked, acquiring: precise && trusted)
             if question && composer.card == nil && w.height > 310 {
                 let box = composer.box
                 composer.card = CGRect(x: box.minX, y: box.minY - 161, width: box.width, height: 153)
@@ -615,6 +629,7 @@ private final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandle
     }
     @objc private func togglePrecision() {
         precise.toggle()
+        lastAnchor = nil
         epoch += 1
         probe = nil
         searchStarted = now
