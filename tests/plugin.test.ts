@@ -25,6 +25,12 @@ test('the marketplace installs a single compatible manifest and four nonblocking
   assert.equal(json('package.json').name,plugin.name)
   assert.ok(json('package.json').bin[plugin.name])
   assert.equal(plugin.version,json('package.json').version)
+  const lock=json('package-lock.json')
+  assert.equal(lock.version,plugin.version)
+  assert.equal(lock.packages[''].version,plugin.version)
+  const plist=readFileSync('native/Info.plist','utf8')
+  assert.equal(plist,readFileSync(root+'/runtime/Busy Clawd for Codex.app/Contents/Info.plist','utf8'))
+  assert.ok(plist.includes('<key>CFBundleShortVersionString</key><string>'+plugin.version+'</string>'))
   const hooks=json(resolve(root,plugin.hooks)).hooks
   assert.deepEqual(Object.keys(hooks),['SessionStart','UserPromptSubmit','PreCompact','PostCompact'])
   for(const [event,mode] of [['SessionStart','session'],['UserPromptSubmit','prompt'],['PreCompact','precompact'],['PostCompact','postcompact']]){

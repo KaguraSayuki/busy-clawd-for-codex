@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Busy Clawd for Codex</title>
-  <meta name="description" content="Follow your local Codex chats on macOS, or choose Clawd or one of seven cloud companions as a standalone pet.">
+  <meta name="description" content="Follow local Codex chats on Mac and Windows with 26 desk gestures, or install Clawd or one of seven clouds as a standalone pet.">
   <meta name="theme-color" content="#d4e7ff">
   <meta property="og:title" content="Busy Clawd for Codex">
   <meta property="og:description" content="Meet Clawd, the little orange crab who follows your Codex chats. See helpers at work and spot unread replies.">
@@ -59,7 +59,9 @@
     </section>
     <section class="options plugin" aria-labelledby="plugin">
       <h2 id="plugin" tabindex="-1">Set up the live crew</h2>
-      <p>On Mac, right-click Clawd and open <b>设置 → 衣柜 → 角色</b> to switch between Clawd, Blue cloud and Peach cloud. The live crew uses recent local session activity. Windows and Linux show a browser view with the cloud. <a href="https://github.com/KaguraSayuki/busy-clawd-for-codex#install">Requirements and privacy</a></p>
+      <p>On Mac and Windows, Clawd follows local Codex activity above the composer. Right-click to switch characters under <b>设置 → 衣柜 → 角色</b> or choose from <a href="https://github.com/KaguraSayuki/busy-clawd-for-codex/blob/main/ADVANCED.md#desk">26 desk gestures</a> under <b>设置 → 动作</b>. The standalone pet above has its own nine animations.</p>
+      <p><a href="https://github.com/KaguraSayuki/busy-clawd-for-codex/releases/latest/download/busy-clawd-for-codex-desktop.zip">Download the desktop ZIP</a> and extract it. Open <code>clawd-workbench.html</code> to try the gestures offline. On Windows, install Node.js 22.12+ with npm and double-click <code>Busy Clawd for Codex.cmd</code> to run the crew without hooks. The first launch downloads Electron and Koffi.</p>
+      <p>For automatic launch, install the plugin below. On Windows, run <code>npm run setup</code> in the installed plugin’s <code>runtime/windows</code> folder. Without these dependencies, Windows uses the browser view with the cloud, as does graphical Linux. <a href="https://github.com/KaguraSayuki/busy-clawd-for-codex/blob/main/ADVANCED.md#install">Setup and privacy</a></p>
       <img class="crew" alt="Clawd and three helpers work at their laptops in space suits" src="agents.gif" loading="lazy">
       <a class="primary open-crew" href="#setup"><img src="clawd.png" width="30" height="30" alt="">Set up in Codex ↗</a>
       <p class="hint" id="crew-status" role="status">Review the draft in a local chat and press <b>Send</b>.</p>

@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { mkdtempSync, readdirSync, rmSync, writeFileSync, readFileSync } from 'node:fs'
 import { inflateRawSync } from 'node:zlib'
 import sharp from 'sharp'
+import {actions, gestures} from '../src/gestures'
 
 const styles=['clawd','classic','sprout','wizard','crown','headphones','santa','space']
 for(const slug of styles){
@@ -132,19 +133,30 @@ test('optional original cloud demos keep their timing',async()=>{
   }
 })
 
-test('the Chinese and English action tables show the same live scenes and all nine native animations',async()=>{
+test('both guides show the same desk gestures, live scenes and all nine native animations',async()=>{
+  const desk=actions.map(id=>'docs/actions/desk-'+id+'.gif')
+  const featured=['docs/actions/desk-mcp.gif','docs/actions/desk-cursor.gif']
   const tables=(file:string)=>{
     const source=readFileSync(file,'utf8')
     const rows=[...source.matchAll(/<tr>([\s\S]+?)<\/tr>/g)]
     return rows.flatMap(([,row])=>{
       const cards=[...row.matchAll(/<td[^>]*><img src="(docs\/[^"]+\.gif)" alt="[^"]+"[^>]*><br><b>[^<]+<\/b><br>[^<]+<\/td>/g)]
-      assert.equal(cards.length,3,file)
-      return cards.map(([,path])=>path)
+      const paths=cards.map(([,path])=>path)
+      if(paths[0]===featured[0])assert.deepEqual(paths,featured,file)
+      else assert.equal(cards.length,3,file)
+      return paths
     })
   }
   const paths=tables('README.md')
   assert.deepEqual(paths,tables('ADVANCED.md'))
   assert.equal(new Set(paths).size,paths.length)
+  assert.deepEqual(paths.slice(0,2),featured)
+  assert.deepEqual(paths.filter(p=>p.includes('/desk-')).sort(),desk.slice().sort())
+  const guide=readFileSync('README.md','utf8')
+  for(const [i,id] of actions.entries()){
+    const cell=guide.split('src="'+desk[i]+'"')[1].split('</td>')[0]
+    assert.ok(cell.includes('<b>'+gestures[id].name+'</b>'),id)
+  }
   const moves=['idle','right','left','wave','jump','blocked','waiting','work','review']
   const pets=moves.map(move=>'docs/actions/pet-'+move+'.gif')
   assert.deepEqual(paths.filter(p=>p.includes('/pet-')),pets)
@@ -152,12 +164,17 @@ test('the Chinese and English action tables show the same live scenes and all ni
     'oops','shield','fixed','parallel','halo','timer','unread','idle','sleep','team','nested','bars','plane','call',
     'letter','failed','stopped','background','pause','stuck','lost','slump','nightcap','bar',
     'arrival','click','crew']
-  const live=paths.filter(p=>!pets.includes(p)).map(p=>p.slice(p.lastIndexOf('/')+1,-4))
+  const live=paths.filter(p=>!pets.includes(p)&&!desk.includes(p)).map(p=>p.slice(p.lastIndexOf('/')+1,-4))
   assert.deepEqual(live.sort(),scenes.sort())
   for(const path of paths){
     const {width,pageHeight,pages,delay,loop}=await sharp(path,{animated:true}).metadata()
     assert.deepEqual([width,pageHeight,loop],[320,196,0],path)
     assert.ok(pages&&pages>1&&delay?.length===pages,path)
+    if(desk.includes(path)){
+      assert.ok(pages>=8 && delay.every(ms=>ms>=50 && ms%50===0),path)
+      const duration=delay.reduce((sum,n)=>sum+n,0)
+      assert.ok(duration>=1100 && duration<=9000,path)
+    }
     const row=pets.indexOf(path)
     if(row!==-1)assert.equal(pages,[6,8,8,4,5,8,6,6,6][row],path)
   }

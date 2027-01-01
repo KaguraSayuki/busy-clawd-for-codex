@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/KaguraSayuki/busy-clawd-for-codex/releases/latest">下载正式版</a> · <a href="#install">安装桌面版</a> · <a href="#actions">动作图鉴</a> · <a href="#pets">下载独立宠物</a> · <a href="DESKTOP.zh-CN.md">中文设置指南</a> · <a href="ADVANCED.md">English guide</a>
+  <a href="https://github.com/KaguraSayuki/busy-clawd-for-codex/releases/latest">下载正式版</a> · <a href="#install">安装桌面版</a> · <a href="#desk">26 种新动作</a> · <a href="#classic">常规动作</a> · <a href="#pets">下载独立宠物</a> · <a href="DESKTOP.zh-CN.md">中文设置指南</a> · <a href="ADVANCED.md">English guide</a>
 </p>
 
 装上 **Busy Clawd for Codex**，Clawd 就会坐在 Mac 或 Windows 的 Codex 输入框上沿。一个对话在读代码，另一个在跑测试，两只 Clawd 就各忙各的。叫来子代理时，小助手也会搬着电脑加入。等你读完所有回复，桌边就留下一只待机的 Clawd。
@@ -19,6 +19,85 @@
 <a name="actions"></a>
 ## 看懂 Clawd 的动作
 
+<a name="desk"></a>
+### 26 种桌边动作 · v2.1.0
+
+在 Mac 或 Windows 上右键点 Clawd，打开 **设置 → 动作 → Clawd 的桌边动作**，就能逐项开关。切换任务时，小螃蟹会放下手里的道具再接下一件。想仔细看，解压[桌面版 ZIP](https://github.com/KaguraSayuki/busy-clawd-for-codex/releases/latest/download/busy-clawd-for-codex-desktop.zip)，直接打开 `clawd-workbench.html`，可以慢放、逐帧看和切换光环。
+
+<table>
+<tr>
+<td align="center" width="50%"><img src="docs/actions/desk-mcp.gif" alt="Clawd 接线、亮绿勾、躲开弹出的插头" width="100%"><br><b>MCP 接线员</b><br>调用通用 MCP 工具时插上数据线。成功时绿光传回，失败时插头弹出。</td>
+<td align="center" width="50%"><img src="docs/actions/desk-cursor.gif" alt="Clawd 按住鼠标，两枚指针拉扯一个文件夹" width="100%"><br><b>鼠标拔河</b><br>操作桌面或浏览器时，两枚指针抢起了文件夹。Clawd 蹬住脚把它夺回来。</td>
+</tr>
+</table>
+
+MCP 工具有专属动作时，Clawd 会优先翻书、举放大镜或玩鼠标拔河。其他调用会点亮集线器，最多同时显示四路。图中依次演示接线、并行、成功和另一次失败。只收到结束记录时直接演示结果，取消、超时或结果不明都不会亮绿勾。
+
+#### 读取、查找与编辑
+
+<table>
+<tr>
+<td align="center" width="33%"><img src="docs/actions/desk-book.gif" alt="翻书速读" width="100%"><br><b>翻书速读</b><br>读取文件时，小短手翻得飞快。</td>
+<td align="center" width="33%"><img src="docs/actions/desk-lens.gif" alt="大侦探" width="100%"><br><b>大侦探</b><br>搜索本地内容时，放大镜扫过代码，也放大了自己的一只眼睛。</td>
+<td align="center" width="33%"><img src="docs/actions/desk-drawer.gif" alt="文件柜" width="100%"><br><b>文件柜</b><br>列出目录时，彩色文件夹从抽屉里弹出来。</td>
+</tr>
+<tr>
+<td align="center"><img src="docs/actions/desk-photo.gif" alt="鉴赏家" width="100%"><br><b>鉴赏家</b><br>查看图片时，Clawd 发现照片拿倒了，赶紧转正。</td>
+<td align="center"><img src="docs/actions/desk-globe.gif" alt="拨动地球" width="100%"><br><b>拨动地球</b><br>搜索或浏览网页时，用小短手拨动地球仪。</td>
+<td align="center"><img src="docs/actions/desk-tailor.gif" alt="代码裁缝" width="100%"><br><b>代码裁缝</b><br>编辑文件时，剪下旧代码，把新行接上去。</td>
+</tr>
+</table>
+
+#### 回复、命令与上下文
+
+<table>
+<tr>
+<td align="center" width="33%"><img src="docs/actions/desk-bell.gif" alt="等你拍板" width="100%"><br><b>等你拍板</b><br>需要你选择或补充信息时，Clawd 按铃等你。</td>
+<td align="center" width="33%"><img src="docs/actions/desk-note.gif" alt="进度便签" width="100%"><br><b>进度便签</b><br>中途汇报进度时，递出一张小便签。</td>
+<td align="center" width="33%"><img src="docs/actions/desk-bind.gif" alt="装订报告" width="100%"><br><b>装订报告</b><br>给出最终答复时，拍齐纸页，装订好再递给你。</td>
+</tr>
+<tr>
+<td align="center"><img src="docs/actions/desk-toaster.gif" alt="终端烤面包机" width="100%"><br><b>终端烤面包机</b><br>后台命令开始时放入卡片。整批成功后，带勾的吐司才弹出来。</td>
+<td align="center"><img src="docs/actions/desk-repair.gif" alt="网络维修工" width="100%"><br><b>网络维修工</b><br>回复流出错后尝试重新接线。收到新输出才亮绿灯。</td>
+<td align="center"><img src="docs/actions/desk-stack.gif" alt="上下文纸堆" width="100%"><br><b>上下文纸堆</b><br>上下文估算占用达到 50%、75%、90% 时，纸越摞越高。开始压缩时才折纸。</td>
+</tr>
+</table>
+
+#### 与小助手协作
+
+<table>
+<tr>
+<td align="center" width="33%"><img src="docs/actions/desk-deal.gif" alt="分发任务" width="100%"><br><b>分发任务</b><br>多位助手接连加入，任务卡飞向各自的座位。</td>
+<td align="center" width="33%"><img src="docs/actions/desk-handin.gif" alt="交作业" width="100%"><br><b>交作业</b><br>收到助手完成任务的通知，小助手跑来投递报告。</td>
+<td align="center" width="33%"><img src="docs/actions/desk-nest.gif" alt="套娃办公" width="100%"><br><b>套娃办公</b><br>助手也派出助手时，更小的螃蟹爬上屏幕。</td>
+</tr>
+<tr>
+<td align="center"><img src="docs/actions/desk-inbox.gif" alt="收件箱爆满" width="100%"><br><b>收件箱爆满</b><br>接连收到多封助手来信，最后一封贴在了脸上。</td>
+<td align="center"><img src="docs/actions/desk-watch.gif" alt="等小助手" width="100%"><br><b>等小助手</b><br>主角调用等待助手的工具时，低头看看表。</td>
+<td align="center"><img src="docs/actions/desk-fire.gif" alt="救火队长" width="100%"><br><b>救火队长</b><br>助手执行失败，小电脑冒烟，Clawd 提着灭火器赶来。</td>
+</tr>
+</table>
+
+#### Persistent 与已读提醒
+
+<table>
+<tr>
+<td align="center" width="33%"><img src="docs/actions/desk-run.gif" alt="莫比乌斯跑步机" width="100%"><br><b>莫比乌斯跑步机</b><br>Persistent 长时间思考时，Clawd 踩着紫环原地跑。</td>
+<td align="center" width="33%"><img src="docs/actions/desk-fan.gif" alt="永动机过热" width="100%"><br><b>永动机过热</b><br>Persistent 忙久了，Clawd 打开小风扇。这个彩蛋与设备温度无关。</td>
+<td align="center" width="33%"><img src="docs/actions/desk-pillow.gif" alt="以环为枕" width="100%"><br><b>以环为枕</b><br>Persistent 定时打盹时，灰色光环降下来当枕头。</td>
+</tr>
+<tr>
+<td align="center"><img src="docs/actions/desk-sand.gif" alt="时间过得好慢" width="100%"><br><b>时间过得好慢</b><br>定时等待至少一分钟时出现沙漏。它只显示等待时间，图中已加速。</td>
+<td align="center"><img src="docs/actions/desk-alarm.gif" alt="起床困难户" width="100%"><br><b>起床困难户</b><br>定时等待结束，Clawd 摸索着关闹钟，最后一个 Z 落到键盘上。</td>
+<td align="center"><img src="docs/actions/desk-candy.gif" alt="摘红点" width="100%"><br><b>摘红点</b><br>并行模式收到本轮已读回执后，Clawd 把红点当糖吃掉。</td>
+</tr>
+</table>
+
+跑步机和枕头需要开启 Persistent 光环。归档对话或暂时读不到回执时，Clawd 不会吃掉红点。上面这 26 种动作由本地会话事件触发，[独立 Pets](#pets) 有自己的一套动作。
+
+[安装桌面版](#install) · [中文设置与排查](DESKTOP.zh-CN.md#使用) · [English gallery](ADVANCED.md#desk)
+
+<a name="classic"></a>
 ### 从收到消息到写完回复
 
 <table>
@@ -40,32 +119,6 @@
 </table>
 
 压缩开始时，Clawd 会一张张折纸，直到收到结束通知。只有完成记录的客户端会在结束时补播一次。想跟随整个过程，请启用 `PreCompact` 和 `PostCompact`。
-
-<details>
-<summary><b>Clawd 的桌边动作 · 26 种</b></summary>
-
-这组动作已加入 `main` 分支的 Mac 和 Windows 浮窗。右键点桌宠，在 **设置 → 动作 → Clawd 的桌边动作** 里可以逐项开关。关掉某项后，Clawd 继续用原来的姿势工作。桌边动作沿用它的小短手，鼠标放在桌上，放大镜绕着手心转。
-
-| 什么时候 | 小螃蟹在做什么 |
-| --- | --- |
-| 读文件、搜内容、列目录 | **翻书速读**、举起放大镜当**大侦探**、拉开**文件柜** |
-| 看图片、浏览网页、操作桌面或浏览器 | **鉴赏家**把倒着的照片转正，**拨动地球**，按住鼠标来一场**鼠标拔河** |
-| 改文件、发进度、给出最终答复 | **代码裁缝**裁去旧行、接上新行，递出**进度便签**，最后**装订报告** |
-| 需要你选择、回复流重试 | **等你拍板**会按铃，**网络维修工**拔出接头吹一吹，收到新输出才亮绿灯 |
-| 调用没有专属动作的 MCP 工具 | **MCP 接线员**插好数据线，等光点回传。并行调用时集线器会亮起多盏灯。成功时亮绿勾，失败时插头弹出来，Clawd 往后一躲 |
-| 后台命令开始、整批成功 | **终端烤面包机**吞下命令卡，整批成功才弹出吐司 |
-| 估算的上下文占用达到 50%、75%、90% | **上下文纸堆**逐级变高，收到压缩开始通知才转入折纸 |
-| 多只助手加入、助手明确完成、助手再派助手 | **分发任务**、**交作业**、**套娃办公** |
-| 接连收到多封来信、明确等待助手、助手执行失败 | **收件箱爆满**、看表**等小助手**、**救火队长**扑灭小电脑上的烟 |
-| Persistent 长时间思考或工作 | **莫比乌斯跑步机**和**永动机过热**。吹风扇是彩蛋，与设备温度无关 |
-| Persistent 定时等待、等待至少一分钟、到点唤醒 | **以环为枕**、**时间过得好慢**、**起床困难户**。沙漏只显示本次等待经过的时间 |
-| 并行模式下收到同一轮回复的已读回执 | **摘红点**，像糖一样吃掉。归档或回执缺失不会触发 |
-
-MCP 工具已有专属动作时，Clawd 会继续翻书、拿放大镜或玩鼠标拔河。只收到结束记录时，直接演示结果。取消、超时或没有明确结果时不会亮绿勾。集线器最多显示四路信号。
-
-跑步机和枕头需要开启 Persistent 光环。客户端没有给出具体操作类型时，Clawd 沿用常规动作。想一次看完，可以在装好开发依赖后运行 `node scripts/workbench/build.mjs`，打开 `dist/clawd-workbench.html`。离线图鉴支持慢放、逐帧和切换光环，无需连接会话。
-
-</details>
 
 ### 一条命令没跑通时
 
@@ -163,11 +216,19 @@ MCP 工具已有专属动作时，Clawd 会继续翻书、拿放大镜或玩鼠�
 <a name="install"></a>
 ## 安装桌面版
 
+[下载桌面版 ZIP](https://github.com/KaguraSayuki/busy-clawd-for-codex/releases/latest/download/busy-clawd-for-codex-desktop.zip) · [更新已有安装](DESKTOP.zh-CN.md#upgrade) · [独立 Pets](#pets)
+
+| 想怎么用 | 从这里开始 |
+| --- | --- |
+| 先看动作 | 解压桌面版 ZIP，直接打开 `clawd-workbench.html`。它使用模拟事件，不会读取会话。 |
+| Windows 手动启动 | 安装 Node.js 22.12+ 和 npm，双击解压目录中的 `Busy Clawd for Codex.cmd`。 |
+| Mac 或 Windows 自动启动 | 在下方选择 GitHub 市场或解压后的本地市场，安装插件并审核 Hooks。 |
+
 ### Windows 浮窗
 
 安装 Node.js 22.12 或更高版本（含 npm），下载并完整解压[桌面版 ZIP](https://github.com/KaguraSayuki/busy-clawd-for-codex/releases/latest/download/busy-clawd-for-codex-desktop.zip)，也可以用 Git 克隆本仓库。双击根目录的 **[Busy Clawd for Codex.cmd](Busy%20Clawd%20for%20Codex.cmd)**。首次启动会通过 npm 和 Electron 官方下载源安装本地运行依赖，之后直接启动。无需手动编译、修改客户端或启用 Hooks。
 
-- **体验新动作**　已发布的 v2.0.2 下载包不含这组桌边动作。请使用最新的 `main` 分支，先从托盘退出旧桌宠，再双击仓库里的启动器。无需重启 ChatGPT。
+- **从旧版更新**　从系统托盘退出旧桌宠。将新版 ZIP 完整解压到新目录，再双击其中的启动器。ChatGPT 可以保持打开。
 - 回到 Codex 窗口即可看到 Clawd。支持旧版 Codex.exe 和新版 OpenAI.Codex 包中的 ChatGPT.exe。切到其他应用会自动隐藏。
 - 默认开启 **实时跟随输入框**。右键桌宠或系统托盘图标，看到「输入框上沿 · 实时贴靠」即已测得输入框外框。可在同一菜单选择 **大小 1×、1.5×、2×、3× 或 4×**，重启后保留选择。单击托盘图标可打开设置与衣柜。
 - 支持并行对话、小助手和 Persistent 光环。读取本机 Codex 会话记录，并在可用时只读查询已读回执。闲置 30 分钟且没有待处理对话时会自动退出，再次双击即可启动。
@@ -177,14 +238,25 @@ MCP 工具已有专属动作时，Clawd 会继续翻书、拿放大镜或玩鼠�
 
 想看并行对话、子代理和 Persistent 光环，就安装桌面插件。只想养一只 Clawd，可以直接去 [Pets](#pets) 下载独立版。
 
-准备好 Git 和 Codex CLI，在终端执行以下命令。Mac 版已包含 Apple Silicon 和 Intel 两种构建。
+Mac 版包含 Apple Silicon 和 Intel 两种构建，使用临时签名，未经 Apple 公证。已安装 Codex CLI 后，从以下两种来源中选择一种。已有 `clawd-pets` 市场时请先按[更新说明](DESKTOP.zh-CN.md#upgrade)操作。
+
+**从 GitHub 安装**　需要 Git。在终端执行以下命令。
 
 ```sh
 codex plugin marketplace add KaguraSayuki/busy-clawd-for-codex
 codex plugin add busy-clawd-for-codex@clawd-pets
 ```
 
-1. 打开 **设置 → Hooks**（Settings → Hooks），也可以在 CLI 中输入 `/hooks`。
+**从桌面版 ZIP 安装**　完整解压，保留隐藏的 `.agents` 目录。在包含 `plugins` 的解压目录中打开终端，运行以下命令。安装后请保留该目录，供本地市场使用。
+
+```sh
+codex plugin marketplace add .
+codex plugin add busy-clawd-for-codex@clawd-pets
+```
+
+**首次启动**
+
+1. Windows 用户先在已安装插件的 `runtime/windows` 目录运行 `npm run setup`。Mac 用户可跳过此步。打开 **设置 → Hooks**（Settings → Hooks），也可以在 CLI 中输入 `/hooks`。
 2. 在 Busy Clawd for Codex 下查看[四条异步钩子](plugins/busy-clawd-for-codex/hooks/hooks.json)。`SessionStart` 和 `UserPromptSubmit` 负责启动，`PreCompact` 和 `PostCompact` 通知桌宠开始和结束折纸。了解[本地数据的使用范围](DESKTOP.zh-CN.md#数据范围)后，选择你信任的钩子。
 3. 回到本地 Codex 对话，发送一条消息。想试试小助手，可以让 Codex 派两个子代理分别读项目说明和测试目录。
 
@@ -200,7 +272,7 @@ codex plugin marketplace upgrade clawd-pets
 codex plugin add busy-clawd-for-codex@clawd-pets
 ```
 
-更新后请审核新增的钩子，以及标为 `modified` 的条目。[定位、权限和卸载说明](DESKTOP.zh-CN.md)
+以上命令用于跟随默认分支的市场。固定标签或使用本地 ZIP 的用户请参阅[对应更新步骤](DESKTOP.zh-CN.md#upgrade)。退出旧桌宠，检查标为 `modified` 或尚未信任的钩子，审核后再打开本地新对话。
 
 </details>
 

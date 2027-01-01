@@ -2,18 +2,34 @@
 
 Clawd is a little orange crab that sits on the top edge of the Codex composer on macOS and Windows. Open two local conversations and each gets its own companion. Helpers bring their own laptops, and a red dot stays with a finished conversation until you read it.
 
+[Download the desktop ZIP](https://github.com/KaguraSayuki/busy-clawd-for-codex/releases/latest/download/busy-clawd-for-codex-desktop.zip) · [26 new gestures](#desk) · [Install](#install) · [Update](#update-remove-or-develop) · [中文说明](README.md)
+
 ![Clawd and three helpers following a simulated Codex turn](docs/response.gif)
 
-## Install the Codex plugin
+<a name="install"></a>
+## Install the desktop companion
 
-With Git and the Codex CLI installed, run the following commands. If you already have the `clawd-pets` marketplace, check its source with `codex plugin marketplace list` first.
+**Preview the gestures** by opening `clawd-workbench.html` in the extracted desktop ZIP. It runs offline with synthetic events.
+
+**Start manually on Windows** with Node.js 22.12+ and npm. Extract the entire ZIP and double-click `Busy Clawd for Codex.cmd`. The first launch downloads Electron and Koffi. This route works without hooks. To upgrade, quit the old crew from the tray and launch the new copy.
+
+**Start automatically on Mac or Windows** with the Codex CLI. Choose one marketplace source. If you already have the `clawd-pets` marketplace, check its source with `codex plugin marketplace list` and use the [update instructions](#update-remove-or-develop).
+
+For the GitHub marketplace, install Git and run the following commands.
 
 ```sh
 codex plugin marketplace add KaguraSayuki/busy-clawd-for-codex
 codex plugin add busy-clawd-for-codex@clawd-pets
 ```
 
-Review **SessionStart**, **UserPromptSubmit**, **PreCompact** and **PostCompact** under **Settings → Hooks** or `/hooks`. If you trust them, send a message in a local chat. Right-click the desktop companion and open **Settings → Wardrobe → Character** (设置 → 衣柜 → 角色) to switch between Clawd, Blue cloud and Peach cloud.
+For a local marketplace, extract the desktop ZIP with its hidden `.agents` folder intact. In the folder containing `plugins`, run the commands below. Keep this folder in place for future updates.
+
+```sh
+codex plugin marketplace add .
+codex plugin add busy-clawd-for-codex@clawd-pets
+```
+
+On Windows, run `npm run setup` inside the installed plugin’s `runtime/windows` folder before opening the overlay. Review **SessionStart**, **UserPromptSubmit**, **PreCompact** and **PostCompact** under **Settings → Hooks** or `/hooks`. If you trust them, send a message in a local chat. Right-click the desktop companion and open **Settings → Wardrobe → Character** (设置 → 衣柜 → 角色) to switch between Clawd, Blue cloud and Peach cloud.
 
 For a standalone pet without hooks, [download Clawd](https://raw.githubusercontent.com/KaguraSayuki/busy-clawd-for-codex/main/docs/pets/busy-clawd-for-codex.zip). Extract the `busy-clawd-for-codex` folder under `~/.codex/pets/` or `$CODEX_HOME/pets/`. Refresh **Settings → Pets**, choose **Busy Clawd for Codex** and use `/pet`. [Seven cloud pets](README.md#pets) remain available.
 
@@ -51,7 +67,83 @@ The terminal uses the original cloud. Try `--crew classic`, `--crew workshop` or
 
 ## What the animations mean
 
-The Mac and Windows overlays share 26 optional desk gestures. Open **Motion → Clawd 的桌边动作** to adjust them. An MCP call with no dedicated gesture lights up a hub with up to four ports. A successful call sends a green pulse back to Clawd. On failure, the plug pops out. On Windows, returning to Codex reconnects an active call and skips results that arrived while the window was hidden.
+<a name="desk"></a>
+### 26 desk gestures in v2.1.0
+
+Right-click Clawd on Mac or Windows and open **Settings → Motion → Clawd 的桌边动作** (设置 → 动作 → Clawd 的桌边动作). Each gesture has its own switch. As tasks change, Clawd puts down one prop and reaches for the next. To slow things down, extract the [desktop ZIP](https://github.com/KaguraSayuki/busy-clawd-for-codex/releases/latest/download/busy-clawd-for-codex-desktop.zip) and open `clawd-workbench.html`. This offline viewer has Chinese controls for slow motion, frame stepping and the halo.
+
+<table>
+<tr>
+<td align="center" width="50%"><img src="docs/actions/desk-mcp.gif" alt="A green pulse returns through the cable, then a failed call pops the plug out" width="100%"><br><b>MCP switchboard</b><br>Clawd plugs in for an MCP call. A green pulse comes back on success. On failure the plug pops out.</td>
+<td align="center" width="50%"><img src="docs/actions/desk-cursor.gif" alt="Clawd grips the mouse as two pointers pull on a folder" width="100%"><br><b>Cursor tug-of-war</b><br>During desktop or browser control, two pointers tug at a folder. Clawd digs in and pulls it back.</td>
+</tr>
+</table>
+
+MCP tools with a dedicated gesture keep it. Other calls light up the hub, with up to four ports at once. The example shows a connection, parallel calls, a success and a separate failure. If only the result was recorded, Clawd goes straight to the outcome. Cancellations, timeouts and unknown results never earn a green check.
+
+#### Reading, searching and editing
+
+<table>
+<tr>
+<td align="center" width="33%"><img src="docs/actions/desk-book.gif" alt="Speed reading" width="100%"><br><b>Speed reading</b><br>Clawd flips through a book while reading a file.</td>
+<td align="center" width="33%"><img src="docs/actions/desk-lens.gif" alt="Detective work" width="100%"><br><b>Detective work</b><br>A local search puts the code and one curious eye under the lens.</td>
+<td align="center" width="33%"><img src="docs/actions/desk-drawer.gif" alt="File cabinet" width="100%"><br><b>File cabinet</b><br>Listing a directory sends folders bouncing out of a drawer.</td>
+</tr>
+<tr>
+<td align="center"><img src="docs/actions/desk-photo.gif" alt="Photo critic" width="100%"><br><b>Photo critic</b><br>Clawd turns an upside-down photo around to inspect an image.</td>
+<td align="center"><img src="docs/actions/desk-globe.gif" alt="Globe spinner" width="100%"><br><b>Globe spinner</b><br>Clawd gives the globe a spin during a web search or page visit.</td>
+<td align="center"><img src="docs/actions/desk-tailor.gif" alt="Code tailor" width="100%"><br><b>Code tailor</b><br>A file edit snips out old lines and stitches in new ones.</td>
+</tr>
+</table>
+
+#### Replies, commands and context
+
+<table>
+<tr>
+<td align="center" width="33%"><img src="docs/actions/desk-bell.gif" alt="Your call" width="100%"><br><b>Your call</b><br>Clawd rings the bell when a question needs your input.</td>
+<td align="center" width="33%"><img src="docs/actions/desk-note.gif" alt="Progress note" width="100%"><br><b>Progress note</b><br>A sticky note marks a progress update during a turn.</td>
+<td align="center" width="33%"><img src="docs/actions/desk-bind.gif" alt="Report binder" width="100%"><br><b>Report binder</b><br>Clawd staples the pages together for the final reply.</td>
+</tr>
+<tr>
+<td align="center"><img src="docs/actions/desk-toaster.gif" alt="Terminal toaster" width="100%"><br><b>Terminal toaster</b><br>Background commands go in. Checked toast pops up when the whole batch succeeds.</td>
+<td align="center"><img src="docs/actions/desk-repair.gif" alt="Back online" width="100%"><br><b>Back online</b><br>Clawd reseats the cable after a stream error. New output turns the light green.</td>
+<td align="center"><img src="docs/actions/desk-stack.gif" alt="Context stack" width="100%"><br><b>Context stack</b><br>Pages pile up at about 50%, 75% and 90% context use. Folding starts when compaction begins.</td>
+</tr>
+</table>
+
+#### Working with helpers
+
+<table>
+<tr>
+<td align="center" width="33%"><img src="docs/actions/desk-deal.gif" alt="Dealing tasks" width="100%"><br><b>Dealing tasks</b><br>When several helpers join in quick succession, a card flies to each desk.</td>
+<td align="center" width="33%"><img src="docs/actions/desk-handin.gif" alt="Handing in work" width="100%"><br><b>Handing in work</b><br>A helper drops off a report when its task finishes.</td>
+<td align="center" width="33%"><img src="docs/actions/desk-nest.gif" alt="Nested helpers" width="100%"><br><b>Nested helpers</b><br>A tiny crab climbs onto the screen when a helper gets a helper of its own.</td>
+</tr>
+<tr>
+<td align="center"><img src="docs/actions/desk-inbox.gif" alt="Inbox overflow" width="100%"><br><b>Inbox overflow</b><br>A burst of helper messages leaves one envelope stuck to Clawd’s face.</td>
+<td align="center"><img src="docs/actions/desk-watch.gif" alt="Watching the clock" width="100%"><br><b>Watching the clock</b><br>Clawd checks the time while a tool waits for helpers.</td>
+<td align="center"><img src="docs/actions/desk-fire.gif" alt="Fire drill" width="100%"><br><b>Fire drill</b><br>When a helper fails, Clawd puts out the smoke at its desk.</td>
+</tr>
+</table>
+
+#### Persistent mode and read receipts
+
+<table>
+<tr>
+<td align="center" width="33%"><img src="docs/actions/desk-run.gif" alt="Infinity treadmill" width="100%"><br><b>Infinity treadmill</b><br>During a long Persistent think, Clawd runs in place on the violet loop.</td>
+<td align="center" width="33%"><img src="docs/actions/desk-fan.gif" alt="Desk fan" width="100%"><br><b>Desk fan</b><br>After a long stretch of Persistent work, Clawd cools off. The fan is just for fun.</td>
+<td align="center" width="33%"><img src="docs/actions/desk-pillow.gif" alt="Halo pillow" width="100%"><br><b>Halo pillow</b><br>For a timed Persistent nap, the gray halo drifts down to become a pillow.</td>
+</tr>
+<tr>
+<td align="center"><img src="docs/actions/desk-sand.gif" alt="Hourglass" width="100%"><br><b>Hourglass</b><br>For waits of a minute or longer, the sand tracks elapsed wait time. This preview is sped up.</td>
+<td align="center"><img src="docs/actions/desk-alarm.gif" alt="Five more minutes" width="100%"><br><b>Five more minutes</b><br>When a timed wait ends, Clawd fumbles for the alarm and drops one last Z on the keyboard.</td>
+<td align="center"><img src="docs/actions/desk-candy.gif" alt="Red dot candy" width="100%"><br><b>Red dot candy</b><br>In parallel mode, a read receipt for that reply lets Clawd eat the red dot like candy.</td>
+</tr>
+</table>
+
+The treadmill and pillow need the Persistent halo. Archiving a thread or losing access to receipts never triggers the candy gesture. These 26 gestures follow local session events. The [standalone pet](README.md#pets) has its own set of animations.
+
+[Desktop setup](#install) · [Update instructions](#update-remove-or-develop) · [中文图鉴](README.md#desk)
 
 ### From a new request to a finished turn
 
@@ -232,9 +324,20 @@ Logs are a best-effort signal. The watcher reads up to 512 KiB at a time, consid
 
 ## Update, remove or develop
 
-- Update a clone with `git pull --ff-only`, then `npm ci` and restart the companion.
-- To remove it, quit the companion and delete the clone. See the [pet guide](README.md) for the native install.
-- Run `npm run build`, `npm run check` and `npm test` for bundling, type checking and tests. Commit the regenerated plugin runtime alongside source changes. Rebuild the universal host on macOS with `sh scripts/build-mac.sh`. Run `node scripts/plugin-check.mjs` on a Mac and `node --import tsx scripts/live-check.mjs` with Chrome to check automatic startup and the live browser view. `npm run assets` regenerates the sprite atlases, ZIP files and animated examples. `node scripts/browser-check.mjs` checks the built preview in a local Chrome installation. Use `node scripts/page-check.mjs` to check the installer and `npm run banner` to render the README cover and social card. With FFmpeg installed, `npm run demos` exports the three scripted 36.6-second GIFs and silent MP4s to `dist/demos/`. These optional demos use the original cloud artwork.
+Quit the old crew from the menu bar or tray. Check `codex plugin marketplace list` to identify the source of `clawd-pets`.
+
+- **GitHub, default branch**. Run `codex plugin marketplace upgrade clawd-pets` followed by `codex plugin add busy-clawd-for-codex@clawd-pets`.
+- **Pinned release**. Upgrading a pinned source keeps its tag. To switch, verify the source first, then run `codex plugin marketplace remove clawd-pets`, `codex plugin marketplace add KaguraSayuki/busy-clawd-for-codex --ref v2.1.0` and `codex plugin add busy-clawd-for-codex@clawd-pets`.
+- **Local ZIP marketplace**. Keep the original marketplace folder. Replace its `plugins/busy-clawd-for-codex` with the full folder from the new ZIP and run `codex plugin add busy-clawd-for-codex@clawd-pets` again.
+
+After a plugin upgrade on Windows, run `npm run setup` in the new installed copy’s `runtime/windows` folder. Review any changed hooks and start a fresh local chat. On Mac, check the new helper’s positioning permission if prompted.
+
+To remove the plugin, quit the crew and run `codex plugin remove busy-clawd-for-codex@clawd-pets`. Optional standalone pets are separate.
+
+### Development
+
+- Update a development clone with `git pull --ff-only`, then `npm ci` and restart the companion.
+- Run `npm run build`, `npm run check` and `npm test` for bundling, type checking and tests. Commit the regenerated plugin runtime alongside source changes. Rebuild the universal host on macOS with `sh scripts/build-mac.sh`. Run `node scripts/plugin-check.mjs` on a Mac and `node --import tsx scripts/live-check.mjs` with Chrome to check automatic startup and the live browser view. `npm run assets` regenerates the sprite atlases, pet ZIP files and animated examples. Use `npm run assets:desk` to rebuild just the 26 GIFs. `node scripts/workbench/build.mjs` creates the offline viewer at `dist/clawd-workbench.html`. `node scripts/browser-check.mjs` checks the built preview in a local Chrome installation. Use `node scripts/page-check.mjs` to check the installer and `npm run banner` to render the README cover and social card. With FFmpeg installed, `npm run demos` exports the three scripted 36.6-second GIFs and silent MP4s to `dist/demos/`. These optional demos use the original cloud artwork.
 
 | Area | Source |
 | --- | --- |
@@ -243,4 +346,4 @@ Logs are a best-effort signal. The watcher reads up to 512 KiB at a time, consid
 | Artwork, scenes and wardrobe | [Clawd](vendor/busy-clawd/README.md), [clouds](src/art) |
 | Desktop and preferences | [BusyClawdForCodex.swift](native/BusyClawdForCodex.swift), [web.ts](src/web.ts) |
 | CLI and terminal | [cli.ts](src/cli.ts), [terminal.ts](src/terminal.ts) |
-| Pet and README animations | [render.ts](scripts/render.ts) |
+| Pet and README animations | [render.ts](scripts/render.ts), [desk cards](scripts/workbench/cards.ts), [viewer scenes](scripts/workbench/scenes.ts) |

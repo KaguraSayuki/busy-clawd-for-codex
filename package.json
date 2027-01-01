@@ -1,6 +1,6 @@
 {
   "name": "busy-clawd-for-codex",
-  "version": "2.0.2",
+  "version": "2.1.0",
   "description": "Busy Clawd for Codex brings a pixel companion to each local Mac or Windows chat, with standalone pets and a terminal view.",
   "license": "MIT",
   "type": "module",
@@ -18,7 +18,8 @@
     "test": "node --import tsx --test tests/*.test.ts",
     "start": "node dist/cli.mjs",
     "demo": "node dist/cli.mjs --demo",
-    "assets": "node --import tsx scripts/render.ts && node scripts/package-pets.mjs",
+    "assets": "node --import tsx scripts/render.ts && node scripts/package-pets.mjs && npm run assets:desk",
+    "assets:desk": "node --import tsx scripts/workbench/cards.ts",
     "prepare": "npm run build",
     "banner": "node --import tsx scripts/banner.mjs",
     "demos": "node --import tsx scripts/demo.mjs",

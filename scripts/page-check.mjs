@@ -95,7 +95,12 @@ try{
   await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{value:{writeText:async value=>window.pendingCopy=value}}))
   await page.locator('#copy-setup').click()
   assert.equal(await page.evaluate(()=>window.pendingCopy),await page.locator('#setup').textContent())
-  assert.ok((await page.locator('.plugin').textContent()).includes('UserPromptSubmit'))
+  const guide=await page.locator('.plugin').textContent()
+  for(const phrase of ['UserPromptSubmit','Busy Clawd for Codex.cmd','runtime/windows','npm run setup','clawd-workbench.html']){
+    assert.ok(guide.includes(phrase),phrase)
+  }
+  assert.equal(await page.locator('.plugin a[href$="ADVANCED.md#desk"]').count(),1)
+  assert.equal(await page.locator('.plugin a[href$="busy-clawd-for-codex-desktop.zip"]').count(),1)
   await page.locator('#copy-request').click()
   assert.equal(await page.evaluate(()=>window.pendingCopy),await page.locator('#request').textContent())
   await page.locator('#copy-prompt').click()

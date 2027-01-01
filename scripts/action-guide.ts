@@ -48,6 +48,10 @@ async function clip(name:string,samples:Sample[],frames=42,smooth=false){
     step=smooth ? Math.round(i*1.5) : (i+1)*clawd.FRAMES_PER_TICK
     shots.push(layered?compose(pictures,{width:228,height:64,zoom:1,gap:0}).parts:pictures[0].parts)
   }
+  await writeCard(name==='compact'?name:'actions/'+name,shots,smooth?50:100)
+}
+
+export async function writeCard(name:string,shots:Drawing[],delay:number){
   // Keep the feet still even if a bubble rises or a helper exits.
   let left=Infinity,top=Infinity,right=-Infinity,bottom=-Infinity
   for(const shot of shots)for(const [x,y,w,h] of shot){
@@ -65,7 +69,7 @@ async function clip(name:string,samples:Sample[],frames=42,smooth=false){
     blit(b,width,shot,scale,dx,dy)
     return b
   })
-  await gif(name==='compact'?name:'actions/'+name,buffers,width,height,smooth?50:100)
+  await gif(name,buffers,width,height,delay)
 }
 
 // Regenerate just the changed cards from the same timeline as the overlay.

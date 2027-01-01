@@ -4,18 +4,53 @@
 
 ![Clawd 在执行、思考和定时打盹时的状态](docs/clawd-states.png)
 
+[26 种桌边动作图鉴](README.md#desk) · [更新已有安装](#upgrade) · [English guide](ADVANCED.md)
+
 ## 安装桌面版
+
+**先看看新动作**　解压 [v2.1.0 桌面版 ZIP](https://github.com/KaguraSayuki/busy-clawd-for-codex/releases/download/v2.1.0/busy-clawd-for-codex-desktop.zip)，双击 `clawd-workbench.html`。空格暂停，左右方向键逐帧查看，上下方向键切换动作。图鉴使用模拟事件，无需连接 Codex。
 
 **Windows 直接启动**　安装 Node.js 22.12 或更高版本（含 npm），解压[桌面版 ZIP](https://github.com/KaguraSayuki/busy-clawd-for-codex/releases/latest/download/busy-clawd-for-codex-desktop.zip)，双击解压目录里的 [Busy Clawd for Codex.cmd](Busy%20Clawd%20for%20Codex.cmd)。第一次运行会安装 Electron 和 Koffi。桌宠使用 Windows 自带的 .NET Framework 编译定位助手，保存在 `%APPDATA%\Busy Clawd for Codex`。无需运行下方插件命令。
 
-**插件自动启动**　安装 Git 和 Codex CLI 后，在终端运行以下两条命令。仓库已包含适用于 Apple Silicon 和 Intel 的 macOS 程序，无需自行编译。
+**从 GitHub 安装插件**　安装 Git 和 Codex CLI 后，在终端运行以下命令。Mac 版包含 Apple Silicon 和 Intel 两种构建，采用临时签名，未经 Apple 公证。如果已经有 `clawd-pets` 市场，请先查看[更新说明](#upgrade)。
 
 ```sh
 codex plugin marketplace add KaguraSayuki/busy-clawd-for-codex
 codex plugin add busy-clawd-for-codex@clawd-pets
 ```
 
-已经添加过 `clawd-pets` 市场时，可以先运行 `codex plugin marketplace list`，确认来源指向本仓库。安装后请先了解[插件读取哪些本地数据](#数据范围)，再决定是否信任启动钩子。
+安装后请先了解[插件读取哪些本地数据](#数据范围)，再决定是否信任启动钩子。
+
+**从桌面 ZIP 添加本地市场**　保留完整目录和隐藏的 `.agents` 文件夹。在解压后包含 `plugins` 的目录打开终端，使用下面这组命令。选择此方式后不必再添加 GitHub 市场。
+
+```sh
+codex plugin marketplace add .
+codex plugin add busy-clawd-for-codex@clawd-pets
+```
+
+<a name="upgrade"></a>
+## 更新桌面版
+
+先从菜单栏或系统托盘退出旧桌宠，ChatGPT 可以保持打开。Windows 双击启动的用户只需把新 ZIP 解压到新目录，再双击其中的启动器。插件用户先运行 `codex plugin marketplace list` 查看 `clawd-pets` 的来源。
+
+**跟随 GitHub 默认分支**　确认市场指向 `KaguraSayuki/busy-clawd-for-codex` 后运行以下命令。
+
+```sh
+codex plugin marketplace upgrade clawd-pets
+codex plugin add busy-clawd-for-codex@clawd-pets
+```
+
+**曾固定到旧标签**　普通更新会保留原标签。若希望改为固定使用 v2.1.0，核对来源后重新添加该市场。
+
+```sh
+codex plugin marketplace remove clawd-pets
+codex plugin marketplace add KaguraSayuki/busy-clawd-for-codex --ref v2.1.0
+codex plugin add busy-clawd-for-codex@clawd-pets
+```
+
+**本地 ZIP 市场**　保留原市场的根目录，用新版 ZIP 中完整的 `plugins/busy-clawd-for-codex` 文件夹更新原位置，再运行 `codex plugin add busy-clawd-for-codex@clawd-pets`。
+
+Windows 插件用户需在新安装的 `runtime/windows` 目录运行 `npm run setup`。检查新增或标为 `modified` 的 Hooks，审核后打开新本地对话。Mac 用户若收到定位权限提示，请按下方说明确认新版本的权限。
 
 ## 使用
 
@@ -46,6 +81,8 @@ Windows 支持传统 Codex.exe 和 OpenAI.Codex 包内的 ChatGPT.exe。使用�
 ## 数据范围
 
 浮窗按约 350 毫秒的间隔检查新事件。并行模式下，已在工作的主角结束、中断或报错时会短暂停留约 4 秒。用量受限的动画较长，会为它保留最多约 12 秒。未读回执单独决定红点和后续驻留时间。连续操作时，下一项工作可能会打断前一个动作。
+
+MCP 动作使用本地日志中的工具类别、调用标识、时间和结构化结果。已有专属动作的工具优先使用对应动作。浮窗收到的接线信号只含临时序号、状态和数量，不含 MCP 工具参数或返回正文。
 
 插件通过客户端记录的通知类型识别子代理来信。后台命令的进程编号仅用于在内存中配对启动和结束事件，多个命令共用一个小终端。插件不会把进程编号、命令输出或来信内容传给浮窗。
 
