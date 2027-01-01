@@ -3,18 +3,18 @@
 </p>
 
 <p align="center">
-  <strong>每个对话一只小章鱼。忙完了，就带着红点等你回来。</strong>
+  <strong>每个对话一只小螃蟹。忙完了，就带着红点等你回来。</strong>
 </p>
 
 <p align="center">
   <a href="#install">安装桌面版</a> · <a href="#actions">动作图鉴</a> · <a href="#pets">下载独立宠物</a> · <a href="DESKTOP.zh-CN.md">中文设置指南</a> · <a href="ADVANCED.md">English guide</a>
 </p>
 
-**Busy Clawd for Codex** 让小章鱼坐在 Mac 上的 Codex 输入框边。一个对话在读代码，另一个在跑测试，两只 Clawd 就各忙各的。叫来子代理时，小助手也会搬着电脑加入。等你读完所有回复，桌边就留下一只待机的 Clawd。
+装上 **Busy Clawd for Codex**，Clawd 就会坐在 Mac 上的 Codex 输入框边。一个对话在读代码，另一个在跑测试，两只 Clawd 就各忙各的。叫来子代理时，小助手也会搬着电脑加入。等你读完所有回复，桌边就留下一只待机的 Clawd。
 
 ![Clawd 从思考到执行命令、改代码、协同和完成的桌面浮窗演示](docs/response.gif)
 
-**想换个角色？** 在 Mac 上右键点小章鱼，打开 **设置 → 衣柜 → 角色**，可以在 **Clawd、经典蓝云、晚霞橙云** 之间随时切换。主角和小助手还能分别换装。[看看衣柜](docs/wardrobe.png)
+**想换个角色？** 在 Mac 上右键点桌宠，打开 **设置 → 衣柜 → 角色**，可以在 **Clawd、经典蓝云、晚霞橙云** 之间随时切换。主角和小助手还能分别换装。[看看衣柜](docs/wardrobe.png)
 
 <a name="actions"></a>
 ## 看懂 Clawd 的动作
@@ -123,7 +123,7 @@
 <a name="install"></a>
 ## 安装桌面版
 
-想看并行对话、子代理和 Persistent 光环，安装这个插件。如果只想养一只小章鱼，可以直接跳到 [Pets](#pets)。
+想看并行对话、子代理和 Persistent 光环，就安装桌面插件。只想养一只 Clawd，可以直接去 [Pets](#pets) 下载独立版。
 
 准备好 Git 和 Codex CLI，在终端执行以下命令。Mac 版已包含 Apple Silicon 和 Intel 两种构建。
 
@@ -215,6 +215,6 @@ sh plugins/busy-clawd-for-codex/skills/busy-clawd-for-codex/scripts/install.sh
 
 [KaguraSayuki](https://github.com/KaguraSayuki) 在 [RishiGitH / Busy Codex](https://github.com/RishiGitH/busy-codex) 的基础上继续开发并独立维护本项目。这个版本加入了 macOS 输入框贴靠、并行对话与未读提醒、Persistent 光环和定时打盹，并将 Clawd 带到独立 Pets。
 
-Clawd 的像素造型、动作和衣柜来自 [samyin999 / Busy Clawd](https://github.com/samyin999/busy-clawd)。感谢 [azidancorp](https://github.com/azidancorp/busy-clawd) 的终端改进和 [sgvirtzman-ux](https://github.com/sgvirtzman-ux/busy-clawd) 的动作贡献。小云角色与原版安装页由 RishiGitH 提供。
+小螃蟹 Clawd 由 [Sam McAllister](https://smca.io/) 创作。它在本项目中的像素造型、动作和衣柜来自 [samyin999 / Busy Clawd](https://github.com/samyin999/busy-clawd)。感谢 [azidancorp](https://github.com/azidancorp/busy-clawd) 的终端改进和 [sgvirtzman-ux](https://github.com/sgvirtzman-ux/busy-clawd) 的动作贡献。小云角色与原版安装页由 RishiGitH 提供。
 
 本项目按 [MIT 许可证](LICENSE) 发布，保留[原始渲染器的许可](vendor/busy-clawd/LICENSE)和[来源记录](vendor/busy-clawd/README.md)。这是独立社区项目，与 OpenAI 和 Anthropic 无官方关联。

@@ -1,6 +1,6 @@
 # Busy Clawd for Codex 桌面版
 
-[KaguraSayuki/busy-clawd-for-codex](https://github.com/KaguraSayuki/busy-clawd-for-codex) 由 KaguraSayuki 在 [RishiGitH/busy-codex](https://github.com/RishiGitH/busy-codex/tree/08566a3b12ee3c02e2a2d64c59982eae51b27b0a) 的基础上继续开发，使用 [samyin999 的 Busy Clawd](vendor/busy-clawd/README.md) 绘制橙色 Clawd。Mac 浮窗和[独立 Pets](README.md#pets) 默认使用 Clawd。原先的七款小云都可以单独安装。终端和实时浏览器视图继续使用小云。
+[KaguraSayuki/busy-clawd-for-codex](https://github.com/KaguraSayuki/busy-clawd-for-codex) 由 KaguraSayuki 在 [RishiGitH/busy-codex](https://github.com/RishiGitH/busy-codex/tree/08566a3b12ee3c02e2a2d64c59982eae51b27b0a) 的基础上继续开发，使用 [samyin999 的 Busy Clawd](vendor/busy-clawd/README.md) 绘制小螃蟹 Clawd。Mac 浮窗和[独立 Pets](README.md#pets) 默认使用 Clawd。原先的七款小云都可以单独安装。终端和实时浏览器视图继续使用小云。
 
 ![Clawd 在执行、思考和定时打盹时的状态](docs/clawd-states.png)
 

@@ -1,6 +1,6 @@
 # Busy Clawd for Codex
 
-On macOS, Clawd sits on the top edge of the Codex composer. Open two local conversations and each gets its own companion. Helpers bring their own laptops, and a red dot stays with a finished conversation until you read it.
+Clawd is a little orange crab that sits on the top edge of the Codex composer on macOS. Open two local conversations and each gets its own companion. Helpers bring their own laptops, and a red dot stays with a finished conversation until you read it.
 
 ![Clawd and three helpers following a simulated Codex turn](docs/response.gif)
 
