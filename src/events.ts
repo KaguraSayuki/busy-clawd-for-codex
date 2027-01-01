@@ -1,6 +1,6 @@
 import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, readdirSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join, resolve, toNamespacedPath } from 'node:path'
 import type { Act, Cut, Desk, Doing, Mail, OwnWork, Shell, Spent } from './types'
 import type { Receipts } from './receipts'
 
@@ -411,6 +411,20 @@ function consume(t: Track, record: Fields, now: number, nextMail: () => number) 
   }
 }
 
+// Windows rollouts may use the extended-length prefix and a different drive letter case.
+function workingDirectory(path:string){
+  const absolute=resolve(path)
+  return process.platform==='win32' ? toNamespacedPath(absolute).toLowerCase() : absolute
+}
+
+// On NTFS an open rollout can retain its original last-write time for the
+// entire turn. ChangeTime advances on append. Preserve explicit backdating
+// of restored files, and still require a fresh event inside the bounded tail.
+function rolloutTime(stat:{mtimeMs:number;ctimeMs:number;birthtimeMs:number}){
+  return process.platform==='win32' && stat.mtimeMs>=stat.birthtimeMs
+    ? Math.max(stat.mtimeMs,stat.ctimeMs) : stat.mtimeMs
+}
+
 // Scan only Codex's date folders. A resumed thread can be in an old folder.
 // No symlink following, no writes, and no persistent open descriptors.
 function discover(dir: string, since: number, depth = 0, out: [string, number][] = []) {
@@ -420,7 +434,7 @@ function discover(dir: string, since: number, depth = 0, out: [string, number][]
       if (entry.isDirectory() && depth < 3 && /^\d{2,4}$/.test(entry.name)) discover(path, since, depth + 1, out)
       if (!entry.isFile() || !entry.name.endsWith('.jsonl')) continue
       const stat = lstatSync(path, { throwIfNoEntry: false })
-      if (stat && stat.mtimeMs >= since) out.push([path, stat.mtimeMs])
+      if (stat && rolloutTime(stat) >= since) out.push([path, rolloutTime(stat)])
     }
   } catch { /* Missing, private or concurrently archived. Try again next scan. */ }
   return out
@@ -437,7 +451,7 @@ function fresh(t: Track, now: number, limit: number) {
 function update(path: string, previous: Track | undefined, now: number, nextMail: () => number, limit: number) {
   const info = lstatSync(path, { throwIfNoEntry: false })
   if (!info?.isFile()) return
-  const old = now - info.mtimeMs > STALE
+  const old = now - rolloutTime(info) > STALE
   const recover = !previous && old
   if (old && previous &&
       !(previous.inode === info.ino && pending(previous) && fresh(previous, now, limit))) return
@@ -538,7 +552,7 @@ function select(all: Track[], options: WatchOptions, now: number, current: strin
       active: true, act: 'team', until: 0, task: null, computer: 0 })
   }
   const ranked = roots
-    .filter(t => !options.cwd || (t.cwd && resolve(t.cwd) === resolve(options.cwd)))
+    .filter(t => !options.cwd || (t.cwd && workingDirectory(t.cwd) === workingDirectory(options.cwd)))
     .map(t => crew(t, children.get(t.id) ?? [], now, limit))
     .sort((a, b) => Number(b.rank > 0) - Number(a.rank > 0) ||
       // A new user request should outrank background updates from another crew.

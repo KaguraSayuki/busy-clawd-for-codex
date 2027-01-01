@@ -11,3 +11,4 @@ const runtime='plugins/busy-clawd-for-codex/runtime/'
 mkdirSync(runtime,{recursive:true})
 for (const file of ['index.html','style.css','mark.svg','web.js']) copyFileSync('dist/'+file,runtime+file)
 await build({entryPoints:['src/plugin.ts'],platform:'node',bundle:true,format:'esm',target:'node20',outfile:runtime+'live.mjs'})
+await build({entryPoints:['src/windows-composer.ts'],platform:'node',bundle:true,format:'cjs',target:'node22',outfile:runtime+'windows/composer.cjs'})

@@ -1,16 +1,58 @@
-// src/plugin.ts
+// src/windows.ts
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync as readFileSync2, renameSync, rmdirSync, statSync, unlinkSync, writeFileSync as writeFileSync2 } from "node:fs";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+function windowsExe(dir) {
+  return join(dir, "node_modules", "electron", "dist", "electron.exe");
+}
+function windowsHost(dir, html, demo, acknowledge, closed) {
+  if (!existsSync(windowsExe(dir))) throw Error("Run npm run setup:windows first.");
+  const child = spawn(windowsExe(dir), [dir, html, ...demo ? ["--demo"] : []], {
+    stdio: ["ignore", "inherit", "inherit", "ipc"],
+    windowsHide: true
+  });
+  let latest, ready = false;
+  const send = (state) => {
+    latest = state;
+    if (ready && child.connected) child.send(state);
+  };
+  const timeout = setTimeout(() => {
+    console.error("Windows overlay startup timed out");
+    child.kill();
+  }, 3e4);
+  child.on("message", (message) => {
+    if (!message || typeof message !== "object") return;
+    if (message.ready) {
+      clearTimeout(timeout);
+      ready = true;
+      if (latest) send(latest);
+    }
+    acknowledge(message);
+  });
+  child.on("error", (error) => {
+    console.error(error.message);
+    child.kill();
+  });
+  child.once("close", (code) => {
+    clearTimeout(timeout);
+    closed(code ?? 1);
+  });
+  return send;
+}
+
+// src/plugin.ts
+import { spawn as spawn2 } from "node:child_process";
+import { existsSync as existsSync2, mkdirSync, mkdtempSync, readFileSync as readFileSync2, renameSync, rmdirSync, statSync, unlinkSync, writeFileSync as writeFileSync2 } from "node:fs";
 import { createServer as createServer2 } from "node:net";
 import { homedir as homedir2 } from "node:os";
-import { dirname, join as join4, resolve as resolve2 } from "node:path";
+import { dirname, join as join5, resolve as resolve2 } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 
 // src/events.ts
 import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { join as join2, resolve, toNamespacedPath } from "node:path";
 var POLL = 350;
 var STALE = 10 * 6e4;
 var MAX_SLEEP = 12 * 60 * 6e4;
@@ -401,14 +443,21 @@ function consume(t, record, now, nextMail) {
     }
   }
 }
+function workingDirectory(path) {
+  const absolute = resolve(path);
+  return process.platform === "win32" ? toNamespacedPath(absolute).toLowerCase() : absolute;
+}
+function rolloutTime(stat) {
+  return process.platform === "win32" && stat.mtimeMs >= stat.birthtimeMs ? Math.max(stat.mtimeMs, stat.ctimeMs) : stat.mtimeMs;
+}
 function discover(dir, since, depth = 0, out = []) {
   try {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      const path = join(dir, entry.name);
+      const path = join2(dir, entry.name);
       if (entry.isDirectory() && depth < 3 && /^\d{2,4}$/.test(entry.name)) discover(path, since, depth + 1, out);
       if (!entry.isFile() || !entry.name.endsWith(".jsonl")) continue;
       const stat = lstatSync(path, { throwIfNoEntry: false });
-      if (stat && stat.mtimeMs >= since) out.push([path, stat.mtimeMs]);
+      if (stat && rolloutTime(stat) >= since) out.push([path, rolloutTime(stat)]);
     }
   } catch {
   }
@@ -424,7 +473,7 @@ function fresh(t, now, limit) {
 function update(path, previous, now, nextMail, limit) {
   const info = lstatSync(path, { throwIfNoEntry: false });
   if (!info?.isFile()) return;
-  const old = now - info.mtimeMs > STALE;
+  const old = now - rolloutTime(info) > STALE;
   const recover = !previous && old;
   if (old && previous && !(previous.inode === info.ino && pending(previous) && fresh(previous, now, limit))) return;
   if (previous && previous.size === info.size && previous.inode === info.ino && previous.mtime === info.mtimeMs) return previous;
@@ -447,15 +496,15 @@ function update(path, previous, now, nextMail, limit) {
       if (meta.type !== "session_meta") return;
       const m = fields(meta.payload);
       const source = fields(m.source).subagent;
-      const spawn2 = fields(fields(source).thread_spawn);
-      if (m.thread_source === "guardian_review" || source && !spawn2.parent_thread_id) return;
-      const parent = str(spawn2.parent_thread_id) || str(m.parent_thread_id);
+      const spawn3 = fields(fields(source).thread_spawn);
+      if (m.thread_source === "guardian_review" || source && !spawn3.parent_thread_id) return;
+      const parent = str(spawn3.parent_thread_id) || str(m.parent_thread_id);
       const id = str(m.id) || str(m.session_id);
       if (!id) return;
       t = {
         id,
         parent,
-        nested: Number(spawn2.depth) > 1,
+        nested: Number(spawn3.depth) > 1,
         turn: 0,
         activity: 0,
         cwd: str(m.cwd),
@@ -540,14 +589,14 @@ function select(all, options, now, current, limit) {
       computer: 0
     });
   }
-  const ranked = roots.filter((t) => !options.cwd || t.cwd && resolve(t.cwd) === resolve(options.cwd)).map((t) => crew(t, children.get(t.id) ?? [], now, limit)).sort((a, b) => Number(b.rank > 0) - Number(a.rank > 0) || // A new user request should outrank background updates from another crew.
+  const ranked = roots.filter((t) => !options.cwd || t.cwd && workingDirectory(t.cwd) === workingDirectory(options.cwd)).map((t) => crew(t, children.get(t.id) ?? [], now, limit)).sort((a, b) => Number(b.rank > 0) - Number(a.rank > 0) || // A new user request should outrank background updates from another crew.
   (a.rank > 0 ? (b.root.prompted ?? 0) - (a.root.prompted ?? 0) : 0) || b.rank - a.rank || // Keep a live crew together while two parents and their helpers alternate writes.
   (a.rank === 3 ? Number(b.root.id === current) - Number(a.root.id === current) : 0) || b.latest - a.latest || b.root.mtime - a.root.mtime);
   return { ranked, children };
 }
 var idle = () => ({ act: "idle", task: null, computer: 0, helpers: [], born: 0 });
 function watch(options, emit) {
-  const dir = join(options.home || process.env.CODEX_HOME || join(homedir(), ".codex"), "sessions");
+  const dir = join2(options.home || process.env.CODEX_HOME || join2(homedir(), ".codex"), "sessions");
   const limit = Math.max(HELPER_FRESH, Math.min(60 * 6e4, options.pendingMs ?? HELPER_FRESH));
   let pinned = "";
   const tracks = /* @__PURE__ */ new Map();
@@ -707,7 +756,7 @@ function watch(options, emit) {
 
 // src/receipts.ts
 import { lstatSync as lstatSync2, writeFileSync } from "node:fs";
-import { join as join2 } from "node:path";
+import { join as join3 } from "node:path";
 function openState(file2) {
   const sqlite = process.getBuiltinModule?.("node:sqlite");
   if (sqlite && lstatSync2(file2, { throwIfNoEntry: false })?.isFile()) {
@@ -715,7 +764,7 @@ function openState(file2) {
   }
 }
 function persistentReader(home2) {
-  const file2 = join2(home2, "state_5.sqlite");
+  const file2 = join3(home2, "state_5.sqlite");
   const cache = /* @__PURE__ */ new Map();
   return (id, turn, now) => {
     const old = cache.get(id);
@@ -738,8 +787,8 @@ function persistentReader(home2) {
   };
 }
 function receiptReader(home2, data2) {
-  const file2 = join2(home2, "state_5.sqlite");
-  const marker = join2(data2, "parallel-since");
+  const file2 = join3(home2, "state_5.sqlite");
+  const marker = join3(data2, "parallel-since");
   let since = 0, next = 0;
   let snapshot;
   return (now) => {
@@ -780,7 +829,7 @@ function receiptReader(home2, data2) {
 // src/live-view.ts
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
-import { join as join3 } from "node:path";
+import { join as join4 } from "node:path";
 import { randomUUID } from "node:crypto";
 function serveCrew(runtime2, frame, onOpen, onClose) {
   const prefix = "/" + randomUUID() + "/";
@@ -808,7 +857,7 @@ function serveCrew(runtime2, frame, onOpen, onClose) {
       return;
     }
     try {
-      const file2 = readFileSync(join3(runtime2, name), "utf8");
+      const file2 = readFileSync(join4(runtime2, name), "utf8");
       res.writeHead(200, { "Content-Type": files.get(name) + "; charset=utf-8" });
       res.end(name === "index.html" ? file2.replace("connect-src 'none'", "connect-src 'self'").replace("<body>", "<body data-live>") : file2);
     } catch {
@@ -832,11 +881,11 @@ function serveCrew(runtime2, frame, onOpen, onClose) {
 // src/plugin.ts
 var file = fileURLToPath(import.meta.url);
 var runtime = dirname(file);
-var home = resolve2(process.env.CODEX_HOME || join4(homedir2(), ".codex"));
-var data = resolve2(process.env.PLUGIN_DATA || join4(home, "busy-clawd-for-codex"));
-var lock = join4(data, "crew.pid");
-var status = join4(data, "crew.json");
-var paused = join4(data, "paused");
+var home = resolve2(process.env.CODEX_HOME || join5(homedir2(), ".codex"));
+var data = resolve2(process.env.PLUGIN_DATA || join5(home, "busy-clawd-for-codex"));
+var lock = join5(data, "crew.pid");
+var status = join5(data, "crew.json");
+var paused = join5(data, "paused");
 var mode = process.argv.at(-1);
 var os = process.platform;
 function remove(path) {
@@ -870,8 +919,8 @@ function launch() {
   if (process.env.SSH_CONNECTION || os === "linux" && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY) return;
   if (os !== "darwin" && os !== "linux" && os !== "win32") return;
   if (mode === "session") remove(paused);
-  if (existsSync(paused) || running()) return;
-  const child = spawn(process.execPath, [file, "worker"], {
+  if (existsSync2(paused) || running()) return;
+  const child = spawn2(process.execPath, [file, "worker"], {
     cwd: runtime,
     detached: true,
     stdio: "ignore",
@@ -881,9 +930,9 @@ function launch() {
 }
 function worker() {
   mkdirSync(data, { recursive: true, mode: 448 });
-  if (existsSync(paused) || running()) return;
+  if (existsSync2(paused) || running()) return;
   const stale = owner();
-  if (existsSync(lock) && !running() && owner() === stale) remove(lock);
+  if (existsSync2(lock) && !running() && owner() === stale) remove(lock);
   try {
     writeFileSync2(lock, String(process.pid), { flag: "wx", mode: 384 });
   } catch (err) {
@@ -921,10 +970,11 @@ function worker() {
     renameSync(temp, status);
   };
   setInterval(() => {
-    if (!existsSync(file) || owner() !== process.pid || !state.desks?.length && state.act !== "sleep" && Date.now() - latest > 30 * 6e4) exit();
+    if (!existsSync2(file) || owner() !== process.pid || !state.desks?.length && state.act !== "sleep" && Date.now() - latest > 30 * 6e4) exit();
   }, 5e3);
   let pinned = false, parallel = false;
-  const overlay = os === "darwin" && process.env.BUSY_CLAWD_FOR_CODEX_DISPLAY !== "browser";
+  const windows = join5(runtime, "windows");
+  const overlay = (os === "darwin" || os === "win32" && existsSync2(windowsExe(windows))) && process.env.BUSY_CLAWD_FOR_CODEX_DISPLAY !== "browser";
   watch({
     home,
     pinCurrent: () => pinned,
@@ -944,8 +994,8 @@ function worker() {
     };
     report();
     serveCrew(runtime, () => state, (url) => {
-      const [cmd, ...args] = os === "win32" ? [join4(process.env.SystemRoot || "C:\\Windows", "System32", "rundll32.exe"), "url.dll,FileProtocolHandler", url] : os === "darwin" ? ["/usr/bin/open", "-g", url] : ["xdg-open", url];
-      const opener = spawn(cmd, args, { stdio: "ignore", windowsHide: true });
+      const [cmd, ...args] = os === "win32" ? [join5(process.env.SystemRoot || "C:\\Windows", "System32", "rundll32.exe"), "url.dll,FileProtocolHandler", url] : os === "darwin" ? ["/usr/bin/open", "-g", url] : ["xdg-open", url];
+      const opener = spawn2(cmd, args, { stdio: "ignore", windowsHide: true });
       opener.on("error", exit);
       opener.on("exit", (code) => {
         if (code) exit();
@@ -953,8 +1003,27 @@ function worker() {
     }, quit);
   }
   if (!overlay) return browser();
+  function acknowledge(ack) {
+    if (!ack || typeof ack !== "object") return;
+    if (ack.quit === true) quit();
+    if (typeof ack.pin === "boolean") pinned = ack.pin;
+    if (typeof ack.parallel === "boolean") parallel = ack.parallel;
+    if (ack.ready) {
+      display = "overlay";
+    }
+    if (Number.isInteger(ack.helpers)) drawn = ack.helpers;
+    if (Number.isInteger(ack.mains)) mains = ack.mains;
+    if (Number.isInteger(ack.halos)) halos = ack.halos;
+    if (["hidden", "permission", "estimated", "measured", "holding", "settings"].includes(ack.placement)) placement = ack.placement;
+    report();
+  }
+  if (os === "win32") {
+    send = windowsHost(windows, join5(runtime, "index.html"), false, acknowledge, exit);
+    send(state);
+    return;
+  }
   const channel = mkdtempSync("/private/tmp/busy-clawd-for-codex.");
-  const address = join4(channel, "crew");
+  const address = join5(channel, "crew");
   const cleanup = () => {
     remove(address);
     try {
@@ -979,19 +1048,8 @@ function worker() {
       } catch {
         return;
       }
-      if (!ack || typeof ack !== "object") return;
-      if (ack.quit === true) quit();
-      if (typeof ack.pin === "boolean") pinned = ack.pin;
-      if (typeof ack.parallel === "boolean") parallel = ack.parallel;
-      if (ack.ready) {
-        clearTimeout(timeout);
-        display = "overlay";
-      }
-      if (Number.isInteger(ack.helpers)) drawn = ack.helpers;
-      if (Number.isInteger(ack.mains)) mains = ack.mains;
-      if (Number.isInteger(ack.halos)) halos = ack.halos;
-      if (["hidden", "permission", "estimated", "measured", "holding", "settings"].includes(ack.placement)) placement = ack.placement;
-      report();
+      if (ack?.ready) clearTimeout(timeout);
+      acknowledge(ack);
     });
     send = (d) => {
       if (socket.writable) socket.write(JSON.stringify(d) + "\n");
@@ -1001,9 +1059,9 @@ function worker() {
   const timeout = setTimeout(exit, 15e3);
   server.on("error", exit);
   server.listen(address, () => {
-    const args = ["-g", "-n", join4(runtime, "Busy Clawd for Codex.app"), "--args", "--plugin-bridge", address];
+    const args = ["-g", "-n", join5(runtime, "Busy Clawd for Codex.app"), "--args", "--plugin-bridge", address];
     if (process.env.BUSY_CLAWD_FOR_CODEX_TEST === "1") args.push("--test");
-    const launcher = spawn("/usr/bin/open", args, { stdio: "ignore" });
+    const launcher = spawn2("/usr/bin/open", args, { stdio: "ignore" });
     launcher.on("error", exit);
     launcher.on("exit", (code) => {
       if (code && !connected) exit();

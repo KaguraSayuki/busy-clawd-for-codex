@@ -1,0 +1,6 @@
+LICENSE text eol=lf
+pet.json text eol=lf
+README.md text eol=lf
+*.sh text eol=lf
+*.command text eol=lf
+*.cmd text eol=crlf

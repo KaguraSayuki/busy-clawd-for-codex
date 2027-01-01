@@ -17,7 +17,12 @@ function fixture(t: TestContext) {
   const dir = join(home, 'sessions', '2025', '01', '04')
   const frames: Doing[] = []
   mkdirSync(dir, { recursive: true })
-  t.after(() => rmSync(home, { recursive: true, force: true }))
+  let db: DatabaseSync | undefined
+  const database = () => db = new DatabaseSync(join(home,'state_5.sqlite'))
+  t.after(() => {
+    db?.close()
+    rmSync(home, { recursive: true, force: true })
+  })
   t.mock.timers.enable({ apis: ['Date', 'setInterval'], now: Date.now() })
   const file = (id: string) => join(dir, 'rollout-' + id + '.jsonl')
   const line = (type: string, payload: object) => JSON.stringify({ timestamp: new Date(), type, payload }) + '\n'
@@ -37,7 +42,7 @@ function fixture(t: TestContext) {
     return frames.at(-1)!
   }
   const event = (type: string, extra = {}, id = 'root') => append(id, line('event_msg', { type, ...extra }))
-  return { home, file, frames, line, append, start, run, tick, event }
+  return { database, home, file, frames, line, append, start, run, tick, event }
 }
 
 test('Persistent follows the current turn on each main, independently of helpers, focus and the timer',t=>{
@@ -84,9 +89,8 @@ test('Persistent follows the current turn on each main, independently of helpers
 })
 
 test('bounded tail fallback restores Persistent after restart, ignores archived and non-user threads and clears on read',t=>{
-  const {home,start,run,tick,append,line,event}=fixture(t)
-  const db=new DatabaseSync(join(home,'state_5.sqlite'))
-  t.after(()=>db.close())
+  const {database,home,start,run,tick,append,line,event}=fixture(t)
+  const db=database()
   db.exec(`CREATE TABLE threads (id TEXT PRIMARY KEY,thread_source TEXT,archived INTEGER,reasoning_effort TEXT);
     INSERT INTO threads VALUES ('root','user',0,'persistent'),('saved','user',0,'persistent'),
       ('archived','user',1,'persistent'),('helper','subagent',0,'persistent');`)
@@ -300,10 +304,8 @@ test('a neighboring live desk does not hide a pause, error or optional usage-lim
 })
 
 test('local read receipts survive a restart and a missing database, never revive old, archived or child threads',t=>{
-  const {home,start,event,run,tick}=fixture(t)
-  const path=join(home,'state_5.sqlite')
-  const db=new DatabaseSync(path)
-  t.after(()=>db.close())
+  const {database,home,start,event,run,tick}=fixture(t)
+  const db=database()
   db.exec(`CREATE TABLE thread_read_receipts(thread_id TEXT PRIMARY KEY,first_unread_turn TEXT,last_published_turn TEXT);
     CREATE TABLE threads(id TEXT PRIMARY KEY,thread_source TEXT,archived INTEGER,updated_at_ms INTEGER);`)
   const reader=receiptReader(home,home)
@@ -819,4 +821,11 @@ test('only an observed pending call extends the life of a quiet desktop helper',
   assert.equal(tick(2100).helpers.length,1)
   event('task_complete',{},'running')
   assert.equal(tick().helpers.length,0)
+})
+
+test('Windows working directory filter accepts extended paths and case differences',{skip:process.platform!=='win32'},t=>{
+  const {start,run,tick}=fixture(t)
+  start('root',{cwd:String.raw`\\?\D:\Work\中文`})
+  run({cwd:'d:/work/中文'})
+  assert.equal(tick().act,'ponder')
 })

@@ -10,11 +10,11 @@
   <a href="#install">安装桌面版</a> · <a href="#actions">动作图鉴</a> · <a href="#pets">下载独立宠物</a> · <a href="DESKTOP.zh-CN.md">中文设置指南</a> · <a href="ADVANCED.md">English guide</a>
 </p>
 
-装上 **Busy Clawd for Codex**，Clawd 就会坐在 Mac 上的 Codex 输入框边。一个对话在读代码，另一个在跑测试，两只 Clawd 就各忙各的。叫来子代理时，小助手也会搬着电脑加入。等你读完所有回复，桌边就留下一只待机的 Clawd。
+装上 **Busy Clawd for Codex**，Clawd 就会坐在 Mac 或 Windows 的 Codex 输入框上沿。一个对话在读代码，另一个在跑测试，两只 Clawd 就各忙各的。叫来子代理时，小助手也会搬着电脑加入。等你读完所有回复，桌边就留下一只待机的 Clawd。
 
 ![Clawd 从思考到执行命令、改代码、协同和完成的桌面浮窗演示](docs/response.gif)
 
-**想换个角色？** 在 Mac 上右键点桌宠，打开 **设置 → 衣柜 → 角色**，可以在 **Clawd、经典蓝云、晚霞橙云** 之间随时切换。主角和小助手还能分别换装。[看看衣柜](docs/wardrobe.png)
+**想换个角色？** 右键点桌宠，打开 **设置 → 衣柜 → 角色**，可以在 **Clawd、经典蓝云、晚霞橙云** 之间随时切换。主角和小助手还能分别换装。[看看衣柜](docs/wardrobe.png)
 
 <a name="actions"></a>
 ## 看懂 Clawd 的动作
@@ -54,7 +54,7 @@
 </tr>
 </table>
 
-在 Mac 上，本轮结束时，Clawd 可以一边庆祝一边带着未读红点。庆祝结束后，未读的 Clawd 会留下来，直到对应对话已读或归档。重启后恢复红点时不会重播庆祝。所有工作结束、回复读完后，桌边留一只 Clawd 待机。
+在 Mac 和 Windows 浮窗里，本轮结束时，Clawd 可以一边庆祝一边带着未读红点。庆祝结束后，未读的 Clawd 会留下来，直到对应对话已读或归档。重启后恢复红点时不会重播庆祝。所有工作结束、回复读完后，桌边留一只 Clawd 待机。
 
 开启光环时，Persistent 对话进入至少 5 秒的定时等待，光环就会变灰。新消息也能让它提前醒来。[查看三种光环状态的静态对照](docs/clawd-states.png)
 
@@ -123,6 +123,17 @@
 <a name="install"></a>
 ## 安装桌面版
 
+### Windows 浮窗
+
+安装 Node.js 22.12 或更高版本（含 npm），下载并解压本仓库或用 Git 克隆。双击根目录的 **[Busy Clawd for Codex.cmd](Busy%20Clawd%20for%20Codex.cmd)**。首次启动会通过 npm 和 Electron 官方下载源安装本地运行依赖，之后直接启动。无需手动编译、修改客户端或启用 Hooks。
+
+- 回到 Codex 窗口即可看到 Clawd。支持旧版 Codex.exe 和新版 OpenAI.Codex 包中的 ChatGPT.exe。切到其他应用会自动隐藏。
+- 默认开启 **实时跟随输入框**。右键桌宠或系统托盘图标，看到「输入框上沿 · 实时贴靠」即已测得输入框外框。可在同一菜单选择 **大小 1×、1.5×、2×、3× 或 4×**，重启后保留选择。单击托盘图标可打开设置与衣柜。
+- 支持并行对话、小助手和 Persistent 光环。读取本机 Codex 会话记录，并在可用时只读查询已读回执。闲置 30 分钟且没有待处理对话时会自动退出，再次双击即可启动。
+- 使用市场插件自动启动时，请在已安装插件的 `runtime/windows` 目录运行一次 `npm run setup`，再按下方步骤审核 Hooks。使用双击版可跳过此步。[定位原理和排查方法](DESKTOP.zh-CN.md#使用)
+
+### 桌面插件与自动启动
+
 想看并行对话、子代理和 Persistent 光环，就安装桌面插件。只想养一只 Clawd，可以直接去 [Pets](#pets) 下载独立版。
 
 准备好 Git 和 Codex CLI，在终端执行以下命令。Mac 版已包含 Apple Silicon 和 Intel 两种构建。
@@ -136,7 +147,7 @@ codex plugin add busy-clawd-for-codex@clawd-pets
 2. 在 Busy Clawd for Codex 下查看 [SessionStart 和 UserPromptSubmit](plugins/busy-clawd-for-codex/hooks/hooks.json)。了解[本地数据的使用范围](DESKTOP.zh-CN.md#数据范围)后，由你决定是否信任这两条命令。
 3. 回到本地 Codex 对话，发送一条消息。想试试小助手，可以让 Codex 派两个子代理分别读项目说明和测试目录。
 
-插件读取近期本机会话日志。Mac 并行模式还会只读查询本机的已读回执。日志可能含有提示词、源码和命令输出，动画在本机处理。可选的辅助功能权限用于定位输入框。云端独有的会话可能无法显示。
+插件读取近期本机会话日志。浮窗在并行模式下还会只读查询本机的已读回执。日志可能含有提示词、源码和命令输出，动画在本机处理。可选的辅助功能权限用于定位输入框。云端独有的会话可能无法显示。
 
 <details>
 <summary>已有 clawd-pets 市场，怎样更新？</summary>
@@ -164,7 +175,7 @@ Show me where to review both hooks.
 
 </details>
 
-Windows 和图形化 Linux 使用浏览器里的小云，需要 Node.js 20+。终端版也保留小云。输入框贴靠、并行主角、三种角色切换和光环属于 macOS 浮窗。[其他平台与开发说明](ADVANCED.md)
+图形化 Linux 和未安装浮窗依赖的 Windows 插件使用浏览器里的小云，需要 Node.js 20+。终端版也保留小云。[其他平台与开发说明](ADVANCED.md)
 
 ## Pets
 
@@ -213,7 +224,7 @@ sh plugins/busy-clawd-for-codex/skills/busy-clawd-for-codex/scripts/install.sh
 
 ## 来源与许可
 
-[KaguraSayuki](https://github.com/KaguraSayuki) 在 [RishiGitH / Busy Codex](https://github.com/RishiGitH/busy-codex) 的基础上继续开发并独立维护本项目。这个版本加入了 macOS 输入框贴靠、并行对话与未读提醒、Persistent 光环和定时打盹，并将 Clawd 带到独立 Pets。
+[KaguraSayuki](https://github.com/KaguraSayuki) 在 [RishiGitH / Busy Codex](https://github.com/RishiGitH/busy-codex) 的基础上继续开发并独立维护本项目。这个版本加入了 macOS 和 Windows 输入框贴靠、并行对话与未读提醒、Persistent 光环和定时打盹，并将 Clawd 带到独立 Pets。
 
 小螃蟹 Clawd 由 [Sam McAllister](https://smca.io/) 创作。它在本项目中的像素造型、动作和衣柜来自 [samyin999 / Busy Clawd](https://github.com/samyin999/busy-clawd)。感谢 [azidancorp](https://github.com/azidancorp/busy-clawd) 的终端改进和 [sgvirtzman-ux](https://github.com/sgvirtzman-ux/busy-clawd) 的动作贡献。小云角色与原版安装页由 RishiGitH 提供。
 

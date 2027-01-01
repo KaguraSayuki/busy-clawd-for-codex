@@ -1,0 +1,12 @@
+{
+  "name": "busy-clawd-windows",
+  "private": true,
+  "main": "main.cjs",
+  "dependencies": {
+    "electron": "45.8.3",
+    "koffi": "3.6.0"
+  },
+  "scripts": {
+    "setup": "npm ci --no-audit --no-fund && node node_modules/electron/install.js"
+  }
+}

@@ -1,7 +1,7 @@
 {
   "name": "busy-clawd-for-codex",
-  "version": "2.0.1-desktop.9",
-  "description": "Busy Clawd for Codex brings a pixel companion to each local Mac chat, with standalone pets and a terminal view.",
+  "version": "2.0.1-desktop.10",
+  "description": "Busy Clawd for Codex brings a pixel companion to each local Mac or Windows chat, with standalone pets and a terminal view.",
   "license": "MIT",
   "type": "module",
   "repository": "github:KaguraSayuki/busy-clawd-for-codex",
@@ -12,6 +12,7 @@
     "busy-clawd-for-codex": "dist/cli.mjs"
   },
   "scripts": {
+    "setup:windows": "npm --prefix plugins/busy-clawd-for-codex/runtime/windows run setup",
     "build": "node scripts/build.mjs",
     "check": "tsc --noEmit",
     "test": "node --import tsx --test tests/*.test.ts",
@@ -26,6 +27,9 @@
   "files": [
     "dist/*.mjs",
     "native",
+    "plugins/busy-clawd-for-codex/runtime/windows/*.cjs",
+    "plugins/busy-clawd-for-codex/runtime/windows/*.cs",
+    "plugins/busy-clawd-for-codex/runtime/windows/package*.json",
     "pet",
     "LICENSE",
     "dist/*.js",

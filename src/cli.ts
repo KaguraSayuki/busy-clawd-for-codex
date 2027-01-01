@@ -1,3 +1,5 @@
+import { windowsHost } from './windows'
+import { persistentReader, receiptReader } from './receipts'
 import { parseArgs } from 'node:util'
 import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
@@ -15,7 +17,7 @@ const help=`Busy Clawd for Codex · animated companion for local Codex sessions
 
 busy-clawd-for-codex [desktop|terminal|install-pet|preview] [options]
 
-  desktop       Floating macOS companion (default on Mac, needs swiftc)
+  desktop       Floating companion for macOS and Windows
   terminal      Six rows in a separate terminal pane (default elsewhere)
   install-pet   Add the native Busy Clawd for Codex pet to CODEX_HOME/pets
   preview       Open the offline wardrobe demo in your browser
@@ -43,7 +45,7 @@ function main(){
   }})
   if(v.help)return console.log(help)
   if(positionals.length>1)throw Error(help)
-  const cmd=positionals[0]??(process.platform==='darwin'?'desktop':'terminal')
+  const cmd=positionals[0]??(['win32','darwin'].includes(process.platform)?'desktop':'terminal')
   if(cmd==='install-pet'){
     const dir=join(v.home||process.env.CODEX_HOME||join(homedir(),'.codex'),'pets')
     mkdirSync(dir,{recursive:true})
@@ -70,7 +72,22 @@ function main(){
     return terminal(style,!!v.still,Number(v.limit??5),v.crew,feed)
   }
   if(cmd!=='desktop')throw Error(help)
-  if(process.platform!=='darwin')throw Error('Desktop requires macOS. Try terminal or install-pet.')
+  if(process.platform==='win32'){
+    const dir=join(root,'plugins','busy-clawd-for-codex','runtime','windows')
+    let parallel=true, pinned=false
+    const send=windowsHost(dir,html,!!v.demo,ack=>{
+      if(typeof ack.parallel==='boolean')parallel=ack.parallel
+      if(typeof ack.pin==='boolean')pinned=ack.pin
+    },code=>{stop();process.exitCode=code})
+    const home=v.home||process.env.CODEX_HOME||join(homedir(),'.codex')
+    const data=join(home,'busy-clawd-for-codex')
+    if(!v.demo)mkdirSync(data,{recursive:true})
+    const stop=v.demo?demo(send):watch({...v,home,pendingMs:30*60_000,
+      pinCurrent:()=>pinned,parallel:()=>parallel,persistent:persistentReader(home),
+      receipts:receiptReader(home,data)},send)
+    return
+  }
+  if(process.platform!=='darwin')throw Error('Desktop requires macOS or Windows. Try terminal or install-pet.')
   const sources=['BusyClawdForCodex.swift','Composer.swift'].map(name=>join(root,'native',name))
   const host=join(dist,'BusyClawdForCodex')
   if(!existsSync(host)||sources.some(source=>statSync(host).mtimeMs<statSync(source).mtimeMs)){

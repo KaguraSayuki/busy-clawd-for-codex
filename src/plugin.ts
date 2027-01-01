@@ -1,3 +1,4 @@
+import { windowsExe, windowsHost } from './windows'
 import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
@@ -94,7 +95,8 @@ function worker() {
         (!state.desks?.length && state.act!=='sleep' && Date.now()-latest > 30*60_000)) exit()
   },5_000)
   let pinned = false, parallel = false
-  const overlay = os === 'darwin' && process.env.BUSY_CLAWD_FOR_CODEX_DISPLAY !== 'browser'
+  const windows = join(runtime,'windows')
+  const overlay = (os === 'darwin' || (os === 'win32' && existsSync(windowsExe(windows)))) && process.env.BUSY_CLAWD_FOR_CODEX_DISPLAY !== 'browser'
   watch({home, pinCurrent:() => pinned, pendingMs:30 * 60_000,
     persistent:overlay ? persistentReader(home) : undefined,
     parallel:() => parallel, receipts:receiptReader(home,data)}, d => {
@@ -117,6 +119,23 @@ function worker() {
     }, quit)
   }
   if (!overlay) return browser()
+  function acknowledge(ack: Record<string,any>) {
+    if (!ack || typeof ack !== 'object') return
+    if (ack.quit === true) quit()
+    if (typeof ack.pin === 'boolean') pinned = ack.pin
+    if (typeof ack.parallel === 'boolean') parallel = ack.parallel
+    if (ack.ready) { display = 'overlay' }
+    if (Number.isInteger(ack.helpers)) drawn = ack.helpers
+    if (Number.isInteger(ack.mains)) mains = ack.mains
+    if (Number.isInteger(ack.halos)) halos = ack.halos
+    if (['hidden','permission','estimated','measured','holding','settings'].includes(ack.placement)) placement = ack.placement
+    report()
+  }
+  if(os==='win32'){
+    send=windowsHost(windows,join(runtime,'index.html'),false,acknowledge,exit)
+    send(state)
+    return
+  }
   // LaunchServices gives the helper its own Accessibility identity. Exchange
   // the same JSON over a private, single-use Unix socket. No TCP listener.
   const channel = mkdtempSync('/private/tmp/busy-clawd-for-codex.')
@@ -138,16 +157,8 @@ function worker() {
     createInterface({input:socket}).on('line', line => {
       let ack
       try { ack = JSON.parse(line) } catch { return }
-      if (!ack || typeof ack !== 'object') return
-      if (ack.quit === true) quit()
-      if (typeof ack.pin === 'boolean') pinned = ack.pin
-      if (typeof ack.parallel === 'boolean') parallel = ack.parallel
-      if (ack.ready) { clearTimeout(timeout); display = 'overlay' }
-      if (Number.isInteger(ack.helpers)) drawn = ack.helpers
-      if (Number.isInteger(ack.mains)) mains = ack.mains
-      if (Number.isInteger(ack.halos)) halos = ack.halos
-      if (['hidden','permission','estimated','measured','holding','settings'].includes(ack.placement)) placement = ack.placement
-      report()
+      if(ack?.ready)clearTimeout(timeout)
+      acknowledge(ack)
     })
     send = d => { if (socket.writable) socket.write(JSON.stringify(d)+'\n') }
     send(state)

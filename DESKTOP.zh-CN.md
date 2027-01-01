@@ -1,12 +1,14 @@
 # Busy Clawd for Codex 桌面版
 
-[KaguraSayuki/busy-clawd-for-codex](https://github.com/KaguraSayuki/busy-clawd-for-codex) 由 KaguraSayuki 在 [RishiGitH/busy-codex](https://github.com/RishiGitH/busy-codex/tree/08566a3b12ee3c02e2a2d64c59982eae51b27b0a) 的基础上继续开发，使用 [samyin999 的 Busy Clawd](vendor/busy-clawd/README.md) 绘制小螃蟹 Clawd。Mac 浮窗和[独立 Pets](README.md#pets) 默认使用 Clawd。原先的七款小云都可以单独安装。终端和实时浏览器视图继续使用小云。
+[KaguraSayuki/busy-clawd-for-codex](https://github.com/KaguraSayuki/busy-clawd-for-codex) 由 KaguraSayuki 在 [RishiGitH/busy-codex](https://github.com/RishiGitH/busy-codex/tree/08566a3b12ee3c02e2a2d64c59982eae51b27b0a) 的基础上继续开发，使用 [samyin999 的 Busy Clawd](vendor/busy-clawd/README.md) 绘制小螃蟹 Clawd。Mac、Windows 浮窗和[独立 Pets](README.md#pets) 默认使用 Clawd。原先的七款小云都可以单独安装。终端和实时浏览器视图继续使用小云。
 
 ![Clawd 在执行、思考和定时打盹时的状态](docs/clawd-states.png)
 
 ## 安装桌面版
 
-安装 Git 和 Codex CLI 后，在终端运行以下两条命令。仓库已包含适用于 Apple Silicon 和 Intel 的 macOS 程序，无需自行编译。
+**Windows 直接启动**　安装 Node.js 22.12 或更高版本（含 npm），双击仓库根目录的 [Busy Clawd for Codex.cmd](Busy%20Clawd%20for%20Codex.cmd)。第一次运行会安装 Electron 和 Koffi。桌宠使用 Windows 自带的 .NET Framework 编译定位助手，保存在 `%APPDATA%\Busy Clawd for Codex`。无需运行下方插件命令。
+
+**插件自动启动**　安装 Git 和 Codex CLI 后，在终端运行以下两条命令。仓库已包含适用于 Apple Silicon 和 Intel 的 macOS 程序，无需自行编译。
 
 ```sh
 codex plugin marketplace add KaguraSayuki/busy-clawd-for-codex
@@ -17,9 +19,13 @@ codex plugin add busy-clawd-for-codex@clawd-pets
 
 ## 使用
 
-首次安装后，在 ChatGPT Desktop 的「设置 → Hooks」或 Codex CLI 的 `/hooks` 中查看 `busy-clawd-for-codex@clawd-pets` 的两条命令。确认信任后，新的本地会话或下一次提交消息会启动浮窗。启动器丢弃钩子输入，在本机读取近期会话记录。若已有实例，启动器会复用它。
+Windows 支持传统 Codex.exe 和 OpenAI.Codex 包内的 ChatGPT.exe。使用市场插件时，在已安装插件的 `runtime/windows` 文件夹执行一次 `npm run setup`。更新到新的插件目录后需重新安装该目录的依赖。没有浮窗依赖时，插件仍使用本地浏览器视图。
 
-桌宠沿输入框上沿排列。主 Clawd 默认靠右，多个主角从两端向内排列。Persistent 的计时框出现时，小助手会利用它两侧的空位，框中央仍可点按。已完成的对话向上滚动时，如果右侧能放下所有桌宠，「回到底部」箭头出现和消失都不会让桌宠换边。问答卡展开时，桌宠升到卡片上方。点按 Clawd 或小助手可以挥手，右键或点按 macOS 菜单栏的终端图标打开菜单。
+采用自动启动时，在 ChatGPT Desktop 的「设置 → Hooks」或 Codex CLI 的 `/hooks` 中查看 `busy-clawd-for-codex@clawd-pets` 的两条命令。确认信任后，新的本地会话或下一次提交消息会启动浮窗。启动器丢弃钩子输入，在本机读取近期会话记录。若已有实例，启动器会复用它。
+
+桌宠沿输入框上沿排列。主 Clawd 默认靠右，多个主角从两端向内排列。Persistent 的计时框出现时，小助手会利用它两侧的空位，框中央仍可点按。已完成的对话向上滚动时，如果右侧能放下所有桌宠，「回到底部」箭头出现和消失都不会让桌宠换边。问答卡展开时，桌宠升到卡片上方。点按 Clawd 或小助手可以挥手，右键打开菜单。Mac 也可点按菜单栏图标，Windows 可右键系统托盘图标。
+
+**Windows 实时贴靠** 默认开启。右键查看「输入框上沿」的状态。选择大小只会改变桌宠的绘制倍率，脚底仍沿着输入框排列。窗口跨屏或显示缩放改变后会重新测量。倍率和布局选项保存在 `%APPDATA%\Busy Clawd for Codex\desktop.json`。如果长期显示「未找到输入框」，请确认正在前台打开本地对话。系统无法提供控件边界时可选择下方的估算布局。
 
 **首次使用实时定位**时，macOS 27.3 及以上可在桌宠菜单中选择「仅请求 ChatGPT 定位权限…」。在 System Settings → Privacy & Security → System & App Protection Override 中，为 Busy Clawd for Codex 选择 ChatGPT。可用「在访达中显示 Busy Clawd for Codex」找到当前运行的应用。旧系统可在「授权辅助功能…」后前往系统设置的「隐私与安全性 → 辅助功能」。授权由你手动完成，无需录屏权限。更新后若系统要求确认，请选择当前版本的 Busy Clawd for Codex.app。
 
@@ -30,9 +36,9 @@ codex plugin add busy-clawd-for-codex@clawd-pets
 - **锁定当前会话** 优先于并行显示，锁定期间只显示此刻选中的一组。默认优先选择最近提交了消息且仍在工作的会话。仅切换聊天标签不会产生提交事件。取消锁定后恢复原来的显示模式。
 - **大小** 可选 1×、1.5×、2×、3× 或 4×。优先保留选定倍率，空间紧时先调整站位和外侧留白。两侧都放不下时统一缩小，空间恢复后回到选定倍率。无中央控件时可用整条输入框上沿。
 - **实时跟随输入框** 优先跟踪整个输入框，包含编辑区、附件和底栏。菜单显示「实时贴靠」表示当前有实测边界。输入法或页面重排导致暂时失去控件时，菜单显示「保持上次实测位置」。输入框边界恢复后自动跟上。切换前台窗口或桌面时会清除旧窗口的测量结果。
-- **等待授权** 表示系统尚未允许读取控件边界。首次定位时若没有可用边界，菜单显示「未找到输入框」。这两种情况和手动关闭实时跟随时均采用窗口估算。此时可用「估算布局 · 右侧分栏」近似对半分栏，或用「估算布局 · 双排输入框」适配展开状态。非标准分栏、缩放、多行文本或不同高度的卡片仍可能偏移。
-- **显示范围** 限于当前空间里位于前台的 Codex 窗口。切走、切换桌面或最小化时会收起，并保留菜单栏入口。
-- **退出 Busy Clawd for Codex** 后，当前会话的后续消息不会重新启动它。下次新建会话时恢复。想要长期停用，可禁用两条钩子并退出浮窗。
+- **等待授权** 在 Mac 上表示系统尚未允许读取控件边界。首次定位时若没有可用边界，菜单显示「未找到输入框」。这两种情况和手动关闭实时跟随时均采用窗口估算。此时可用「估算布局 · 右侧分栏」近似对半分栏，或用「估算布局 · 双排输入框」适配展开状态。非标准分栏、缩放、多行文本或不同高度的卡片仍可能偏移。
+- **显示范围** 限于当前空间里位于前台的 Codex 窗口。切走、切换桌面或最小化时会收起，并保留菜单栏或系统托盘入口。
+- **退出 Busy Clawd for Codex** 后，当前会话的后续消息不会重新启动它。插件在下次新建会话时恢复。Windows 双击版可再次双击启动。想要长期停用，可禁用两条钩子并退出浮窗。
 
 ## 数据范围
 
@@ -40,19 +46,21 @@ codex plugin add busy-clawd-for-codex@clawd-pets
 
 插件通过客户端记录的通知类型识别子代理来信。后台命令的进程编号仅用于在内存中配对启动和结束事件，多个命令共用一个小终端。插件不会把进程编号、命令输出或来信内容传给浮窗。
 
-两个钩子分别为 `SessionStart` 和 `UserPromptSubmit`。插件读取本机 `$CODEX_HOME/sessions` 下最近的 JSONL，其中可能包含对话、源码和命令输出。通过本机一次性 Unix 套接字向浮窗发送动作类别、临时编号和绘制所需的状态，包括是否有待答问题。会话锁定只保留在进程内。服饰和布局偏好保存在本机。macOS 原生宿主无法启动时不会自动弹出其他窗口。
+两个钩子分别为 `SessionStart` 和 `UserPromptSubmit`。插件读取本机 `$CODEX_HOME/sessions` 下最近的 JSONL，其中可能包含对话、源码和命令输出。Mac 通过本机一次性 Unix 套接字、Windows 通过父子进程管道向浮窗发送动作类别、临时编号和绘制所需的状态，包括是否有待答问题。会话锁定只保留在进程内。服饰和布局偏好保存在本机。macOS 原生宿主无法启动时不会自动弹出其他窗口。
 
-并行显示时，Mac 版以只读方式查询本机 `$CODEX_HOME/state_5.sqlite` 的 `thread_read_receipts` 和 `threads`，只用对话与轮次编号、未读状态、会话类型、归档状态和更新时间。插件不会替你标记已读。插件数据目录中的空文件 `parallel-since` 以修改时间记录首次启用时间，供重启后恢复未读状态，不导入此前积累的历史提醒。若旧版客户端或 Node 环境不提供回执，只显示可从会话日志确认的活动。运行中暂时读不到数据库时保留上次可用的未读状态。
+并行显示时，两种浮窗都以只读方式查询本机 `$CODEX_HOME/state_5.sqlite` 的 `thread_read_receipts` 和 `threads`，只用对话与轮次编号、未读状态、会话类型、归档状态和更新时间。插件不会替你标记已读。插件数据目录中的空文件 `parallel-since` 以修改时间记录首次启用时间，供重启后恢复未读状态，不导入此前积累的历史提醒。若旧版客户端或 Node 环境不提供回执，只显示可从会话日志确认的活动。运行中暂时读不到数据库时保留上次可用的未读状态。
 
-光环优先使用本轮 `turn_context.effort`。如果近期日志没有记录本轮模式，Mac 浮窗会按对话编号只读查询 `threads.reasoning_effort`。只向绘制层传递是否为 Persistent，无法确定时不显示光环。
+光环优先使用本轮 `turn_context.effort`。如果近期日志没有记录本轮模式，浮窗会按对话编号只读查询 `threads.reasoning_effort`。只向绘制层传递是否为 Persistent，无法确定时不显示光环。
 
-定位仅对前台 `com.openai.codex` 使用辅助功能接口，查询焦点所在控件、控件类型、父级关系、位置和大小。定位代码不读取输入值、选区或窗口标题，不截图，不模拟按键或点击。辅助功能权限由用户在系统设置中管理。插件状态文件 `crew.json` 仅报告进程、动作、显示和定位状态、主角与助手数量、光环数量、打盹数量、未读数量，不写入会话编号、消息内容或控件坐标。
+定位仅针对前台 Codex 窗口。Mac 使用辅助功能接口，Windows 使用 UI Automation 查询编辑区及相邻控件的类型、层级、可见性和边界。定位代码不读取输入值、选区或窗口标题，不截图，不模拟按键或点击。辅助功能权限由用户在系统设置中管理。插件状态文件 `crew.json` 仅报告进程、动作、显示和定位状态、主角与助手数量、光环数量、打盹数量、未读数量，不写入会话编号、消息内容或控件坐标。
 
-普通工具调用或命令未结束时，桌面插件最多保留 30 分钟静默状态。Persistent 的 `clock.sleep` 按调用时间和 `duration_ms` 计算等待期限，最长 12 小时。重启时，Mac 插件会在最近 12 小时内最多 48 份近期日志中检查等待状态，较旧日志只检查末尾 64 KiB 与必要的会话头。缺少模式、计时或结束记录时，桌宠的判断可能和客户端有出入。普通助手仍在静默两分钟后退出。云端会话、没有本地日志的工作、已离开 Codex 的远程作业不能可靠追踪。浮窗独立于内置 Pets，不会切换原生宠物。
+普通工具调用或命令未结束时，桌面插件最多保留 30 分钟静默状态。Persistent 的 `clock.sleep` 按调用时间和 `duration_ms` 计算等待期限，最长 12 小时。重启时，桌面插件会在最近 12 小时内最多 48 份近期日志中检查等待状态，较旧日志只检查末尾 64 KiB 与必要的会话头。缺少模式、计时或结束记录时，桌宠的判断可能和客户端有出入。普通助手仍在静默两分钟后退出。云端会话、没有本地日志的工作、已离开 Codex 的远程作业不能可靠追踪。浮窗独立于内置 Pets，不会切换原生宠物。
 
 ## 从本地源码更新
 
-在本仓库根目录运行以下命令。首次可从配置本地市场开始，已配置时跳过该行。修改代码后同步递增清单与 npm 包版本，以便区分已安装的缓存版本。
+Windows 开发时在仓库根目录运行 `npm ci` 和 `npm run setup:windows`。修改代码后执行 `npm run build`、`npm run check`、`npm test` 和 `node scripts/windows-check.mjs`。更新依赖前请先退出正在使用该目录的浮窗。
+
+Mac 开发时在本仓库根目录运行以下命令。首次可从配置本地市场开始，已配置时跳过该行。修改代码后同步递增清单与 npm 包版本，以便区分已安装的缓存版本。
 
 ```sh
 npm ci --ignore-scripts

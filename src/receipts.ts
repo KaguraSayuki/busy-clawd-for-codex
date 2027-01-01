@@ -35,7 +35,7 @@ export function persistentReader(home: string) {
   }
 }
 
-// Only the Mac worker needs this. Older Node installations and Codex profiles
+// Both desktop hosts use this. Older Node installations and Codex profiles
 // without read receipts can still show running desks. Never change read state.
 export function receiptReader(home: string, data: string) {
   const file = join(home, 'state_5.sqlite')
