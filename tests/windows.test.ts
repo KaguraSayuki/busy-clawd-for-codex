@@ -1,7 +1,25 @@
 import {test} from 'node:test'
+import {createRequire} from 'node:module'
 import assert from 'node:assert/strict'
 import {Attachment, estimate, layout, measure, preferences, zoomLevels, type Sample, type Target} from '../src/windows-composer'
 import {arrange} from '../src/stage'
+
+test('Windows visibility resends just the latest snapshot once per transition',()=>{
+  const activity=createRequire(import.meta.url)('../plugins/busy-clawd-for-codex/runtime/windows/activity.cjs')
+  const log:[number,boolean][]=[]
+  const feed=activity((state:{id:number},hidden:boolean)=>log.push([state.id,hidden]))
+  feed.setVisible(false)
+  feed.update({id:1})
+  feed.setVisible(true)
+  for(let i=0;i<20;i++)feed.setVisible(true)
+  feed.setVisible(false)
+  feed.setVisible(false)
+  feed.update({id:2})
+  feed.update({id:3})
+  feed.setVisible(true)
+  feed.update({id:4})
+  assert.deepEqual(log,[[1,true],[1,false],[1,true],[2,true],[3,true],[3,false],[4,false]])
+})
 
 // Same input column, attachment and timer cases as verifyGeometry() in native/Composer.swift.
 const window={x:0,y:0,width:2056,height:1290}

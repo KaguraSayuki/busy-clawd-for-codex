@@ -29,7 +29,19 @@ export type Spent = { how: string; isAtDesk: boolean; from: number; until?: numb
  * this think, if it lasts. `spent` is there while the account is out of usage. `copy` says how many times he was loaded
  * afresh, once he was. An older version may have left them out.
  */
+/** Structural hints only. Paths, prompts, tool arguments and exact token counts stay in the watcher. */
+export type Focus = 'book' | 'lens' | 'drawer' | 'photo' | 'globe' | 'cursor' | 'tailor' | 'note' | 'bind'
+/** A local animation sequence and up to four ports. No raw tool or call IDs. */
+export type McpSignal = {id:number; state:'running' | 'completed' | 'failed'; count:number}
 export type Activity = {
+  focus?: Focus
+  mcp?: McpSignal
+  stack?: 1 | 2 | 3
+  waiting?: boolean
+  timer?: { from: number; until: number }
+  finished?: readonly number[]
+  recovered?: number
+  wake?: number
   act: Act
   task: OwnWork | null
   computer: number
@@ -52,7 +64,7 @@ export type Activity = {
 
 /** A seat is a process-local animation identity, never a Codex thread ID. */
 export type Desk = Activity & { seat: number; unread?: boolean }
-export type Doing = Activity & { desks?: readonly Desk[] }
+export type Doing = Activity & { desks?: readonly Desk[]; readSeats?: readonly number[] }
 
 /** What someone has on: a thing in each slot, by the name it has in `wardrobe.ts`, or nothing in it. */
 export type Look = { hat?: string; clothes?: string; accessory?: string }

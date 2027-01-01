@@ -97,6 +97,115 @@ var CommandResults = class {
   }
 };
 
+// src/mcp.ts
+var object = (v) => v && typeof v === "object" ? v : {};
+var MAX_CALLS = 128;
+var PORTS = 4;
+var RESULT_MS = 3200;
+function outcome2(item) {
+  const status2 = typeof item.status === "string" ? item.status.toLowerCase() : "";
+  if (/cancel|abort|stop|interrupt|declin|denied|reject|timeout|timed_out/.test(status2)) return "unknown";
+  const result = object(item.result), inner = object(result.Ok ?? result.ok);
+  if (status2 === "failed" || status2 === "error" || item.error != null || result.Err != null || result.err != null || [item, result, inner].some((o) => o.isError === true || o.is_error === true)) return "failed";
+  if (status2 === "completed" || status2 === "succeeded" || result.Ok != null || result.ok != null) return "completed";
+  return "unknown";
+}
+function elapsed(item) {
+  const d = object(item.duration);
+  const { secs, nanos } = d;
+  if (typeof secs === "number" && Number.isSafeInteger(secs) && secs >= 0 && typeof nanos === "number" && Number.isInteger(nanos) && nanos >= 0 && nanos < 1e9)
+    return secs * 1e3 + nanos / 1e6;
+  const ms = item.duration_ms ?? item.durationMs;
+  return typeof ms === "number" && Number.isFinite(ms) && ms > 0 ? ms : 0;
+}
+var McpCalls = class {
+  live = /* @__PURE__ */ new Map();
+  closed = /* @__PURE__ */ new Set();
+  assigned = /* @__PURE__ */ new Map();
+  history = [];
+  result;
+  peak = 0;
+  pulse;
+  until = 0;
+  get pending() {
+    return this.live.size > 0;
+  }
+  // Some end records carry just a call ID. Remember only the resolved
+  // action, so a cursor/read/etc. echo cannot become an unrelated cable.
+  action(id, act, focus) {
+    if (!focus) return this.assigned.get(id);
+    const action = { act, focus };
+    if (id) {
+      this.output(id);
+      if (this.assigned.size >= MAX_CALLS) this.assigned.delete(this.assigned.keys().next().value);
+      this.assigned.set(id, action);
+    }
+    return action;
+  }
+  begin(id, at, next) {
+    if (!id || this.live.has(id) || this.closed.has(id) || this.live.size >= MAX_CALLS) return false;
+    if (!this.pending) {
+      this.result = void 0;
+      this.peak = 0;
+    }
+    this.live.set(id, at);
+    this.peak = Math.max(this.peak, Math.min(this.live.size, PORTS));
+    this.pulse = { id: next(), state: "running", count: Math.min(this.live.size, PORTS) };
+    return true;
+  }
+  // An untyped function output can end a wait, but cannot certify success.
+  output(id) {
+    if (!this.live.delete(id)) return;
+    if (this.result !== "failed") this.result = "unknown";
+    if (!this.pending) this.pulse = void 0;
+    else if (this.pulse) this.pulse = { ...this.pulse, count: Math.min(this.live.size, PORTS) };
+  }
+  end(id, item, at, next) {
+    if (id && this.closed.has(id)) return false;
+    if (id) {
+      if (this.closed.size === MAX_CALLS) this.closed.delete(this.closed.values().next().value);
+      this.closed.add(id);
+    }
+    const start = this.live.get(id) ?? at - elapsed(item);
+    const result = outcome2(item);
+    const tracked = this.live.delete(id);
+    let count = tracked ? this.peak : 1;
+    let combined = tracked ? this.result : void 0;
+    const span = { start, end: at, result };
+    if (start < at - 1) {
+      const overlap = this.history.filter((s) => s.end > start + 1 && s.start < at - 1);
+      overlap.push(span);
+      for (const point of overlap) {
+        const t = Math.max(start, point.start);
+        const n = overlap.filter((s) => s.start <= t && s.end > t + 1).length;
+        count = Math.max(count, Math.min(PORTS, n));
+        if (point.result === "failed") combined = "failed";
+        else if (point.result === "unknown" && combined !== "failed") combined = "unknown";
+      }
+      this.history = [...this.history.slice(-31), span];
+    }
+    if (result === "failed" || combined === "failed") combined = "failed";
+    else if (result === "unknown" || combined === "unknown") combined = "unknown";
+    else combined = "completed";
+    if (this.pending) {
+      this.peak = Math.max(this.peak, count);
+      if (this.result !== "failed" && (combined !== "completed" || !this.result)) this.result = combined;
+      this.pulse = { id: next(), state: "running", count: Math.min(this.live.size, PORTS) };
+    } else {
+      this.until = at + RESULT_MS;
+      this.pulse = combined === "unknown" ? void 0 : { id: next(), state: combined, count };
+    }
+    return true;
+  }
+  expire(now, limit, cold) {
+    for (const [id, at] of this.live) if (now - at >= limit) this.output(id);
+    if (!this.pending && (cold || now >= this.until)) this.pulse = void 0;
+  }
+  get signal() {
+    return this.pulse;
+  }
+};
+
 // src/events.ts
 var POLL = 350;
 var STALE = 10 * 6e4;
@@ -125,6 +234,18 @@ function tool(name, namespace) {
   if (/read|search|list_|get_|find_|view_|grep|glob|ImageView/.test(name)) return "read";
   return "command";
 }
+function focusFor(name, namespace) {
+  if (/cua_repl/.test(str(namespace)) || /cua_repl|browser/.test(name)) return "cursor";
+  if (/web[_.]+(search|run|fetch)|image_query|literature_search/.test(name)) return "globe";
+  if (/apply_patch|edit_file|write_file|create_file|FileChange/.test(name)) return "tailor";
+  if (/view_image|ImageView/.test(name)) return "photo";
+  if (/list_(files|dir)|glob/.test(name)) return "drawer";
+  if (/search|grep|find_files/.test(name)) return "lens";
+  if (/read_file/.test(name)) return "book";
+  if (name === "send_message_to_user_async") return "note";
+}
+var phaseOf = (phase) => phase === "commentary" ? "note" : phase === "final_answer" ? "bind" : void 0;
+var waitingTool = (name) => /^(?:.*__)?wait_agent(s)?$/.test(name);
 function subagentNotice(p) {
   const kinds = fields(p.internal_chat_message_metadata_passthrough).content_item_kinds;
   return Array.isArray(kinds) && kinds.includes("multi_agent.subagent_notification");
@@ -149,7 +270,7 @@ function clockSleep(p, at, now) {
   const id = str(p.call_id);
   const duration = parse(str(p.arguments)).duration_ms;
   if (id && typeof duration === "number" && Number.isInteger(duration) && duration >= 5e3 && duration <= MAX_SLEEP && at + duration > now) {
-    return { id, until: at + duration };
+    return { id, from: at, until: at + duration };
   }
 }
 function react(t, kind, mini, at, now, nextEvent) {
@@ -160,6 +281,9 @@ function compact(t, done, at, now, nextEvent) {
   if (t.compactAt && (at < t.compactAt || t.compacted && at - t.compactAt < 1500)) return;
   t.compactAt = at;
   t.compacted = done;
+  delete t.mcp;
+  delete t.focus;
+  if (done) delete t.stack;
   t.latest = Math.max(t.latest, at);
   t.activity = at;
   t.active = true;
@@ -187,7 +311,10 @@ function consume(t, record, now, nextEvent) {
     "agent_reasoning"
   ].includes(kind))) delete t.sleep;
   if (now - time > STALE && !sleep) return;
-  if (woke) t.activity = time;
+  if (woke) {
+    t.activity = time;
+    if (now - time < 2e3) t.wake = nextEvent();
+  }
   if (record.type === "turn_context") {
     const turn = str(p.turn_id);
     if (turn && t.turnID && turn !== t.turnID) return;
@@ -201,6 +328,11 @@ function consume(t, record, now, nextEvent) {
   t.latest = Math.max(t.latest, time);
   const clearCalls = () => {
     t.openCalls.clear();
+    delete t.mcp;
+    delete t.waits;
+    delete t.retrying;
+    delete t.recovered;
+    delete t.wake;
     delete t.question;
     delete t.foreground;
     delete t.jobs;
@@ -214,6 +346,7 @@ function consume(t, record, now, nextEvent) {
   const show = (act, duration = 0) => {
     delete t.sleep;
     t.activity = time;
+    if (act !== "done" || t.focus !== "bind") delete t.focus;
     t.act = act;
     t.until = duration ? time + duration : 0;
     t.active = !["idle", "pause", "done", "lost", "spent"].includes(act);
@@ -226,11 +359,33 @@ function consume(t, record, now, nextEvent) {
   if (sleep) {
     show("think");
     t.sleep = sleep;
+    delete t.mcp;
     return;
   }
-  const work = (act, finished = false) => {
+  const work = (act, finished = false, focus) => {
     if (act !== "team") t.task = act;
     show(act, finished ? 1800 : 0);
+    if (focus) t.focus = focus;
+    if (t.retrying) {
+      delete t.retrying;
+      if (now - time < 2e3) t.recovered = nextEvent();
+    }
+  };
+  const useTool = (name, namespace, done = false) => work(tool(name, namespace), done, focusFor(name, namespace));
+  const mcp = (id, name, server, done = false, item = {}) => {
+    if (p.turn_id && t.turnID && p.turn_id !== t.turnID) return;
+    if (done && id) t.openCalls.delete(id);
+    if (done && (!t.active && t.act !== "idle" || t.act === "compact" && !t.compacted)) return;
+    const calls = t.mcp ??= new McpCalls();
+    const act = tool(name, server);
+    const assigned = calls.action(id, act, focusFor(name, server));
+    if (assigned) return work(assigned.act, done, assigned.focus);
+    if (done ? calls.end(id, item, time, nextEvent) : !id || calls.begin(id, time, nextEvent)) work(act, done);
+  };
+  const wait = (id, done) => {
+    if (!id) return;
+    if (done) t.waits?.delete(id);
+    else if ((t.waits?.size ?? 0) < 64) (t.waits ??= /* @__PURE__ */ new Set()).add(id);
   };
   const reasoning = () => {
     if (t.until > time && (t.act === "compact" || t.act === t.task)) return;
@@ -270,7 +425,7 @@ function consume(t, record, now, nextEvent) {
     if (!id || status2 === "interacted") return;
     const cut = /fail|errored/.test(status2) ? "failed" : /shutdown|abort|closed|stopped/.test(status2) ? "stopped" : void 0;
     if (t.agents.size >= 64) t.agents.delete(t.agents.keys().next().value ?? "");
-    t.agents.set(id, { active: /^(started|running|pending_init|pendinginit|resumed|in_progress)$/.test(status2), at: time, ...cut && { cut } });
+    t.agents.set(id, { active: /^(started|running|pending_init|pendinginit|resumed|in_progress)$/.test(status2), at: time, ...cut && { cut }, ...status2 === "completed" && { finished: true } });
   };
   const send = (way, target) => {
     if (now - time < 2500) t.mail = [...t.mail.slice(-3), { id: nextEvent(), way, ...target && { target } }];
@@ -282,7 +437,7 @@ function consume(t, record, now, nextEvent) {
   if (record.type === "response_item") {
     switch (kind) {
       case "message":
-        if (p.role === "assistant") work("reply");
+        if (p.role === "assistant") work("reply", false, phaseOf(p.phase));
         else if (p.role === "user") {
           if (subagentNotice(p)) {
             if (t.active) {
@@ -302,22 +457,29 @@ function consume(t, record, now, nextEvent) {
         send("in");
         break;
       case "web_search_call":
-        work("web", true);
+        work("web", true, "globe");
         break;
       case "function_call":
       case "custom_tool_call": {
         const id = str(p.call_id);
         const name = str(p.name);
         if (id && t.openCalls.size < 128) t.openCalls.set(id, ["exec", "wait", "exec_command", "write_stdin"].includes(name));
+        if (str(p.namespace).startsWith("mcp__") || name.startsWith("mcp__")) {
+          mcp(id, name, p.namespace);
+          break;
+        }
         if (name === "request_user_input_async") t.question = "async";
         else if (name === "request_user_input" && id) t.question = id;
         const nested = name === "exec" ? /\btools\.([\w]+)/.exec(str(p.input))?.[1] : void 0;
-        work(tool(nested ?? name, p.namespace));
+        if (waitingTool(nested ?? name)) wait(id, false);
+        useTool(nested ?? name, p.namespace);
         break;
       }
       case "function_call_output":
       case "custom_tool_call_output": {
         const id = str(p.call_id);
+        wait(id, true);
+        t.mcp?.output(id);
         if (t.question && t.question !== "async" && t.question === id) delete t.question;
         const exec = t.openCalls.get(id);
         if (t.openCalls.delete(id) && t.active) t.activity = time;
@@ -349,6 +511,7 @@ function consume(t, record, now, nextEvent) {
       t.turn = time;
       t.turnID = str(p.turn_id);
       t.task = null;
+      delete t.stack;
       t.computer = (t.computer + 1) % 5;
       t.mail = [];
       clearCalls();
@@ -365,7 +528,7 @@ function consume(t, record, now, nextEvent) {
       show("ponder");
       break;
     case "agent_message":
-      work("reply");
+      work("reply", false, phaseOf(p.phase));
       break;
     case "agent_reasoning":
       reasoning();
@@ -380,6 +543,7 @@ function consume(t, record, now, nextEvent) {
       show("pause", 15e3);
       break;
     case "stream_error":
+      t.retrying = true;
       show("stuck", 15e3);
       break;
     case "error": {
@@ -394,6 +558,12 @@ function consume(t, record, now, nextEvent) {
       break;
     }
     case "token_count": {
+      const info = fields(p.info);
+      const used = fields(info.last_token_usage).total_tokens, window = info.model_context_window;
+      if (typeof used === "number" && Number.isSafeInteger(used) && used >= 0 && typeof window === "number" && Number.isSafeInteger(window) && window > 0) {
+        const ratio = used / window;
+        t.stack = ratio >= 0.9 ? 3 : ratio >= 0.75 ? 2 : ratio >= 0.5 ? 1 : void 0;
+      }
       const limits = fields(p.rate_limits);
       const until = Math.max(...[limits.primary, limits.secondary].map(fields).filter((w) => w.used_percent === 100 && typeof w.resets_at === "number").map((w) => Number(w.resets_at) * 1e3));
       if (until > now && Number.isFinite(until)) {
@@ -410,27 +580,35 @@ function consume(t, record, now, nextEvent) {
       if (!finishCommand(p)) work("command", true);
       break;
     case "patch_apply_begin":
-      work("code");
+      work("code", false, "tailor");
       break;
     case "patch_apply_end":
-      work("code", true);
+      work("code", true, "tailor");
       break;
     case "web_search_begin":
-      work("web");
+      work("web", false, "globe");
       break;
     case "web_search_end":
-      work("web", true);
+      work("web", true, "globe");
       break;
     case "mcp_tool_call_begin":
-      work(tool(str(fields(p.invocation).tool), fields(p.invocation).server));
+    case "mcp_tool_call_end": {
+      const invocation = fields(p.invocation);
+      mcp(str(p.call_id) || str(p.id), str(invocation.tool ?? p.tool), invocation.server ?? p.server, kind === "mcp_tool_call_end", p);
       break;
+    }
     case "collab_agent_spawn_end":
       agent(str(p.new_agent_id), str(p.status) || "started");
       break;
     case "collab_close_end":
       agent(str(p.receiver_thread_id), "closed");
       break;
+    case "collab_waiting_begin":
+      wait(str(p.call_id) || "collab", false);
+      work("team");
+      break;
     case "collab_waiting_end":
+      wait(str(p.call_id) || "collab", true);
       for (const [id, status2] of Object.entries(fields(p.statuses))) agent(id, str(status2) || Object.keys(fields(status2))[0] || "");
       break;
     case "item_started":
@@ -447,10 +625,11 @@ function consume(t, record, now, nextEvent) {
           if (t.active) reasoning();
           break;
         case "Extension":
-          if (str(item.kind).startsWith("web.")) work("web", done);
+          if (str(item.kind).startsWith("web.")) work("web", done, "globe");
           break;
         case "CollabAgentToolCall": {
           const tool2 = str(item.tool);
+          if (waitingTool(tool2) || tool2 === "wait") wait(str(item.call_id) || str(item.id) || "collab", done);
           const states = fields(item.agents_states);
           const receivers = new Set(Object.keys(states));
           if (Array.isArray(item.receiver_thread_ids)) {
@@ -488,26 +667,33 @@ function consume(t, record, now, nextEvent) {
           if (!done || item.status === "in_progress" || item.status === "inProgress") {
             t.foreground = true;
           } else if (finishCommand(item)) break;
-          work(read ? "read" : "command", done);
+          const focus = parts.some((c) => fields(c).type === "search") ? "lens" : parts.some((c) => fields(c).type === "list_files") ? "drawer" : "book";
+          work(read ? "read" : "command", done, read ? focus : void 0);
           break;
         }
         case "WebSearch":
-          work("web", done);
+          work("web", done, "globe");
           break;
         case "FileChange":
-          work("code", done);
+          work("code", done, "tailor");
           break;
         case "ImageView":
-          work("read", done);
+          work("read", done, "photo");
           break;
         case "McpToolCall":
-          work(tool(str(item.tool), item.server), done);
+          mcp(
+            str(item.id) || str(item.call_id),
+            str(item.tool),
+            item.server,
+            done && item.status !== "in_progress" && item.status !== "inProgress",
+            item
+          );
           break;
         case "ContextCompaction":
           compact(t, done, time, now, nextEvent);
           break;
         case "AgentMessage":
-          work("reply");
+          work("reply", false, phaseOf(item.phase));
           break;
       }
       break;
@@ -535,7 +721,7 @@ function discover(dir, since, depth = 0, out = []) {
   return out;
 }
 function pending(t) {
-  return t.active && (!!t.sleep || t.openCalls.size > 0 || !!t.foreground || !!t.jobs);
+  return t.active && (!!t.sleep || !!t.mcp?.pending || t.openCalls.size > 0 || !!t.foreground || !!t.jobs);
 }
 function fresh(t, now, limit) {
   if (t.sleep) return t.active && now < t.sleep.until;
@@ -622,7 +808,7 @@ function crew(root, children, now, limit) {
     const event = agents.get(child.id);
     if (event && !event.active && event.at >= child.activity) continue;
     const active = fresh(child, now, limit);
-    agents.set(child.id, { active, at: child.activity, ...child.cut && { cut: child.cut } });
+    agents.set(child.id, { active, at: child.activity, ...child.cut && { cut: child.cut }, ...child.act === "done" && !child.cut && { finished: true } });
     if (active) lastWork = Math.max(lastWork, child.activity);
   }
   const live = root.active || (root.act === "idle" || root.act === "done") && !!lastWork;
@@ -673,6 +859,7 @@ function watch(options, emit) {
   const tracks = /* @__PURE__ */ new Map();
   const ids = /* @__PURE__ */ new Map();
   const seats = /* @__PURE__ */ new Map();
+  const unreadAt = /* @__PURE__ */ new Map();
   let nextSeat = 0;
   let born = 0, sequence = 0, lastScan = 0, previous = "", current = "";
   const nextEvent = () => ++sequence;
@@ -711,6 +898,7 @@ function watch(options, emit) {
           tracks.delete(path);
           continue;
         }
+        t.mcp?.expire(now, limit, !previous);
         if (t.reactions) {
           if (!previous) delete t.reactions;
           else t.reactions = t.reactions.filter((event) => now - event.at < SHELL_RESULT_MS);
@@ -762,10 +950,11 @@ function watch(options, emit) {
         act = "idle";
       }
       if (!previous) root.mail = [];
-      const helpers = [];
+      const helpers = [], finished = [];
       const tiny = [];
       const cut = [];
       for (const [key3, agent] of agents) {
+        if (agent.finished && now - agent.at < 2500) finished.push(number(key3));
         if (!agent.active && !agent.cut) continue;
         const id = number(key3);
         if (agent.cut) cut.push({ id, how: agent.cut });
@@ -785,6 +974,14 @@ function watch(options, emit) {
         computer: root.computer,
         born,
         ...isPersistent && { persistent: true },
+        ...act === "sleep" && root.sleep && { timer: { from: root.sleep.from, until: root.sleep.until } },
+        ...isPersistent && root.wake && { wake: root.wake },
+        ...root.recovered && { recovered: root.recovered },
+        ...root.waits?.size && { waiting: true },
+        ...root.active && root.mcp?.signal && { mcp: root.mcp.signal },
+        ...root.focus && act === root.act && { focus: root.focus },
+        ...root.stack && root.active && { stack: root.stack },
+        ...finished.length && { finished },
         helpers: helpers.sort((a, b) => a - b),
         cut,
         tiny,
@@ -819,11 +1016,23 @@ function watch(options, emit) {
         const root = ranked.find((c) => c.root.id === id)?.root;
         add(id, { ...idle(), ...persistent(id, root, receipt.published) && { persistent: true } }, true, false);
       }
+      const readSeats = [];
+      if (!pinned && receipts) for (const [id, published] of unreadAt) {
+        const receipt = receipts.get(id), seat = seats.get(id)?.seat;
+        const desk = desks.get(id);
+        if (seat && receipt?.unread === false && receipt.published === published && (!desk || desk.act === "done" || desk.act === "idle")) readSeats.push(seat);
+      }
+      if (readSeats.length) doing.readSeats = readSeats;
+      unreadAt.clear();
+      if (!pinned && receipts) for (const [id, desk] of desks) {
+        const receipt = receipts.get(id);
+        if (desk.unread && receipt?.unread) unreadAt.set(id, receipt.published);
+      }
       for (const id of seats.keys()) if (!desks.has(id)) seats.delete(id);
       if (!pinned) doing.desks = [...desks.values()].sort((a, b) => a.seat - b.seat);
       else if (desks.has(pinned)) doing.desks = [desks.get(pinned)];
       if (!doing.desks?.length) delete doing.persistent;
-    }
+    } else unreadAt.clear();
     const key2 = JSON.stringify(doing);
     if (previous !== key2) {
       previous = key2;
@@ -944,6 +1153,17 @@ function receiptReader(home2, data2) {
       for (const row of rows) {
         if (typeof row.thread_id === "string" && typeof row.published === "string") {
           current.set(row.thread_id, { published: row.published, unread: row.unread === 1 });
+        }
+      }
+      if (snapshot) {
+        const receipt = db.prepare(`
+          SELECT r.last_published_turn AS published FROM thread_read_receipts AS r
+          JOIN threads AS t ON t.id=r.thread_id
+          WHERE r.thread_id=? AND r.first_unread_turn IS NULL
+            AND t.archived=0 AND t.thread_source='user'`);
+        for (const [id, old] of snapshot) if (old.unread && !current.has(id)) {
+          const row = receipt.get(id);
+          if (row?.published === old.published) current.set(id, { published: old.published, unread: false });
         }
       }
       snapshot = current;

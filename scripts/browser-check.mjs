@@ -1,5 +1,7 @@
 import { chromium } from 'playwright-core'
 import { pathToFileURL } from 'node:url'
+import { readFileSync } from 'node:fs'
+import frames from './windows-frames.cjs'
 import assert from 'node:assert/strict'
 const browser=await chromium.launch({channel:'chrome',headless:true})
 try{
@@ -47,6 +49,7 @@ try{
   await mac.addInitScript(()=>{
     window.webkit={messageHandlers:{busy:{postMessage:msg=>{
       if(msg.prefs)window.savedCharacter=JSON.parse(msg.prefs).character
+      if(msg.hits)window.lastDesk=msg
     }}}}
   })
   await mac.goto(pathToFileURL('plugins/busy-clawd-for-codex/runtime/index.html').href)
@@ -96,4 +99,81 @@ try{
   if(process.argv[4])await mac.screenshot({path:process.argv[4],omitBackground:true})
   assert.deepEqual(errors,[])
   console.log('Mac wardrobe switched between Clawd, Blue cloud and Peach cloud with distinct rendered colours.')
+  const motion=()=>mac.getByRole('button',{name:'动作',exact:true}).click({timeout:3000})
+  const fold=mac.locator('details').filter({hasText:'Clawd 的桌边动作'})
+  await motion()
+  assert.equal(await fold.locator('input:checked').count(),26)
+  await fold.locator('summary').click()
+  assert.equal(await fold.getByLabel('MCP 接线员',{exact:true}).isChecked(),true)
+  await fold.getByLabel('鼠标拔河',{exact:true}).uncheck()
+  await mac.reload()
+  await mac.evaluate(()=>window.showSettings(true))
+  await motion()
+  assert.equal(await fold.locator('input:checked').count(),25)
+  assert.equal(await fold.getByLabel('鼠标拔河',{exact:true}).isChecked(),false)
+  await fold.locator('summary').click()
+  await fold.getByLabel('鼠标拔河',{exact:true}).check()
+  await mac.emulateMedia({reducedMotion:'no-preference'})
+  const counts=await mac.evaluate(()=>{
+    const working={act:'web',focus:'cursor',task:'web',computer:1,helpers:[],born:0,seat:1}
+    const other={act:'idle',task:null,computer:0,helpers:[],born:0,seat:2,unread:true}
+    const send=(desks,readSeats)=>{
+      window.updateDoing({...working,desks,readSeats})
+      return window.lastDesk.mains
+    }
+    window.showSettings(false)
+    window.resizeCrew({width:736,height:96,gap:176,zoom:1.5})
+    const result=[send([working,other]),send([working]),send([working,other]),send([working],[2]),send([working])]
+    const canvas=document.getElementById('actor')
+    // The monitor rises behind the existing red dot. Require an unbroken
+    // handoff to the candy and both pointers within the 16-frame move.
+    let candy=true, cursor=false
+    for(let i=0;i<12;i++){
+      const data=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data
+      const colors=new Set()
+      for(let j=0;j<data.length;j+=4)if(data[j+3])colors.add((data[j]<<16)+(data[j+1]<<8)+data[j+2])
+      candy &&= colors.has(0xff4d52)
+      cursor ||= colors.has(0x70b8f6) && colors.has(0xf4f1ea) && colors.has(0xf2bd4b)
+      if(cursor)break
+      send([working])
+    }
+    return {result,candy,cursor}
+  })
+  assert.deepEqual(counts,{result:[2,1,2,2,2],candy:true,cursor:true})
+  await mac.waitForFunction(()=>window.lastDesk?.mains===1,undefined,{timeout:3000})
+  assert.deepEqual(errors,[])
+  const mcp=await mac.evaluate(()=>{
+    const state={act:'command',task:'command',persistent:true,computer:4,helpers:[],born:0}
+    const canvas=document.getElementById('actor')
+    const run=(id,stateName,frames)=>{
+      const d={...state,mcp:{id,state:stateName,count:3}}
+      for(let i=0;i<frames;i++)window.updateDoing(d)
+      const data=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data
+      const colors=new Set()
+      for(let j=0;j<data.length;j+=4)if(data[j+3])colors.add((data[j]<<16)+(data[j+1]<<8)+data[j+2])
+      return [colors.has(0x49dfec),colors.has(0x6ff394),colors.has(0xff575e)]
+    }
+    return [run(1,'running',72),run(2,'completed',24),run(3,'failed',18)]
+  })
+  assert.deepEqual(mcp,[[true,false,false],[false,true,false],[false,false,true]])
+  assert.deepEqual(errors,[])
+  console.log('26 desktop gestures, saved choices, MCP signals, cursor tug, archive vs read and single-seat return passed.')
+  // Execute the Windows preload with only Electron's two bridge methods
+  // substituted. The Windows smoke test also runs this in real Electron.
+  const win=await browser.newPage({viewport:{width:736,height:96},deviceScaleFactor:1.5})
+  win.on('pageerror',e=>errors.push(e.message))
+  const preload=readFileSync('plugins/busy-clawd-for-codex/runtime/windows/preload.cjs','utf8')
+  await win.addInitScript({content:`(()=>{
+    const require=()=>({
+      contextBridge:{exposeInMainWorld:(name,value)=>{window[name]=value}},
+      ipcRenderer:{send:(name,msg)=>{if(name==='crew' && msg.hits)window.report=msg}}
+    })
+    ${preload}
+  })()`})
+  await win.goto(pathToFileURL('plugins/busy-clawd-for-codex/runtime/index.html').href)
+  await win.evaluate(state=>window.updateDoing(state),frames.initial)
+  assert.equal(await win.evaluate(frames.script),true)
+  assert.deepEqual(await win.evaluate(()=>[window.report.mains,window.report.halos]),[1,1])
+  assert.deepEqual(errors,[])
+  console.log('Windows preload in Chromium, 1.5x canvas, MCP reconnect, success, failure, hidden results and settings passed.')
 }finally{await browser.close()}

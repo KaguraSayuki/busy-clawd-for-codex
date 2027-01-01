@@ -5,6 +5,14 @@ export type Part = readonly [number, number, number, number, string]
 // colors shared with hats and screens. Weak keys last only for this drawing.
 export const thoughtPieces = new WeakMap<Part, { head: number; moving: boolean }>()
 
+// The desktop compositor moves these pieces together at a scene change.
+// Tag the actual parts so clothing in the same colors as props travels too.
+export type Joint = 'body' | 'left' | 'right' | 'eyes' | 'feet'
+export const joints = new WeakMap<Part, Joint>()
+export function markJoint(from: number, joint: Joint) {
+  for (let i = from; i < paint.parts.length; i++) joints.set(paint.parts[i], joint)
+}
+
 /**
  * How many of those pixels make a column and a row, which sets how big everyone is drawn. These two come out square,
  * and at 150% scaling exactly two screen pixels each, so every edge is sharp.
@@ -279,6 +287,7 @@ export const dotted = (x: number, y: number, rows: readonly string[], inks: Read
 /** The same for anything else of him that is at his side. */
 const beside = (x: number): number => (wornHigh() === undefined ? x : toStep(x))
 export const body = (x: number, y: number, h = 16): void => {
+  const first = paint.parts.length
   const dip = Math.round(paint.dip)
   const [left, top] = settled(x + paint.lean, y + dip)
   const isSmooth = wornHigh() === undefined
@@ -287,20 +296,28 @@ export const body = (x: number, y: number, h = 16): void => {
   paint.head = [left, top]
   paint.moved = isSmooth ? [0, 0] : [left - x - paint.lean, top - y - dip]
   dressed.body?.(left, top, Math.round(isSmooth ? h - dip : y + h - top))
+  markJoint(first, 'body')
 }
 export const stub = (x: number, y: number, isRight = false): void => {
   const up = paint.shrug + paint.raised[isRight ? 1 : 0]
   // The right one begins a pixel under his side.
   const left = isRight ? beside(x + 1 + paint.lean) - 1 : beside(x + paint.lean)
+  const first = paint.parts.length
   r(left, y - up, 5, 4, CLAY)
   const at = [Math.round(left), Math.round(y - up)] as const
   paint.arms = isRight ? [paint.arms[0], at] : [at, paint.arms[1]]
-  if (dressed.arm === undefined) return
-  const { length } = paint.parts
-  dressed.arm(at[0], at[1], isRight)
-  dressed.sleeve = paint.parts.length - length
+  if (dressed.arm !== undefined) {
+    const { length } = paint.parts
+    dressed.arm(at[0], at[1], isRight)
+    dressed.sleeve = paint.parts.length - length
+  }
+  markJoint(first, isRight ? 'right' : 'left')
 }
-export const legs = (x: number, y: number): void => [2, 6, 16, 20].forEach(q => r(beside(x) + q, y - 1, 2, 5, CLAY))
+export const legs = (x: number, y: number): void => {
+  const first = paint.parts.length
+  ;[2, 6, 16, 20].forEach(q => r(beside(x) + q, y - 1, 2, 5, CLAY))
+  markJoint(first, 'feet')
+}
 export const hand = (x: number, y: number): void => r(x, y - paint.shrug, 4, 4, HAND)
 export const keys = (x: number, y: number, n: number, gap: number): void => times(n, i => r(x + i * gap, y, gap > 3 ? 2 : 1, 1, GRAY))
 /** How far each eye reaches from where it is counted from, to its left and its right. */
@@ -323,6 +340,7 @@ export const eyes = (toLeft: number, up: number, look: Look, apart = 12): void =
   // Whoever smiles at a click comes back here with where his eyes are then, and has everything drawn there instead.
   if (clicked.him?.(ahead, high, apart) === true) return
   // What is on his face stays where it is as he smiles or blinks.
+  const first = paint.parts.length
   dressed.face?.(...inView(ahead, high, 'open', apart))
   const [left, y, gap] = inView(ahead, high, look === 'open' && paint.isBlinking ? 'shut' : look, apart)
   ;[left, left + gap].forEach((x, i) => {
@@ -334,4 +352,5 @@ export const eyes = (toLeft: number, up: number, look: Look, apart = 12): void =
     r(x, y, 2, 2, INK)
     r(x + 2, y + 2, 2, 2, INK)
   })
+  markJoint(first, 'eyes')
 }

@@ -3,15 +3,16 @@ import { haloLayer } from './halo'
 
 /** All coordinates outside the source artwork are in local panel points. */
 export type Viewport = {width:number; height:number; gap:number; zoom:number}
-export type Picture = {parts:readonly Part[]; room:number; unread?:boolean; reaction?:boolean; drawnHalo?:boolean; haloFrame?:number; sleeping?:boolean; resting?:'idle'|'sleep'|'terminal'}
+export type Picture = {pose?:string; span?:number; parts:readonly Part[]; room:number; unread?:boolean; reaction?:boolean; drawnHalo?:boolean; haloFrame?:number; sleeping?:boolean; resting?:'idle'|'sleep'|'terminal'}
 type Slot = {desk:number; helper:number; start:number; units:number}
-export type Place = Slot & {x:number; side:'left'|'right'}
+export type Place = Slot & {x:number; side:'left'|'right'; drop?:number}
 export type Layout = {places:Place[]; scale:number; y:number}
 
 // The 96px desk reserves space on both sides for effects and for a monitor
 // that isn't there when standing. Only reclaim pixels that are actually blank.
 function main(picture:Picture, desk:number):Slot {
   const base = picture.room * HELPER_WIDTH
+  if (picture.span!==undefined) return {desk,helper:0,start:base+8,units:picture.span}
   // Keep the standing and sleeping seats at their normal widths. Coffee,
   // fluttering wings or a rising Z must not push another desk sideways.
   if (picture.resting) return {desk,helper:0,start:base+8,units:picture.resting==='idle' ? 48 : WIDTH-8}
@@ -65,7 +66,7 @@ function split(mains:Slot[], minis:Slot[], lane:number, zoom:number) {
   }
 }
 
-export function arrange(pictures:Picture[], {width,height,gap,zoom}:Viewport):Layout {
+export function arrange(pictures:Picture[], {width,height,gap,zoom}:Viewport, previous?:Layout):Layout {
   const mains = pictures.map(main)
   const minis = pictures.flatMap(({room},desk)=>Array.from({length:room},(_,i)=>({
     desk, helper:i+1, start:(room-i-1)*HELPER_WIDTH, units:HELPER_WIDTH
@@ -75,8 +76,35 @@ export function arrange(pictures:Picture[], {width,height,gap,zoom}:Viewport):La
   // A small return-to-bottom button needs a clear hit area, not the
   // timer's two-sided arrangement. Keep the same seats as at the bottom
   // whenever the row fits to its right, including all the helpers.
-  const splitRow = gap > 0 && (gap > 80 || (total(mains)+total(minis))*cap > lane)
-  const {left,right} = splitRow && mains.length ? split(mains,minis,lane,cap) : {left:[], right:[...mains,...minis]}
+  // Choose sides using the destination pose once. Interpolating widths
+  // must never run the balancing vote again halfway through a change.
+  const target=mains.map(s=>pictures[s.desk].span===undefined ? s :
+    {...s,units:pictures[s.desk].resting==='idle'?48:WIDTH-8})
+  const splitRow=gap>0 && (gap>80 || (total(target)+total(minis))*cap>lane ||
+    !!previous?.places.some(s=>s.side==='left'))
+  let left:Slot[]=[], right:Slot[]=[...mains,...minis]
+  if(splitRow && mains.length){
+    const plan=split(target,minis,lane,cap)
+    // Prefer the existing seats whenever they still give the best zoom.
+    // The caller passes history only for an unchanged cast and viewport.
+    if(previous){
+      const rows={left:[] as Slot[],right:[] as Slot[]}
+      const slots=[...target,...minis]
+      for(const s of previous.places){
+        const next=slots.find(a=>a.desk===s.desk && a.helper===s.helper)
+        if(next)rows[s.side].push(next)
+      }
+      const fit=(l:Slot[],r:Slot[])=>Math.min(cap,lane/Math.max(total(l),total(r)))
+      if(rows.left.length+rows.right.length===slots.length &&
+          fit(rows.left,rows.right)>=fit(plan.left,plan.right)){
+        plan.left=rows.left
+        plan.right=rows.right
+      }
+    }
+    const actual=(s:Slot)=>s.helper?s:mains[s.desk]
+    left=plan.left.map(actual)
+    right=plan.right.map(actual)
+  }
   const scale = Math.min(cap,lane/Math.max(1,total(left),total(right)))
   const places:Place[] = []
   const inset = Math.min(22,width*0.045)
@@ -123,14 +151,13 @@ export function arrange(pictures:Picture[], {width,height,gap,zoom}:Viewport):La
 
 /** Reuse the original art and its click coordinates. Clip traveling effects
  * at slot boundaries, leaving the progress control entirely transparent. */
-export function compose(pictures:Picture[], viewport:Viewport) {
-  const layout = arrange(pictures,viewport)
+export function compose(pictures:Picture[], viewport:Viewport, layout=arrange(pictures,viewport)) {
   const {scale,y} = layout
   const parts:Part[] = []
   const hits:number[][] = []
   let halos=0
   for (const slot of layout.places) {
-    const {start,units,x,desk,helper} = slot
+    const {start,units,x,desk,helper,drop=0} = slot
     const picture = pictures[desk]
     let l=Infinity, t=Infinity, r=-Infinity, b=-Infinity
     if (!helper && picture.drawnHalo) halos++
@@ -138,11 +165,17 @@ export function compose(pictures:Picture[], viewport:Viewport) {
     const paint = ([left,top,w,h,color]:Part, interactive=true)=>{
       const a = Math.max(start,left), z = Math.min(start+units,left+w)
       if (z <= a) return
-      const px = x+(a-start)*scale, py = y+top*scale
-      const pw = (z-a)*scale, ph = h*scale
+      const px = x+(a-start)*scale, py = y+top*scale+drop
+      const pw = (z-a)*scale, ph = Math.min(h*scale,viewport.height-py)
+      if(ph<=0)return
       parts.push([px,py,pw,ph,color])
       if (!interactive) return
       l=Math.min(l,px); t=Math.min(t,py); r=Math.max(r,px+pw); b=Math.max(b,py+ph)
+    }
+    // Props move in front of the headpiece, without changing its height.
+    if (picture.reaction && layer && picture.haloFrame!==undefined) {
+      layer.draw(picture.haloFrame,!!picture.sleeping,p=>paint(p,false))
+      halos++
     }
     for (const part of picture.parts) {
       const projected=layer?.project(part) ?? part
@@ -153,8 +186,9 @@ export function compose(pictures:Picture[], viewport:Viewport) {
     }
     if (!helper && picture.reaction) {
       const origin=picture.room*HELPER_WIDTH+36
-      l=x+(origin-start-16)*scale; r=l+32*scale
-      t=y+24*scale; b=y+HEIGHT*scale
+      l=Math.max(x,x+(origin-start-16)*scale)
+      r=Math.min(x+units*scale,x+(origin-start+16)*scale)
+      t=y+24*scale+drop; b=y+HEIGHT*scale
     }
     if (!helper && picture.unread) {
       const dot = picture.room*HELPER_WIDTH+(picture.haloFrame===undefined ? 48 : 50)
@@ -163,7 +197,7 @@ export function compose(pictures:Picture[], viewport:Viewport) {
       paint([dot+1,19,2,1,'#ffaaa1'])
     }
     if (r>l && b>t) hits.push([l,t,r-l,b-t])
-    if (layer && picture.haloFrame!==undefined) {
+    if (!picture.reaction && layer && picture.haloFrame!==undefined) {
       layer.draw(picture.haloFrame,!!picture.sleeping,p=>paint(p,false))
       halos++
     }
@@ -173,6 +207,6 @@ export function compose(pictures:Picture[], viewport:Viewport) {
 
 export function locate(layout:Layout, x:number, y:number) {
   const slot = layout.places.find(s=>x>=s.x && x<s.x+s.units*layout.scale)
-  if (!slot || y<layout.y || y>=layout.y+HEIGHT*layout.scale) return
-  return {desk:slot.desk, x:slot.start+(x-slot.x)/layout.scale, y:(y-layout.y)/layout.scale}
+  if (!slot || y<layout.y+(slot.drop??0) || y>=layout.y+HEIGHT*layout.scale) return
+  return {desk:slot.desk, x:slot.start+(x-slot.x)/layout.scale, y:(y-layout.y-(slot.drop??0))/layout.scale}
 }

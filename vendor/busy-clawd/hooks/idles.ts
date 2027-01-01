@@ -1,5 +1,5 @@
 import { BESIDE_HIM, FALLS, hasNote, lettingGo } from './held'
-import { BLUE, body, CLAY, dotted, dressed, ease, edge, eyes, GOLD, GRAY, GREEN, HAND, hand, HEIGHT, INK, legs, LINE, paint, PALE, PAPER, pick, put, r, RED, STEP, stub, times, within } from './pixels'
+import { BLUE, body, CLAY, dotted, dressed, ease, edge, eyes, GOLD, GRAY, GREEN, HAND, hand, HEIGHT, INK, legs, LINE, markJoint, paint, PALE, PAPER, pick, put, r, RED, STEP, stub, times, within } from './pixels'
 import type { Look } from './pixels'
 import type { Kind, Turn } from './repertoire'
 
@@ -51,6 +51,7 @@ export const him = ({ look = 'open', ex = 0, ey = 0, left = 0, right = 0, squash
   const { into } = paint
   const at = (dx + lean) * into
   const give = Math.round(squash * into)
+  const first = paint.parts.length
   ;([2, 6, 16, 20] as const).forEach((q, i) => {
     const x = 12 + dx * into + q + Math.round((slid[i] ?? 0) * into)
     const up = Math.round((feet[i] ?? 0) * into)
@@ -59,6 +60,7 @@ export const him = ({ look = 'open', ex = 0, ey = 0, left = 0, right = 0, squash
     r(x, 43, 2, 5 - up, CLAY)
     shoe?.(x, up)
   })
+  markJoint(first, 'feet')
   const lies = flat * into
   /** Somewhere on him as he stands, on its way to where it is as he lies there. */
   const to = (stands: number, down: number): number => stands + (down - stands) * lies

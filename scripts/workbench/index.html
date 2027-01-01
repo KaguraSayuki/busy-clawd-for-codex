@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Clawd 的工作台 · 26 个桌边动作</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--page:#161818;--card:#202323;--screen:#191c1d;--ink:#f4eee3;--sub:#a8adaa;--line:#393d3d;--mint:#91d9b9;--hot:#f3926d;--spot:#372b25;--grid:#ffffff0b}
+:root.light{color-scheme:light;--page:#f4f0e7;--card:#fffcf5;--screen:#f4f1e8;--ink:#282522;--sub:#676b65;--line:#dcd8ce;--mint:#286b55;--hot:#ad4924;--spot:#ffe9d9;--grid:#302b2311}
+body{margin:0;color:var(--ink);background:var(--page);font:14px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC",system-ui,sans-serif}
+main,header,footer{max-width:1380px;width:94%;margin:auto}
+header,footer,.row,button,.tray,fieldset{display:flex;align-items:center}
+header,footer,.spread{justify-content:space-between}
+header{height:88px}
+.row,.tray{gap:12px}
+.mono,output,.num{font-variant-numeric:tabular-nums;font-family:ui-monospace,SFMono-Regular,Consolas,monospace}
+.kicker{font-size:11px;font-weight:600;letter-spacing:.1em;color:var(--sub)}
+h1,h2,p{margin:0}
+h1{font-size:20px;letter-spacing:-.03em;font-weight:650}
+h2{font-size:clamp(21px,2vw,31px);font-weight:650;letter-spacing:-.03em;margin:8px 0 4px}
+p,footer,.num{color:var(--sub)}
+button,select{font:inherit;color:inherit;background:none;border:1px solid var(--line);border-radius:9px;min-height:36px;padding:0 12px;cursor:pointer;justify-content:center;gap:7px}
+button:hover,select:hover{border-color:var(--sub);color:var(--hot)}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--mint);outline-offset:3px}
+[aria-pressed=true]{color:var(--mint)}
+button:disabled{opacity:.5;cursor:default}
+svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round;flex-shrink:0}
+main{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(405px,1fr);gap:22px}
+.player,aside{border:1px solid var(--line);border-radius:18px;overflow:hidden;background:var(--card)}
+.player{align-self:start}
+.scene{position:relative;display:grid;place-items:center;min-height:250px;height:clamp(282px,47vh,550px);background-color:var(--screen);background-image:radial-gradient(var(--grid) 1px,transparent 1.2px);background-size:16px 16px;overflow:hidden}
+.scene canvas{width:88%;height:96%;object-fit:contain;image-rendering:pixelated;cursor:pointer}
+.scene:after{content:'';position:absolute;bottom:0;height:3px;left:0;right:0;background:var(--line)}
+.tag{position:absolute;top:19px;left:22px;gap:9px;display:flex;align-items:center;color:var(--mint);font-size:12px}
+.tag:before{content:'';width:6px;height:6px;background:currentColor}
+#time{position:absolute;right:22px;top:19px;font-size:12px;color:var(--sub)}
+.strip{padding:16px 24px 24px}
+.rail{display:flex;align-items:center;gap:16px}
+output{color:var(--sub);font-size:11px;white-space:nowrap}
+input[type=range]{width:100%;min-width:32px;accent-color:var(--hot);cursor:pointer;margin:0;height:24px}
+.tray{margin-top:11px;flex-wrap:wrap;gap:8px}
+.tray button{padding:0 11px;height:38px}
+#play{background:var(--hot);color:var(--page);border-color:transparent;width:46px}
+#slow{margin-right:auto;min-width:66px;padding:0 7px;height:38px}
+#halo span{font-size:18px;color:#b689e5}
+.caption{padding:23px 25px;border-top:1px solid var(--line);min-height:148px}
+.caption .kicker{color:var(--hot)}
+#explain{font-size:14px;line-height:1.65;color:var(--ink)}
+#trigger{font-size:12px;margin-top:8px}
+aside{display:flex;flex-direction:column;max-height:calc(clamp(282px,47vh,550px) + 282px)}
+aside>.row{padding:19px 18px 14px;font-size:16px;font-weight:600}
+#tabs{display:flex;gap:4px;padding:0 14px 14px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+#tabs button{font-size:13px;border-color:transparent;padding:0 10px;min-height:31px;color:var(--sub)}
+#tabs button[aria-pressed=true]{background:var(--spot);color:var(--hot);font-weight:600}
+#list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;align-content:start;padding:12px;overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
+#list button{padding:6px;justify-content:flex-start;gap:5px;border:1px solid transparent;background:var(--screen);text-align:left;font-size:13px;line-height:1.35;height:66px}
+#list button:hover{border-color:var(--sub)}
+#list button[aria-pressed=true]{background:var(--spot);border-color:var(--hot);color:var(--hot)}
+#list canvas{width:clamp(60px,5.5vw,83px);height:auto;image-rendering:pixelated;flex-shrink:0}
+#list small{display:block;margin-bottom:3px;color:var(--sub);font-size:10px;font-weight:500}
+#list span{font-weight:550}
+footer{padding:18px 0 22px;font-size:12px}
+kbd{border:1px solid var(--line);border-radius:4px;padding:1px 5px;margin:0 2px;font:11px ui-monospace,monospace}
+.brand{gap:14px}
+#mark{width:48px;height:36px;image-rendering:pixelated}
+@media(max-width:940px){main{grid-template-columns:minmax(0,1fr)}aside{max-height:none}#list{grid-template-columns:repeat(3,minmax(0,1fr))}.scene{height:340px}.caption{min-height:0}header{height:74px}footer .keys{display:none}}
+@media(max-width:620px){main{gap:12px}header h1{font-size:17px}.brand{gap:8px}.kicker{font-size:10px}#mark{width:38px;height:29px}#list{grid-template-columns:repeat(2,minmax(0,1fr));padding:8px;gap:5px}#list button{font-size:12px;height:58px;padding:4px;gap:3px}#list canvas{width:54px}.scene{min-height:214px;height:60vw;max-height:305px}.tag,#time{top:12px;font-size:11px}.tag{left:16px}#time{right:16px}.strip{padding:10px 12px 14px}.tray{gap:5px;margin-top:5px}.tray button{height:32px;padding:0 8px;font-size:12px}#play{width:37px}#slow{min-width:52px;font-size:12px;padding:0 3px}.caption{padding:16px}#tabs{padding:0 8px 10px;gap:1px}#tabs button{padding:0 7px;font-size:12px}.caption h2{margin:4px 0}.caption #explain{font-size:13px}.rail{gap:8px}output{font-size:10px}.scene canvas{width:98%}.skip{display:none}}
+</style>
+</head>
+<body>
+<header>
+  <div class="row brand"><canvas id="mark" width="64" height="48" aria-hidden="true"></canvas><div><h1>Clawd 的工作台</h1><div class="kicker mono">BUSY CLAWD FOR CODEX</div></div></div>
+  <button id="theme" aria-label="切换明暗主题"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg><span>浅色</span></button>
+</header>
+<main>
+  <section class="player" aria-label="动作播放器">
+    <div class="scene"><canvas id="stage" width="1152" height="640" aria-label="动作预览"></canvas><span class="tag" id="event"></span><span id="time" class="mono"></span></div>
+    <div class="strip">
+      <div class="rail"><input id="track" type="range" min="0" value="0" aria-label="逐帧进度"><output id="frame"></output></div>
+      <div class="tray">
+        <button id="prev" aria-label="上一帧" title="上一帧 ←"><svg viewBox="0 0 24 24"><path d="M5 5v14M19 5 8 12l11 7Z"/></svg></button>
+        <button id="play" aria-label="暂停"></button>
+        <button id="next" aria-label="下一帧" title="下一帧 →"><svg viewBox="0 0 24 24"><path d="M19 5v14M5 5l11 7-11 7Z"/></svg></button>
+        <select id="slow" aria-label="播放速度"><option value=".25">0.25×</option><option value=".5">0.5×</option><option value="1" selected>1×</option><option value="1.5">1.5×</option></select>
+        <button id="halo" aria-pressed="true"><span>∞</span>光环</button>
+        <button id="auto" aria-pressed="true">连播</button>
+        <button id="skip" aria-label="下一个动作" title="下一个动作 ↓"><span class="skip">下一项</span><svg viewBox="0 0 24 24"><path d="M6 5l11 7-11 7Z M20 5v14"/></svg></button>
+      </div>
+    </div>
+    <div class="caption"><div class="kicker mono" id="category"></div><h2 id="name"></h2><p id="explain"></p><p id="trigger"></p></div>
+  </section>
+  <aside><div class="row spread"><span>动作图鉴</span><span class="mono num" id="count"></span></div>
+    <div id="tabs"></div><div id="list"></div>
+  </aside>
+</main>
+<footer><span>离线预览 · 使用模拟事件，不读取本机对话</span><span class="keys"><kbd>Space</kbd> 播放 / 暂停　<kbd>←</kbd><kbd>→</kbd> 逐帧　<kbd>↑</kbd><kbd>↓</kbd> 切换动作</span></footer>
+<script>/* PLAYER */</script>
+</body></html>

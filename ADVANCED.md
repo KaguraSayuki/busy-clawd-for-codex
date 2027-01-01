@@ -43,13 +43,15 @@ npm ci
 node dist/cli.mjs
 ```
 
-For a one-step launch on a Mac with the tools above, double-click **Busy Clawd for Codex.command** in the cloned folder. The launcher builds the project on first use. On Windows, run `npm ci` and `npm run setup:windows` before using the development CLI. Run `node dist/cli.mjs desktop` for the overlay or `node dist/cli.mjs terminal` for the terminal. Linux defaults to the terminal. Run `node scripts/windows-check.mjs` on Windows to test the hidden overlay with synthetic sessions.
+For a one-step launch on a Mac with the tools above, double-click **Busy Clawd for Codex.command** in the cloned folder. The launcher builds the project on first use. On Windows, run `npm ci` and `npm run setup:windows` before using the development CLI. Run `node dist/cli.mjs desktop` for the overlay or `node dist/cli.mjs terminal` for the terminal. Linux defaults to the terminal. Run `node scripts/windows-check.mjs` on Windows to test the hidden overlay with synthetic sessions. A separate temporary Electron profile checks the rendered MCP signals, the timer gap, visibility changes and saved motion preferences.
 
 **Try it without opening a session.** Run `node dist/cli.mjs --demo` for simulated activity, or `node dist/cli.mjs preview` for an interactive wardrobe demo in your browser. Neither mode reads your sessions.
 
 The terminal uses the original cloud. Try `--crew classic`, `--crew workshop` or `--crew space`. The original [Classic](docs/demos/Cloud-Classic.gif), [Santa](docs/demos/Cloud-Santa.gif) and [Space](docs/demos/Cloud-Space.gif) clips remain available.
 
 ## What the animations mean
+
+The Mac and Windows overlays share 26 optional desk gestures. Open **Motion → Clawd 的桌边动作** to adjust them. An MCP call with no dedicated gesture lights up a hub with up to four ports. A successful call sends a green pulse back to Clawd. On failure, the plug pops out. On Windows, returning to Codex reconnects an active call and skips results that arrived while the window was hidden.
 
 ### From a new request to a finished turn
 

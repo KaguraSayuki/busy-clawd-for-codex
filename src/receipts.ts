@@ -69,6 +69,20 @@ export function receiptReader(home: string, data: string) {
           current.set(row.thread_id, {published:row.published, unread:row.unread === 1})
         }
       }
+      // Reading an old reply need not bump threads.updated_at_ms. Recheck
+      // only previously visible unread rows that fell out of the fast query.
+      // An archived or missing thread must never count as a read.
+      if(snapshot){
+        const receipt=db.prepare(`
+          SELECT r.last_published_turn AS published FROM thread_read_receipts AS r
+          JOIN threads AS t ON t.id=r.thread_id
+          WHERE r.thread_id=? AND r.first_unread_turn IS NULL
+            AND t.archived=0 AND t.thread_source='user'`)
+        for (const [id,old] of snapshot) if(old.unread && !current.has(id)){
+          const row=receipt.get(id)
+          if(row?.published===old.published) current.set(id,{published:old.published,unread:false})
+        }
+      }
       snapshot = current
     } catch {
       // A busy, migrating or temporarily unavailable database is not a read.

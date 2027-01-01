@@ -20,6 +20,9 @@ const loop=[
 export const ribbon = loop.flatMap((row,y) =>
   Array.from(row.matchAll(/#+/g),m => ({x:m.index!-12,y:y-10,w:m[0].length})))
 
+// Only the actual head and its costume may move a gesture's halo. Loose
+// props cross its line of sight several times in a single toss.
+export const costume = new WeakSet<Part>()
 const FRAMES = 60
 export function haloFrame(steps:number, still:boolean, sleeping=false) {
   return still ? 0 : Math.floor(steps/(sleeping ? 3 : 2))%FRAMES
@@ -31,9 +34,11 @@ export function haloFrame(steps:number, still:boolean, sleeping=false) {
 export function haloLayer(parts:readonly Part[], start:number, top:number) {
   const body = parts.findLast(([x,,w,,color])=>x>=start && w===24 && color===CLAY)
   if (!body) return
+  const anchored=costume.has(body)
   const center = body[0]+12
   let above = body[1], thoughtHeight = 18
   for (const part of parts) {
+    if (anchored && !costume.has(part)) continue
     const [x,y,w] = part
     const thought = thoughtPieces.get(part)
     if (thought) thoughtHeight=Math.max(thoughtHeight,thought.head-2-y)

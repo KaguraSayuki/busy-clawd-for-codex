@@ -1,5 +1,6 @@
 import type { Act, Doing, Everyone, OwnWork } from './types'
 import { Reactions } from './reactions'
+import { Gestures } from './gestures'
 import type { Picture } from './stage'
 import * as cloud from './cloud'
 import { WIDTH, HELPER_WIDTH, PER_COLUMN, PER_ROW } from './art/pixels'
@@ -33,6 +34,7 @@ export function demo(send:(doing:Doing)=>void) {
 export class Engine {
   live: ReturnType<typeof cloud.begin>
   readonly reactions = new Reactions()
+  readonly gestures = new Gestures()
   steps = 0
   limit = 5
   still = false
@@ -44,7 +46,10 @@ export class Engine {
     this.live=begin(idle,everyone,arrive?nextArrival(undefined,choices):undefined,5,choices,Date.now())
   }
   update(doing:Doing) {
-    if (this.art !== cloud) this.reactions.update(doing,this.steps)
+    if (this.art !== cloud) {
+      this.reactions.update(doing,this.steps)
+      this.gestures.update(doing,this.steps,this.live.chosen)
+    }
     const {COMPUTER,SILLY,SPENT,hear,tickedOf,pickPlace,pick}=this.art
     const {chosen,doing:previous}=this.live
     // The auxiliary terminal only fits next to a standing character. Use
@@ -96,11 +101,16 @@ export class Engine {
     deliver(live,this.room,still)
     move(live,this.room,still)
     step(live,still)
+    // Final text and completion can arrive in one poll. Keep the opening
+    // jump until the booklet is handed over, without freezing the helpers.
+    if (live.scene==='done' && live.wanted==='done' && this.gestures.binding(this.steps,live.chosen)) {
+      live.since=live.part=0
+    }
     if (this.afterShell && !live.leftOn && !live.ended) this.update(this.afterShell)
     // A tap wakes the character to wave, never the underlying timer.
     if (live.doing.act==='sleep' && live.wanted==='idle' && !live.isLookingUp) live.wanted='sleep'
   }
-  draw(terminal?:'blocks'|'quarters', separate=false) {
+  draw(terminal?:'blocks'|'quarters', separate=false, planted=false) {
     const {paint,greet,frame,stillTimeOf,timeOf,typing,dropOf,idleOf,stillOf,betweenOf}=this.art
     paint.isCoarse=!!terminal
     paint.isCoarsest=terminal==='quarters'
@@ -113,7 +123,9 @@ export class Engine {
     if (separate) helpers=helpers.map(h=>Number.isInteger(h.place)?h:{...h,place:Math.round(h.place)})
     return frame(live.scene,still?stillTimeOf(live):timeOf(live), live.computer, shown,
       {helpers,room:this.room,most:this.limit,tiny:live.tiny},
-      dropOf(live),still?undefined:idleOf(live),!still&&live.lids.shut>0,still?stillOf(live):betweenOf(live))
+      // The desktop tween replaces the duck behind the composer on seat
+      // changes. Wardrobe swaps and the terminal keep the original drop.
+      planted && !live.isChanging ? 0 : dropOf(live),still?undefined:idleOf(live),!still&&live.lids.shut>0,still?stillOf(live):betweenOf(live))
   }
   click(x:number,y:number,separate=false) {
     this.art.press(this.live,this.room,{type:'down',button:'left',x:0,y:0,fine:{x:x/PER_COLUMN,y:y/PER_ROW}},()=>this.draw(undefined,separate))

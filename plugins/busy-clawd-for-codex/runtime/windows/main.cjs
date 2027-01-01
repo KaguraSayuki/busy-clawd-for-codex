@@ -2,6 +2,7 @@ const {app,BrowserWindow,ipcMain,Menu,screen,Tray,nativeImage,dialog}=require('e
 const {join}=require('node:path')
 const {readFileSync,writeFileSync}=require('node:fs')
 const {Attachment,preferences,zoomLevels}=require('./composer.cjs')
+const activity=require('./activity.cjs')
 const target=require('./target.cjs')
 const probe=require('./probe.cjs')
 const demo=process.argv.includes('--demo')
@@ -17,13 +18,15 @@ async function start(){
   const win=new BrowserWindow({
     frame:false,transparent:true,show:false,focusable:false,skipTaskbar:true,
     alwaysOnTop:true,resizable:false,hasShadow:false,
-    webPreferences:{preload:join(__dirname,'preload.cjs'),sandbox:true,contextIsolation:true,nodeIntegration:false}
+    webPreferences:{preload:join(__dirname,'preload.cjs'),sandbox:true,contextIsolation:true,nodeIntegration:false,
+      backgroundThrottling:!test}
   })
   const web=win.webContents
   web.setWindowOpenHandler(()=>({action:'deny'}))
   web.on('will-navigate',event=>event.preventDefault())
   web.on('render-process-gone',()=>app.exit(1))
   const call=(name,...args)=>web.executeJavaScript('window.'+name+'('+args.map(x=>JSON.stringify(x)).join(',')+')')
+  const feed=activity((state,hidden)=>call('updateDoing',state,hidden))
   const file=join(dir,'desktop.json')
   let prefs=preferences()
   try{prefs=preferences(JSON.parse(readFileSync(file,'utf8')))}catch{ /* First launch. */ }
@@ -39,6 +42,7 @@ async function start(){
     if(ignored!==value){ignored=value;win.setIgnoreMouseEvents(value)}
   }
   function hide(){
+    feed.setVisible(false)
     if(win.isVisible())win.hide()
     previous=''
     place('hidden')
@@ -76,6 +80,8 @@ async function start(){
       call('resizeCrew',v)
     }
     if(!test && !win.isVisible())win.showInactive()
+    // The isolated smoke test paints offscreen without showing a desktop window.
+    feed.setVisible(test || win.isVisible())
     // showInactive reapplies Electron's rounded width on non-resizable HWNDs.
     // Correct fractional DPI after showing, not before.
     if(changed && scene.pixels)target.align(win,scene.pixels)
@@ -161,7 +167,7 @@ async function start(){
   }
   process.on('message',state=>{
     question=state.question===true
-    call('updateDoing',state,!win.isVisible())
+    feed.update(state)
   })
   position()
   const interval=setInterval(position,50)

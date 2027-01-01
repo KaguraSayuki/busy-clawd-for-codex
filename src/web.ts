@@ -2,6 +2,9 @@ import type { Doing, Everyone, Look, Step } from './types'
 import { Engine, demoAt, labels } from './engine'
 import { compose, locate, type Layout, type Picture, type Viewport } from './stage'
 import { clawdPicture } from './desktop-art'
+import { DeskMotion } from './desktop-motion'
+import { RowMotion } from './row-motion'
+import { enabled, gestureChoices, gestures } from './gestures'
 import { chinese } from './zh'
 import { type Part, HEIGHT } from './art/pixels'
 import { FRAME_MS } from './art/motion'
@@ -57,9 +60,12 @@ const prefs={
 const current=()=>art.wearsAt(prefs.table,Date.now()).everyone??prefs.everyone
 let engine=new Engine(current(),prefs.choices,native||live,art)
 let seats=new Map<number,Engine>()
-let actors=[{engine,unread:false}]
+const motion=new WeakMap<Engine,DeskMotion>()
+type Actor={engine:Engine;unread:boolean;until?:number}
+let actors:Actor[]=[{engine,unread:false}]
 let viewport:Viewport={width:736,height:128,gap:192,zoom:2}
 let layout:Layout|undefined
+let rowMotion=new RowMotion()
 let latest:Doing|undefined
 function changeCharacter(i:number){
   prefs.character=i===0?'clawd':i===1?'cloud':'peach'
@@ -109,18 +115,25 @@ function draw(c:HTMLCanvasElement, parts:readonly Part[],width:number,height:num
   }
 }
 let last='',bounds='',width=0
-function render(){
+function render(instant=false){
   if(native){
+    if(actors.some(a=>a.until)) actors=actors.filter(a=>!a.until || a.until>Date.now())
     const pictures=actors.map(({engine,unread}):Picture=>{
       engine.advance()
-      if(art===clawd)return clawdPicture(engine,unread,prefs.halo)
+      if(art===clawd){
+        let desk=motion.get(engine)
+        if(!desk)motion.set(engine,desk=new DeskMotion())
+        const picture=clawdPicture(engine,unread,prefs.halo,true)
+        return desk.frame(picture,engine.steps,instant || engine.still || !!engine.live.arriving || !!engine.live.isChanging)
+      }
       return {parts:engine.draw(undefined,true),room:engine.room,unread}
     })
     const hash=JSON.stringify(pictures)
-    if(last===hash)return
+    if(last===hash && !rowMotion.moving)return
     last=hash
-    const scene=compose(pictures,viewport)
-    layout=scene.layout
+    layout=rowMotion.frame(pictures,actors.map(a=>a.engine),viewport,
+      instant || art!==clawd || actors.some(a=>a.engine.still))
+    const scene=compose(pictures,viewport,layout)
     draw(canvas,scene.parts,viewport.width,viewport.height,0,0,2)
     const info={hits:scene.hits,helpers:pictures.reduce((n,p)=>n+p.room,0),mains:actors.length,halos:scene.halos}
     const signature=JSON.stringify(info)
@@ -138,11 +151,14 @@ function render(){
 }
 window.resizeCrew=size=>{
   viewport=size
+  rowMotion=new RowMotion()
+  layout=undefined
   last=bounds=''
   render()
 }
 function sync(d:Doing,hidden=false){
-  const {desks,...single}=d
+  const {desks,readSeats,...single}=d
+  const old=actors
   const group=native && prefs.parallel && desks?.length ? desks : [{...single,seat:0,unread:false}]
   const next=new Map<number,Engine>()
   actors=group.map(state=>{
@@ -155,15 +171,31 @@ function sync(d:Doing,hidden=false){
     // WebKit can suspend timers in a hidden Space. Settle crew changes here
     // so returning to Codex never replays an old group of departing helpers.
     if(native && hidden){
+      actor.gestures.clear()
       if(state.act!=='compact')actor.reactions.clear()
       const expected=Math.min(actor.limit,state.helpers.length)
       for(let i=0;i<150&&actor.room!==expected;i++)actor.advance()
     }
     return {engine:actor,unread:state.unread===true}
   })
-  seats=next
   engine=actors[0].engine
-  if(native)render()
+  // A read of the last reply should leave one idle crab. When other desks
+  // remain, retain only that exiting seat for the short catch-and-bite.
+  if(native && art===clawd && prefs.parallel && !hidden && enabled(prefs.choices,'candy')){
+    const now=Date.now()
+    const exits=new Set(readSeats?.map(seat=>seats.get(seat)))
+    for(const [index,a] of old.entries()){
+      if(a.engine.still) continue
+      const occupied=actors.find(b=>b.engine===a.engine)
+      if (a.unread && exits.has(a.engine)) {
+        const eater=occupied?.engine ?? (next.has(0) ? engine : a.engine)
+        eater.gestures.read(eater.steps)
+        if(!occupied && !next.has(0)) actors.splice(index,0,{engine:eater,unread:false,until:now+gestures.candy.duration*1000})
+      }else if(a.until && a.until>now && !occupied && !next.has(0)) actors.splice(index,0,a)
+    }
+  }
+  seats=next
+  if(native)render(hidden)
 }
 window.updateDoing=(d,hidden=false)=>{
   latest=d
@@ -348,7 +380,8 @@ function panel(keep=false){
       toggleHalo.onchange=()=>{prefs.halo=toggleHalo.checked;save();render()}
       add(haloLabel,'span','为 Persistent 主 Clawd 显示莫比乌斯光环')
     }
-    for(const kind of [ARRIVE,COMPUTER,CHEER,SILLY,IDLE,MESSAGE,LETTER,SPENT] as Kind[]){
+    for(const kind of [ARRIVE,COMPUTER,CHEER,SILLY,IDLE,MESSAGE,LETTER,SPENT,
+      ...(art===clawd?[gestureChoices]:[])] as Kind[]){
       const fold=add(parent,'details')
       add(fold,'summary',kind.title)
       const list=add(fold,'div','','choices')
