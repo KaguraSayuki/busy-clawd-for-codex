@@ -9,12 +9,15 @@ import * as work from './work'
 import * as crew from './crew'
 import * as timers from './timers'
 import { cable } from './cable'
+import { blueprint, scroll } from './blueprint'
 
-function draw({kind,time:t,count,phase,progress,link}:GestureFrame, halo:boolean) {
+function draw({kind,time:t,count,phase,progress,link,draftAt}:GestureFrame, halo:boolean) {
   switch(kind){
     case 'book': case 'lens': case 'drawer': case 'photo': case 'globe': case 'cursor':
       return reading[kind](t)
     case 'bell': case 'tailor': case 'note': case 'bind': return work[kind](t)
+    case 'blueprint': return blueprint(t)
+    case 'scroll': return scroll(t,draftAt)
     case 'mcp': return cable(t,link??'running',count??1)
     case 'toaster': return work.toaster(t,phase==='ready')
     case 'repair': return work.repair(t,phase==='fixed')
@@ -51,6 +54,9 @@ export function gesturePicture(engine:Engine,clip:GestureFrame,show:boolean,part
     within(-4,0,84,48,()=>{draw(clip,show);sew()})
     pieces.push(...paint.parts)
   } finally {Object.assign(paint,before)}
-  return {parts:pieces,room,pose:clip.kind,reaction:true,resting:clip.kind==='candy'?'idle':'terminal',
+  // Winding a sheet already on the desk is one continuous pose. A new
+  // sheet after a tool still uses the ordinary desktop prop transition.
+  const pose=clip.kind==='scroll' && clip.draftAt!==undefined?'blueprint':clip.kind
+  return {parts:pieces,room,pose,reaction:true,resting:clip.kind==='candy'?'idle':'terminal',
     drawnHalo:ringInUse,sleeping,haloFrame:show&&!ringInUse?haloFrame(steps,still,sleeping):undefined}
 }

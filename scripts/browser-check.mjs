@@ -176,4 +176,85 @@ try{
   assert.deepEqual(await win.evaluate(()=>[window.report.mains,window.report.halos]),[1,1])
   assert.deepEqual(errors,[])
   console.log('Windows preload in Chromium, 1.5x canvas, MCP reconnect, success, failure, hidden results and settings passed.')
+  for(const host of [mac,win]){
+    await host.evaluate(()=>{
+      const check=(ok,why)=>{if(!ok)throw Error(why)}
+      const canvas=document.getElementById('actor')
+      const view={width:737,height:96,gap:180,zoom:1.5}
+      const base={act:'think',computer:1,task:null,born:0,helpers:[],round:50}
+      const members=Array.from({length:10},(_,i)=>({...base,id:101+i,at:1,state:'active',
+        ...(i===0?{plan:true,persistent:true}:i===1?{act:'read',focus:'book'}:{act:'command'})}))
+      const desk=(seat,crew)=>({...base,seat,act:'team',crew,helpers:crew.filter(m=>m.state==='active').map(m=>m.id)})
+      const update=desks=>window.updateDoing({...base,desks})
+      const status=()=>window.report??window.lastDesk
+      const frames=(n=20)=>{for(let i=0;i<n;i++)window.resizeCrew(view)}
+      const pixels=(seat)=>{
+        const colors=new Set(),data=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data
+        for(let i=0;i<data.length;i+=4){
+          if(!data[i+3])continue
+          const x=i/4%canvas.width
+          check(Math.abs(x+.5-canvas.width/2)>=view.gap,'a crew member covers the control')
+          // The main desk can also draw purple progress bars. Inspect the
+          // helper's seat alone when checking their halo and blue paper.
+          if(seat && (x<2*seat[0]-3 || x>2*(seat[0]+38*view.zoom)))continue
+          colors.add(data[i]<<16|data[i+1]<<8|data[i+2])
+        }
+        return colors
+      }
+      window.showSettings(false)
+      window.setParallel(true)
+      const clock=Date.now
+      let now=clock()
+      Date.now=()=>now
+      try{
+        window.resizeCrew(view)
+        update([desk(60,members.slice(0,2))])
+        frames(105)
+        check(status().helpers===2 && status().hits.every(h=>h[0]>=458.5),'two assistants must stay with owner')
+        const first=()=>pixels(status().hits[1])
+        check(first().has(0x225783) && first().has(0xbd97ed),'missing helper Plan or local halo')
+        update([desk(60,members)])
+        frames()
+        check(status().helpers===6,'automatic limit stopped before the sixth seat')
+        const end=members.map((m,i)=>i===7?{...m,state:'finished',act:'done',planDelivered:123}:m)
+        now+=2000
+        update([desk(60,end)])
+        now+=3000
+        update([desk(60,end.filter(m=>m.state==='active'))])
+        check(first().has(0x225783) && first().has(0xbd97ed),'a queued result interrupted the first member')
+        now+=1000
+        frames()
+        now+=2200
+        frames()
+        check(!first().has(0xbd97ed) && first().has(0x225783),'lost the queued plan scroll')
+        now+=1000
+        frames()
+        check(!first().has(0x225783),'a handed-in plan played twice')
+        const four=[0,1,2,3].map(i=>desk(70+i,members.slice(2*i,2*i+2)))
+        update(four)
+        frames(106)
+        check(status().mains===4 && status().helpers===4 && status().hits.length===4,'one screen per owner')
+        check(pixels().has(0x225783),'missing in-screen plan')
+        const exit=desk(70,[{...members[1],state:'failed',act:'lost'}])
+        update([exit,...four.slice(1)])
+        update(four.slice(1))
+        frames(14)
+        check(status().mains===4 && pixels().has(0xf4645f),'removed the owner before a confirmed result')
+        now+=3400
+        frames(30)
+        check(status().mains===3,'finished desk never retired')
+      }finally{Date.now=clock}
+    })
+    await host.evaluate(()=>window.showSettings(true))
+    await host.getByRole('button',{name:'动作',exact:true}).click({timeout:3000})
+    const limit=host.getByLabel('小助手上限')
+    assert.equal(await limit.inputValue(),'按可用宽度自动安排')
+    await limit.selectOption({index:5})
+    await host.reload()
+    await host.evaluate(()=>window.showSettings(true))
+    await host.getByRole('button',{name:'动作',exact:true}).click({timeout:3000})
+    assert.equal(await limit.inputValue(),'5 位小助手')
+  }
+  assert.deepEqual(errors,[])
+  console.log('Both desktop bridges: adjacent helpers, Plan, deferred handoff, four screens, exit and saved manual ceiling passed.')
 }finally{await browser.close()}

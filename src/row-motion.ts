@@ -22,7 +22,7 @@ export class RowMotion {
       key===this.cast[i].key && pictures[i].room===this.cast[i].room)
     const prev=this.target
     const plan=arrange(pictures,viewport,same && !instant?prev:undefined)
-    const changed=!same || plan.places.some((s,i)=>{
+    const changed=!same || plan.places.length!==prev?.places.length || plan.places.some((s,i)=>{
       const old=prev?.places[i]
       return !old || old.side!==s.side || old.desk!==s.desk || old.helper!==s.helper
     })

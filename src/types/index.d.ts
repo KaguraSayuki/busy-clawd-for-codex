@@ -34,6 +34,11 @@ export type Focus = 'book' | 'lens' | 'drawer' | 'photo' | 'globe' | 'cursor' | 
 /** A local animation sequence and up to four ports. No raw tool or call IDs. */
 export type McpSignal = {id:number; state:'running' | 'completed' | 'failed'; count:number}
 export type Activity = {
+  /** Native mode for this turn. Delivery is a local event, never the plan text. */
+  plan?: boolean
+  planDelivered?: number
+  round?: number
+  crew?: readonly Member[]
   focus?: Focus
   mcp?: McpSignal
   stack?: 1 | 2 | 3
@@ -60,6 +65,16 @@ export type Activity = {
   silly?: number
   spent?: Spent
   copy?: number
+}
+
+/** A flat roster. Only nested members have an immediate parent in `of`.
+ * IDs and rounds are local to the watcher. `at` is the activity or result time in ms. */
+export type Member = Omit<Activity, 'crew' | 'round'> & {
+  id: number
+  round: number
+  of?: number
+  state: 'active' | 'finished' | 'failed' | 'stopped'
+  at: number
 }
 
 /** A seat is a process-local animation identity, never a Codex thread ID. */

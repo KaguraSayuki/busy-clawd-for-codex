@@ -37,6 +37,7 @@ export class Engine {
   readonly gestures = new Gestures()
   steps = 0
   limit = 5
+  separateCrew = false
   still = false
   private silly?: number
   private spent?: string
@@ -48,7 +49,9 @@ export class Engine {
   update(doing:Doing) {
     if (this.art !== cloud) {
       this.reactions.update(doing,this.steps)
-      this.gestures.update(doing,this.steps,this.live.chosen)
+      // On desktop the actual assistant presents its own outcome, in its
+      // own clothes, when it reaches a seat. Do not also play a stand-in.
+      this.gestures.update(this.separateCrew?{...doing,finished:undefined,cut:undefined}:doing,this.steps,this.live.chosen)
     }
     const {COMPUTER,SILLY,SPENT,hear,tickedOf,pickPlace,pick}=this.art
     const {chosen,doing:previous}=this.live
@@ -82,6 +85,7 @@ export class Engine {
     return leftOn || ended || doing.shell==='running' ? 'terminal' : scene
   }
   get room(){
+    if(this.separateCrew)return 0
     // After a helper leaves, keep the old width until its neighbors finish walking.
     // Otherwise the outermost helper is clipped and pops up as a new arrival.
     const helpers=this.live.helpers
@@ -95,7 +99,7 @@ export class Engine {
   advance() {
     const {FRAMES_PER_TICK,tick,deliver,move,step}=this.art
     const {live,still}=this
-    live.most=this.limit
+    live.most=this.separateCrew?0:this.limit
     live.now=Date.now()
     if (++this.steps % FRAMES_PER_TICK === 0) tick(live,!still,this.room)
     deliver(live,this.room,still)
@@ -122,7 +126,7 @@ export class Engine {
     // on each side of a physical control. Keep the original walking pose.
     if (separate) helpers=helpers.map(h=>Number.isInteger(h.place)?h:{...h,place:Math.round(h.place)})
     return frame(live.scene,still?stillTimeOf(live):timeOf(live), live.computer, shown,
-      {helpers,room:this.room,most:this.limit,tiny:live.tiny},
+      {helpers,room:this.room,most:this.separateCrew?0:this.limit,tiny:live.tiny},
       // The desktop tween replaces the duck behind the composer on seat
       // changes. Wardrobe swaps and the terminal keep the original drop.
       planted && !live.isChanging ? 0 : dropOf(live),still?undefined:idleOf(live),!still&&live.lids.shut>0,still?stillOf(live):betweenOf(live))

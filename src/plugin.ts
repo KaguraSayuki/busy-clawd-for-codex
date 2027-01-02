@@ -10,7 +10,7 @@ import { watch } from './events'
 import { compactReader, markCompact } from './compaction'
 import { persistentReader, receiptReader } from './receipts'
 import { serveCrew } from './live-view'
-import type { Doing } from './types'
+import type { Activity, Doing } from './types'
 
 const file = fileURLToPath(import.meta.url)
 const runtime = dirname(file)
@@ -95,7 +95,8 @@ function worker() {
   let send = (_doing: Doing) => {}
   const report = () => {
     if (owner() !== process.pid) exit()
-    const agents = state.desks?.reduce((n,d) => n + d.helpers.length, 0) ?? state.helpers.length
+    const active = (d:Activity)=>d.crew?.filter(m=>m.state==='active').length ?? d.helpers.length
+    const agents = state.desks?.reduce((n,d) => n + active(d), 0) ?? active(state)
     const unread = state.desks?.filter(d => d.unread).length ?? 0
     const sleeping = state.desks?.filter(d => d.act==='sleep').length ?? Number(state.act==='sleep')
     const json = JSON.stringify({pid:process.pid,display,act:state.act,agents,drawn,mains,halos,sleeping,unread,placement})

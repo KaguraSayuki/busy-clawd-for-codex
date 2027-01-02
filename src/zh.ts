@@ -52,6 +52,7 @@ const zh: Record<string, string> = {
   "Always animate": "始终播放",
   "Hold still": "静止",
   "Agent limit": "小助手上限",
+  "Fit available space": "按可用宽度自动安排",
   "Hide agents": "隐藏小助手",
   "Reset motion": "重置动作",
   "Turning up": "出场方式",

@@ -215,6 +215,7 @@ var TAIL = 512 * 1024;
 var MAX_ACTIVE = 48;
 var SPAWN_GRACE = 3e4;
 var HELPER_FRESH = 12e4;
+var RESULT_MS2 = 2500;
 var FINISH_MS = 4400;
 var SHELL_RESULT_MS = 5500;
 var fields = (value) => value && typeof value === "object" ? value : {};
@@ -226,6 +227,11 @@ var parse = (line) => {
     return {};
   }
 };
+function planMode(p) {
+  const mode2 = p.collaboration_mode ?? p.collaborationMode;
+  const kind = str(p.collaboration_mode_kind ?? p.collaborationModeKind ?? fields(mode2).mode ?? fields(mode2).kind ?? mode2).toLowerCase();
+  return kind ? kind === "plan" : void 0;
+}
 function tool(name, namespace) {
   if (/cua_repl/.test(str(namespace)) || /web[_.]+(search|run|fetch)|browser|image_query|literature_search|cua_repl/.test(name)) return "web";
   if (name === "send_message_to_user_async") return "reply";
@@ -265,6 +271,28 @@ function yieldedJobs(output) {
   }
   return jobs;
 }
+function statusName(value) {
+  const tag = fields(value).status ?? value;
+  return (str(tag) || Object.keys(fields(tag))[0] || "").toLowerCase().replace(/[_-]/g, "");
+}
+function agentState(status2) {
+  if (/^(started|spawned|running|pendinginit|resumed|inprogress)$/.test(status2)) return "active";
+  if (/^(completed|finished|succeeded)$/.test(status2)) return "finished";
+  if (/^(failed|errored|error)$/.test(status2)) return "failed";
+  if (/^(shutdown|aborted|abort|closed|stopped|cancelled|canceled|interrupted)$/.test(status2)) return "stopped";
+}
+function reportAgent(agents, id, value, at, resume = false) {
+  const status2 = statusName(value);
+  const state = agentState(status2);
+  if (!id || !state) return;
+  const old = agents.get(id);
+  if (old && old.at > at) return;
+  if (old && old.state !== "active" && (old.state === state || state === "stopped")) return;
+  if (!old && agents.size >= 64) agents.delete(agents.keys().next().value ?? "");
+  const start = state === "active" && (old?.state !== "active" || resume || status2 === "resumed");
+  const restarted = start ? !!old || resume || status2 === "resumed" : old?.restarted;
+  agents.set(id, { state, at, started: start ? at : old?.started, restarted });
+}
 function clockSleep(p, at, now) {
   if (p.type !== "function_call" || p.namespace !== "clock" || p.name !== "sleep") return;
   const id = str(p.call_id);
@@ -292,9 +320,26 @@ function compact(t, done, at, now, nextEvent) {
   delete t.sleep;
   if (done) react(t, "summary", false, at, now, nextEvent);
 }
-function consume(t, record, now, nextEvent) {
+function bindTurn(t, turn) {
+  if (t.turnID && t.turnID !== turn) t.retiredTurns = [t.turnID, ...t.retiredTurns?.slice(0, 15) ?? []];
+  t.turnID = turn;
+  delete t.turnHint;
+}
+function consume(t, record, now, nextEvent, nextRound) {
   const p = fields(record.payload);
   const kind = str(p.type);
+  const message = record.type === "event_msg";
+  const item = message && (kind === "item_started" || kind === "item_completed") ? fields(p.item) : void 0;
+  const turn = str(p.turn_id) || str(item?.turn_id);
+  if (turn && t.retiredTurns?.includes(turn)) return;
+  if (item?.turn_id && item.turn_id !== turn) return;
+  const user = message && (kind === "user_message" || item?.type === "UserMessage");
+  const implicit = user && (!t.active && !!t.activity || !!t.turnHint && !!turn && turn !== t.turnID);
+  const starts = implicit || message && (kind === "task_started" || kind === "turn_started");
+  const completes = message && (kind === "task_complete" || kind === "turn_complete");
+  if (!starts && turn && t.turnID && turn !== t.turnID) {
+    if (!completes || !t.active || t.turnHint !== "submitted" || t.plan || t.delivery) return;
+  }
   const stamp = Date.parse(str(record.timestamp));
   const time = Number.isFinite(stamp) ? Math.min(stamp, now) : t.mtime;
   const sleep = record.type === "response_item" && Number.isFinite(stamp) && stamp <= now ? clockSleep(p, time, now) : void 0;
@@ -306,25 +351,35 @@ function consume(t, record, now, nextEvent) {
     "task_complete",
     "turn_complete",
     "turn_aborted",
+    "task_aborted",
+    "turn_failed",
+    "task_failed",
     "error",
     "agent_message",
     "agent_reasoning"
   ].includes(kind))) delete t.sleep;
+  if (starts && now - time > STALE) {
+    bindTurn(t, turn);
+    delete t.persistent;
+    t.plan = implicit ? void 0 : planMode(p);
+    return;
+  }
+  if (record.type === "turn_context") {
+    if (!t.turnID && turn) {
+      t.turnID = turn;
+      t.turnHint = "context";
+    }
+    if (typeof p.effort === "string") t.persistent = p.effort === "persistent";
+    if (!t.turn || t.active) t.plan = planMode(p) ?? t.plan;
+    return;
+  }
   if (now - time > STALE && !sleep) return;
   if (woke) {
     t.activity = time;
     if (now - time < 2e3) t.wake = nextEvent();
   }
-  if (record.type === "turn_context") {
-    const turn = str(p.turn_id);
-    if (turn && t.turnID && turn !== t.turnID) return;
-    t.turnID ||= turn;
-    if (typeof p.effort === "string") {
-      t.persistent = p.effort === "persistent";
-    }
-    return;
-  }
-  if (record.type === "event_msg" && !t.turnID) t.turnID = str(p.turn_id);
+  if (!starts && message && turn) bindTurn(t, turn);
+  if (user && !turn && t.turnHint) t.turnHint = "submitted";
   t.latest = Math.max(t.latest, time);
   const clearCalls = () => {
     t.openCalls.clear();
@@ -350,7 +405,11 @@ function consume(t, record, now, nextEvent) {
     t.act = act;
     t.until = duration ? time + duration : 0;
     t.active = !["idle", "pause", "done", "lost", "spent"].includes(act);
-    if (!t.active) clearCalls();
+    if (!t.active) {
+      clearCalls();
+      delete t.plan;
+      if (act !== "done" || !t.parent && t.delivery?.shown) delete t.delivery;
+    }
     if (t.active) {
       delete t.cut;
       delete t.spent;
@@ -372,15 +431,14 @@ function consume(t, record, now, nextEvent) {
     }
   };
   const useTool = (name, namespace, done = false) => work(tool(name, namespace), done, focusFor(name, namespace));
-  const mcp = (id, name, server, done = false, item = {}) => {
-    if (p.turn_id && t.turnID && p.turn_id !== t.turnID) return;
+  const mcp = (id, name, server, done = false, item2 = {}) => {
     if (done && id) t.openCalls.delete(id);
     if (done && (!t.active && t.act !== "idle" || t.act === "compact" && !t.compacted)) return;
     const calls = t.mcp ??= new McpCalls();
     const act = tool(name, server);
     const assigned = calls.action(id, act, focusFor(name, server));
     if (assigned) return work(assigned.act, done, assigned.focus);
-    if (done ? calls.end(id, item, time, nextEvent) : !id || calls.begin(id, time, nextEvent)) work(act, done);
+    if (done ? calls.end(id, item2, time, nextEvent) : !id || calls.begin(id, time, nextEvent)) work(act, done);
   };
   const wait = (id, done) => {
     if (!id) return;
@@ -391,9 +449,9 @@ function consume(t, record, now, nextEvent) {
     if (t.until > time && (t.act === "compact" || t.act === t.task)) return;
     show(t.task ? "think" : "ponder");
   };
-  const finishCommand = (item) => {
-    const pid = typeof item.process_id === "number" ? String(item.process_id) : str(item.process_id);
-    const call = str(item.id) || str(item.call_id);
+  const finishCommand = (item2) => {
+    const pid = typeof item2.process_id === "number" ? String(item2.process_id) : str(item2.process_id);
+    const call = str(item2.id) || str(item2.call_id);
     const handle = /^\d{1,16}$/.test(pid) ? pid : call ? "call:" + call : "";
     if (!t.active && t.act !== "idle") return true;
     if (handle) {
@@ -403,9 +461,9 @@ function consume(t, record, now, nextEvent) {
       t.closedJobs.set(handle, time + SHELL_RESULT_MS);
     }
     const mini = !!t.jobs?.delete(pid);
-    const result = outcome(item);
+    const result = outcome(item2);
     t.results ??= new CommandResults();
-    const kind2 = t.results.finish(item, result, time, mini, !t.jobs?.size);
+    const kind2 = t.results.finish(item2, result, time, mini, !t.jobs?.size);
     if (!mini) {
       delete t.foreground;
       if (kind2) react(t, kind2, false, time, now, nextEvent);
@@ -420,13 +478,7 @@ function consume(t, record, now, nextEvent) {
     }
     return true;
   };
-  const agent = (id, status2) => {
-    status2 = status2.toLowerCase();
-    if (!id || status2 === "interacted") return;
-    const cut = /fail|errored/.test(status2) ? "failed" : /shutdown|abort|closed|stopped/.test(status2) ? "stopped" : void 0;
-    if (t.agents.size >= 64) t.agents.delete(t.agents.keys().next().value ?? "");
-    t.agents.set(id, { active: /^(started|running|pending_init|pendinginit|resumed|in_progress)$/.test(status2), at: time, ...cut && { cut }, ...status2 === "completed" && { finished: true } });
-  };
+  const agent = (id, status2, resume = false) => reportAgent(t.agents, id, status2, time, resume);
   const send = (way, target) => {
     if (now - time < 2500) t.mail = [...t.mail.slice(-3), { id: nextEvent(), way, ...target && { target } }];
   };
@@ -504,20 +556,34 @@ function consume(t, record, now, nextEvent) {
     return;
   }
   if (record.type !== "event_msg") return;
-  switch (kind) {
+  if (implicit) t.prompted = time;
+  switch (implicit ? "task_started" : kind) {
     case "task_started":
     case "turn_started":
-      if (!t.turnID || t.turnID !== p.turn_id) delete t.persistent;
+      if (t.turn && turn && turn === t.turnID) {
+        if (t.active && !implicit) {
+          bindTurn(t, turn);
+          t.plan = planMode(p) ?? t.plan;
+        }
+        break;
+      }
+      if (implicit || t.turn || t.turnID && turn !== t.turnID) {
+        t.round = nextRound();
+        delete t.persistent;
+        delete t.plan;
+      }
+      t.plan = implicit ? void 0 : planMode(p) ?? t.plan;
+      delete t.delivery;
       t.turn = time;
-      t.turnID = str(p.turn_id);
+      bindTurn(t, turn);
       t.task = null;
       delete t.stack;
       t.computer = (t.computer + 1) % 5;
       t.mail = [];
       clearCalls();
       for (const [id, agent2] of t.agents) {
-        if (agent2.active) t.agents.delete(id);
-        else delete agent2.cut;
+        if (agent2.state === "active") t.agents.delete(id);
+        else delete agent2.state;
       }
       delete t.compacted;
       show("ponder");
@@ -534,10 +600,17 @@ function consume(t, record, now, nextEvent) {
       reasoning();
       break;
     case "task_complete":
-    case "turn_complete":
-      t.turnID = str(p.turn_id) || t.turnID;
-      if (!t.spent && !t.cut) show("done", FINISH_MS);
+    case "turn_complete": {
+      if (t.spent || t.cut || t.act === "done") break;
+      const state = p.status == null ? "finished" : agentState(statusName(p.status));
+      if (state === "failed" || state === "stopped") {
+        t.cut = state;
+        show(state === "failed" ? "lost" : "pause", 15e3);
+      } else if (state === "finished") show("done", FINISH_MS);
+      else show("idle");
       break;
+    }
+    case "task_aborted":
     case "turn_aborted":
       t.cut = "stopped";
       show("pause", 15e3);
@@ -546,6 +619,8 @@ function consume(t, record, now, nextEvent) {
       t.retrying = true;
       show("stuck", 15e3);
       break;
+    case "task_failed":
+    case "turn_failed":
     case "error": {
       const error = p.codex_error_info;
       if (/usage_limit|rate_limit|usageLimit|rateLimit/.test(str(error) || Object.keys(fields(error))[0] || "")) {
@@ -598,7 +673,10 @@ function consume(t, record, now, nextEvent) {
       break;
     }
     case "collab_agent_spawn_end":
-      agent(str(p.new_agent_id), str(p.status) || "started");
+      agent(str(p.new_agent_id), p.status ?? "started");
+      break;
+    case "collab_resume_end":
+      agent(str(p.receiver_thread_id), p.status ?? "resumed", true);
       break;
     case "collab_close_end":
       agent(str(p.receiver_thread_id), "closed");
@@ -609,13 +687,21 @@ function consume(t, record, now, nextEvent) {
       break;
     case "collab_waiting_end":
       wait(str(p.call_id) || "collab", true);
-      for (const [id, status2] of Object.entries(fields(p.statuses))) agent(id, str(status2) || Object.keys(fields(status2))[0] || "");
+      for (const [id, status2] of Object.entries(fields(p.statuses))) agent(id, status2);
       break;
     case "item_started":
     case "item_completed": {
-      const item = fields(p.item);
+      const item2 = fields(p.item);
       const done = kind === "item_completed";
-      switch (item.type) {
+      if (str(item2.type).toLowerCase() === "plan") {
+        if (done && t.plan !== false && !t.delivery && (t.active || !t.turn && t.act === "idle")) {
+          t.plan = true;
+          t.delivery = { id: nextEvent(), at: time };
+          work("reply", true);
+        }
+        break;
+      }
+      switch (item2.type) {
         case "UserMessage":
           delete t.question;
           t.prompted = time;
@@ -625,48 +711,49 @@ function consume(t, record, now, nextEvent) {
           if (t.active) reasoning();
           break;
         case "Extension":
-          if (str(item.kind).startsWith("web.")) work("web", done, "globe");
+          if (str(item2.kind).startsWith("web.")) work("web", done, "globe");
           break;
         case "CollabAgentToolCall": {
-          const tool2 = str(item.tool);
-          if (waitingTool(tool2) || tool2 === "wait") wait(str(item.call_id) || str(item.id) || "collab", done);
-          const states = fields(item.agents_states);
+          const tool2 = str(item2.tool).replace(/([a-z])([A-Z])/g, "$1_$2").toLowerCase();
+          if (waitingTool(tool2) || tool2 === "wait") wait(str(item2.call_id) || str(item2.id) || "collab", done);
+          const states = fields(item2.agents_states ?? item2.agentsStates);
           const receivers = new Set(Object.keys(states));
-          if (Array.isArray(item.receiver_thread_ids)) {
-            for (const value of item.receiver_thread_ids) if (str(value)) receivers.add(str(value));
+          const ids = item2.receiver_thread_ids ?? item2.receiverThreadIds;
+          if (Array.isArray(ids)) {
+            for (const value of ids) if (str(value)) receivers.add(str(value));
           }
-          if (Array.isArray(item.receiver_agents)) {
-            for (const entry of item.receiver_agents) {
-              const id = str(fields(entry).thread_id);
+          const targets = item2.receiver_agents ?? item2.receiverAgents;
+          if (Array.isArray(targets)) {
+            for (const entry of targets) {
+              const id = str(fields(entry).thread_id ?? fields(entry).threadId);
               if (id) receivers.add(id);
             }
           }
-          const ok = done && !["failed", "cancelled", "aborted"].includes(str(item.status));
+          const ok = done && (!item2.status || ["completed", "succeeded"].includes(statusName(item2.status)));
           for (const id of receivers) {
-            const value = states[id];
-            const status2 = str(value) || str(fields(value).status) || Object.keys(fields(value))[0];
+            const status2 = states[id];
             if (ok && tool2 === "close_agent") agent(id, "closed");
-            else if (status2) agent(id, status2);
-            else if (ok && (tool2 === "spawn_agent" || tool2 === "resume_agent")) agent(id, "started");
+            else if (status2) agent(id, status2, ok && tool2 === "resume_agent");
+            else if (ok && (tool2 === "spawn_agent" || tool2 === "resume_agent")) agent(id, "started", tool2 === "resume_agent");
             if (ok && (tool2 === "send_input" || tool2 === "send_message")) send("out", id);
           }
           if (t.active) work("team", done);
           break;
         }
         case "SubAgentActivity": {
-          const id = str(item.agent_thread_id);
-          const status2 = str(item.kind);
+          const id = str(item2.agent_thread_id ?? item2.agentThreadId);
+          const status2 = statusName(item2.kind ?? item2.status);
           if (status2 === "interacted") send("out", id);
           else agent(id, status2);
-          if (t.active || t.agents.get(id)?.active) work("team", true);
+          if (t.active || t.agents.get(id)?.state === "active") work("team", true);
           break;
         }
         case "CommandExecution": {
-          const parts = Array.isArray(item.parsed_cmd) ? item.parsed_cmd : [];
+          const parts = Array.isArray(item2.parsed_cmd) ? item2.parsed_cmd : [];
           const read = parts.length > 0 && parts.every((c) => ["read", "search", "list_files"].includes(str(fields(c).type)));
-          if (!done || item.status === "in_progress" || item.status === "inProgress") {
+          if (!done || item2.status === "in_progress" || item2.status === "inProgress") {
             t.foreground = true;
-          } else if (finishCommand(item)) break;
+          } else if (finishCommand(item2)) break;
           const focus = parts.some((c) => fields(c).type === "search") ? "lens" : parts.some((c) => fields(c).type === "list_files") ? "drawer" : "book";
           work(read ? "read" : "command", done, read ? focus : void 0);
           break;
@@ -682,18 +769,18 @@ function consume(t, record, now, nextEvent) {
           break;
         case "McpToolCall":
           mcp(
-            str(item.id) || str(item.call_id),
-            str(item.tool),
-            item.server,
-            done && item.status !== "in_progress" && item.status !== "inProgress",
-            item
+            str(item2.id) || str(item2.call_id),
+            str(item2.tool),
+            item2.server,
+            done && item2.status !== "in_progress" && item2.status !== "inProgress",
+            item2
           );
           break;
         case "ContextCompaction":
           compact(t, done, time, now, nextEvent);
           break;
         case "AgentMessage":
-          work("reply", false, phaseOf(item.phase));
+          work("reply", false, phaseOf(item2.phase));
           break;
       }
       break;
@@ -727,7 +814,7 @@ function fresh(t, now, limit) {
   if (t.sleep) return t.active && now < t.sleep.until;
   return t.active && now - t.activity <= (pending(t) ? limit : HELPER_FRESH);
 }
-function update(path, previous, now, nextEvent, limit) {
+function update(path, previous, now, nextEvent, nextRound, limit) {
   const info = lstatSync(path, { throwIfNoEntry: false });
   if (!info?.isFile()) return;
   const old = now - rolloutTime(info) > STALE;
@@ -762,6 +849,7 @@ function update(path, previous, now, nextEvent, limit) {
         id,
         parent,
         nested: Number(spawn3.depth) > 1,
+        round: nextRound(),
         turn: 0,
         activity: 0,
         cwd: str(m.cwd),
@@ -787,7 +875,7 @@ function update(path, previous, now, nextEvent, limit) {
     const buf = tail ? tail.subarray(offset - start) : chunk(offset);
     let pos = offset > t.offset ? buf.indexOf(10) + 1 : 0;
     for (let end; (end = buf.indexOf(10, pos)) !== -1; pos = end + 1) {
-      consume(t, parse(buf.toString("utf8", pos, end)), now, nextEvent);
+      consume(t, parse(buf.toString("utf8", pos, end)), now, nextEvent, nextRound);
       t.offset = offset + end + 1;
     }
     if (recover && !t.sleep) return;
@@ -796,30 +884,64 @@ function update(path, previous, now, nextEvent, limit) {
     closeSync(fd);
   }
 }
-function crew(root, children, now, limit) {
-  const agents = new Map(root.agents);
+function crew(root, children, reports, now, limit) {
+  const agents = new Map(reports);
   for (const [id, agent] of agents) {
-    if (agent.active && now - agent.at > SPAWN_GRACE) agents.delete(id);
+    if (agent.state === "active" && now - agent.at > SPAWN_GRACE) agents.delete(id);
   }
   let lastWork = 0;
   for (const child of children) {
     const priorTurn = root.act === "done" ? child.activity <= root.activity : child.activity < root.turn;
-    if (!child.activity || priorTurn && !pending(child)) continue;
-    const event = agents.get(child.id);
-    if (event && !event.active && event.at >= child.activity) continue;
+    const terminal = child.act === "done" ? "finished" : child.cut;
+    const recentResult = terminal && child.activity >= root.turn && now - child.activity < RESULT_MS2;
+    if (!child.activity || priorTurn && !pending(child) && !recentResult) continue;
+    const event = reports?.get(child.id);
+    if (event?.started && event.started > child.activity && (terminal || event.restarted)) continue;
+    const echo = terminal && (event?.state === "stopped" || event?.state === terminal);
+    if (event && event.state !== "active" && event.at >= child.activity && !echo) {
+      agents.set(child.id, { ...event, source: child });
+      continue;
+    }
     const active = fresh(child, now, limit);
-    agents.set(child.id, { active, at: child.activity, ...child.cut && { cut: child.cut }, ...child.act === "done" && !child.cut && { finished: true } });
+    agents.set(child.id, { state: active ? "active" : terminal, at: child.activity, source: child, started: event?.started });
     if (active) lastWork = Math.max(lastWork, child.activity);
   }
   const live = root.active || (root.act === "idle" || root.act === "done") && !!lastWork;
-  const rank = !live ? 0 : lastWork ? 3 : [...agents.values()].some((agent) => agent.active) ? 2 : 1;
+  const rank = !live ? 0 : lastWork ? 3 : [...agents.values()].some((agent) => agent.state === "active") ? 2 : 1;
   return { root, agents, rank, latest: Math.max(root.latest, lastWork) };
+}
+function inferredRoot(id, cwd, active) {
+  return {
+    id,
+    cwd,
+    latest: 0,
+    mtime: 0,
+    turn: 0,
+    activity: 0,
+    mail: [],
+    active,
+    act: active ? "team" : "idle",
+    until: 0,
+    task: null,
+    computer: 0
+  };
 }
 function select(all, options, now, current, limit) {
   const children = /* @__PURE__ */ new Map();
   const roots = [];
-  const known = new Set(all.map((t) => t.id));
+  const parents = new Map(all.map((t) => [t.id, t.parent]));
+  const known = new Set(parents.keys());
+  const reports = /* @__PURE__ */ new Map();
   for (const t of all) {
+    for (const [id, agent] of t.agents) {
+      const owner2 = parents.get(id) ?? t.id;
+      if (!owner2 || owner2 === id) continue;
+      known.add(id);
+      let group2 = reports.get(owner2);
+      if (!group2) reports.set(owner2, group2 = /* @__PURE__ */ new Map());
+      const old = group2.get(id);
+      if (!old || agent.at > old.at || agent.at === old.at && old.state === "active") group2.set(id, agent);
+    }
     if (options.session ? t.id === options.session : !t.parent) roots.push(t);
     if (!t.parent) continue;
     const group = children.get(t.parent) ?? [];
@@ -828,28 +950,15 @@ function select(all, options, now, current, limit) {
   }
   for (const [id, group] of children) {
     if (known.has(id) || options.session && options.session !== id) continue;
-    const child = group.find((c) => !c.nested && fresh(c, now, limit));
-    if (!child) continue;
-    roots.push({
-      id,
-      cwd: child.cwd,
-      latest: 0,
-      mtime: 0,
-      turn: 0,
-      activity: 0,
-      agents: /* @__PURE__ */ new Map(),
-      mail: [],
-      active: true,
-      act: "team",
-      until: 0,
-      task: null,
-      computer: 0
-    });
+    const live = group.find((c) => !c.nested && fresh(c, now, limit));
+    const child = live ?? group.find((c) => !c.nested && (c.act === "done" || c.cut) && now - c.activity < RESULT_MS2);
+    if (child) roots.push(inferredRoot(id, child.cwd, !!live));
   }
-  const ranked = roots.filter((t) => !options.cwd || t.cwd && workingDirectory(t.cwd) === workingDirectory(options.cwd)).map((t) => crew(t, children.get(t.id) ?? [], now, limit)).sort((a, b) => Number(b.rank > 0) - Number(a.rank > 0) || // A new user request should outrank background updates from another crew.
+  const teamFor = (root) => crew(root, children.get(root.id) ?? [], reports.get(root.id), now, limit);
+  const ranked = roots.filter((t) => !options.cwd || t.cwd && workingDirectory(t.cwd) === workingDirectory(options.cwd)).map(teamFor).sort((a, b) => Number(b.rank > 0) - Number(a.rank > 0) || // A new user request should outrank background updates from another crew.
   (a.rank > 0 ? (b.root.prompted ?? 0) - (a.root.prompted ?? 0) : 0) || b.rank - a.rank || // Keep a live crew together while two parents and their helpers alternate writes.
   (a.rank === 3 ? Number(b.root.id === current) - Number(a.root.id === current) : 0) || b.latest - a.latest || b.root.mtime - a.root.mtime);
-  return { ranked, children };
+  return { ranked, children, teamFor };
 }
 var idle = () => ({ act: "idle", task: null, computer: 0, helpers: [], born: 0 });
 function watch(options, emit) {
@@ -863,12 +972,28 @@ function watch(options, emit) {
   let nextSeat = 0;
   let born = 0, sequence = 0, lastScan = 0, previous = "", current = "";
   const nextEvent = () => ++sequence;
-  const number = (key2) => {
-    if (!ids.has(key2)) {
+  let roundSequence = 0;
+  const nextRound = () => ++roundSequence;
+  const identity = (key2) => {
+    let local = ids.get(key2);
+    if (!local) {
       if (ids.size >= 512) ids.delete(ids.keys().next().value ?? "");
-      ids.set(key2, ++born);
+      ids.set(key2, local = { id: ++born });
     }
-    return ids.get(key2);
+    return local;
+  };
+  const number = (key2) => identity(key2).id;
+  const memberRound = (key2, agent) => {
+    const local = identity(key2);
+    const source = agent.source?.round;
+    if (!local.round || source && local.source && local.source !== source || agent.state === "active" && local.ended || !source && agent.started && (local.started || local.ended) && agent.started !== local.started) {
+      local.round = nextRound();
+      local.source = void 0;
+    }
+    if (source) local.source = source;
+    if (agent.started) local.started = agent.started;
+    local.ended = agent.state !== "active";
+    return local.round;
   };
   const poll = () => {
     const now = Date.now();
@@ -893,17 +1018,18 @@ function watch(options, emit) {
     const persistent = (id, root, turn = root?.turnID) => root?.persistent ?? options.persistent?.(id, turn || String(root?.turn ?? 0), now);
     for (const path of paths) {
       try {
-        const t = update(path, tracks.get(path), now, nextEvent, limit);
+        const t = update(path, tracks.get(path), now, nextEvent, nextRound, limit);
         if (!t) {
           tracks.delete(path);
           continue;
         }
         t.mcp?.expire(now, limit, !previous);
+        if (t.delivery && !previous) t.delivery.at = 0;
         if (t.reactions) {
           if (!previous) delete t.reactions;
           else t.reactions = t.reactions.filter((event) => now - event.at < SHELL_RESULT_MS);
         }
-        if (signal && t.turnID && !t.parent) {
+        if (signal && t.turnID) {
           const mark = signal(t.id, t.turnID);
           if (mark && t.active && mark.at >= t.turn) compact(t, mark.phase === "post", mark.at, now, nextEvent);
         }
@@ -939,10 +1065,10 @@ function watch(options, emit) {
     }
     const all = [...tracks.values()].filter((t) => now - t.latest <= STALE || pending(t) && fresh(t, now, limit));
     pinned = options.pinCurrent?.() ? pinned || current : "";
-    const { ranked, children } = select(all, options, now, current, limit);
+    const { ranked, children, teamFor } = select(all, options, now, current, limit);
     const selected = pinned ? ranked.find((c) => c.root.id === pinned) : ranked[0];
     current = selected?.root.id ?? "";
-    const activity = ({ root, agents, rank }) => {
+    const snapshot = ({ root, rank }, links) => {
       let act = root.act;
       if (root.until && now >= root.until) act = root.active ? "think" : "idle";
       if (!previous && act === "done") {
@@ -950,29 +1076,21 @@ function watch(options, emit) {
         act = "idle";
       }
       if (!previous) root.mail = [];
-      const helpers = [], finished = [];
-      const tiny = [];
-      const cut = [];
-      for (const [key3, agent] of agents) {
-        if (agent.finished && now - agent.at < 2500) finished.push(number(key3));
-        if (!agent.active && !agent.cut) continue;
-        const id = number(key3);
-        if (agent.cut) cut.push({ id, how: agent.cut });
-        if (!agent.active || rank < 2) continue;
-        helpers.push(id);
-        for (const child of children.get(key3) ?? []) {
-          if (fresh(child, now, limit) && child.activity >= root.turn) tiny.push({ id: number(child.id), of: id });
-        }
-      }
-      if (helpers.length && (act === "think" || act === "ponder" || act === "idle" || act === "done")) act = "team";
+      if (links.helpers.length && !root.plan && (act === "think" || act === "ponder" || act === "idle" || act === "done")) act = "team";
       const notes = root.mail.map(({ id, way, target }) => ({ id, way, ...target && { to: number(target) } }));
       const isPersistent = (rank || act !== "idle") && persistent(root.id, root);
       if (isPersistent && root.sleep && now < root.sleep.until) act = "sleep";
+      const delivery = root.delivery;
+      const delivered = delivery && now - delivery.at < RESULT_MS2 && (root.active || !delivery.shown);
+      if (delivered) delivery.shown = true;
       return {
         act,
         task: act === "idle" || act === "sleep" ? null : root.task,
         computer: root.computer,
         born,
+        ...root.round && { round: root.round },
+        ...root.active && root.plan && { plan: true },
+        ...delivered && { planDelivered: delivery.id },
         ...isPersistent && { persistent: true },
         ...act === "sleep" && root.sleep && { timer: { from: root.sleep.from, until: root.sleep.until } },
         ...isPersistent && root.wake && { wake: root.wake },
@@ -981,10 +1099,7 @@ function watch(options, emit) {
         ...root.active && root.mcp?.signal && { mcp: root.mcp.signal },
         ...root.focus && act === root.act && { focus: root.focus },
         ...root.stack && root.active && { stack: root.stack },
-        ...finished.length && { finished },
-        helpers: helpers.sort((a, b) => a - b),
-        cut,
-        tiny,
+        ...links,
         mail: notes,
         isCompacted: root.compacted,
         ...root.reactions?.length && { reactions: root.reactions.map(({ id, kind, mini }) => ({ id, kind, mini })) },
@@ -992,6 +1107,50 @@ function watch(options, emit) {
         spent: act === "spent" ? root.spent : void 0,
         ...root.question && { question: true }
       };
+    };
+    const activity = (team) => {
+      const members = [];
+      const seen = /* @__PURE__ */ new Set([team.root.id]);
+      const collect = (group, of) => {
+        const helpers = [], finished = [];
+        const tiny = [];
+        const cut = [];
+        for (const [key3, agent] of group.agents) {
+          if (seen.has(key3)) continue;
+          const state = agent.state;
+          if (!state || (state === "active" ? group.rank < 2 : now - agent.at >= RESULT_MS2)) continue;
+          seen.add(key3);
+          const id = number(key3), round = memberRound(key3, agent);
+          if (state === "active") helpers.push(id);
+          else if (state === "finished") finished.push(id);
+          else cut.push({ id, how: state });
+          const child = agent.source ?? (children.has(key3) ? inferredRoot(key3, group.root.cwd, state === "active") : void 0);
+          const sub = child && teamFor(child);
+          const links = sub ? collect(sub, id) : { helpers: [] };
+          let own;
+          if (state === "active") {
+            for (const nested of links.helpers) tiny.push({ id: nested, of: id });
+            own = sub ? snapshot(sub, links) : { ...idle(), act: "ponder", born };
+          } else {
+            const delivery = state === "finished" && child?.delivery;
+            own = {
+              ...links,
+              task: null,
+              computer: child?.computer ?? 0,
+              born,
+              act: state === "finished" ? "done" : state === "failed" ? "lost" : "pause",
+              ...child?.persistent && { persistent: true },
+              ...state === "finished" && child?.act === "done" && child.focus === "bind" && { focus: "bind" },
+              ...delivery && delivery.at && { planDelivered: delivery.id }
+            };
+          }
+          members.push({ ...own, id, round, ...of !== void 0 && { of }, state, at: agent.at });
+        }
+        return { helpers: helpers.sort((a, b) => a - b), ...finished.length && { finished }, cut, tiny };
+      };
+      const main = snapshot(team, collect(team));
+      if (members.length) main.crew = members.sort((a, b) => a.id - b.id);
+      return main;
     };
     const doing = selected ? activity(selected) : idle();
     if (options.parallel?.()) {
@@ -1005,7 +1164,7 @@ function watch(options, emit) {
       for (const group of ranked) {
         const { root, rank } = group;
         const receipt = receipts?.get(root.id);
-        const ending = !root.active && seats.get(root.id)?.fromWork && root.until > now && now - root.activity < (root.act === "spent" ? 12e3 : FINISH_MS);
+        const ending = !root.active && seats.get(root.id)?.fromWork && (root.until > now && now - root.activity < (root.act === "spent" ? 12e3 : FINISH_MS) || [...group.agents.values()].some((a) => a.state && a.state !== "active" && now - a.at < RESULT_MS2));
         if (rank || ending) {
           add(root.id, group === selected ? doing : activity(group), !rank && !!receipt?.unread, true);
         }
@@ -1320,7 +1479,8 @@ function worker() {
   };
   const report = () => {
     if (owner() !== process.pid) exit();
-    const agents = state.desks?.reduce((n, d) => n + d.helpers.length, 0) ?? state.helpers.length;
+    const active = (d) => d.crew?.filter((m) => m.state === "active").length ?? d.helpers.length;
+    const agents = state.desks?.reduce((n, d) => n + active(d), 0) ?? active(state);
     const unread = state.desks?.filter((d) => d.unread).length ?? 0;
     const sleeping = state.desks?.filter((d) => d.act === "sleep").length ?? Number(state.act === "sleep");
     const json = JSON.stringify({ pid: process.pid, display, act: state.act, agents, drawn, mains, halos, sleeping, unread, placement });

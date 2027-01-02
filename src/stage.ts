@@ -1,9 +1,10 @@
 import { HEIGHT, HELPER_WIDTH, WIDTH, type Part } from './art/pixels'
 import { haloLayer } from './halo'
+import type { Team } from './team-layout'
 
 /** All coordinates outside the source artwork are in local panel points. */
 export type Viewport = {width:number; height:number; gap:number; zoom:number}
-export type Picture = {pose?:string; span?:number; parts:readonly Part[]; room:number; unread?:boolean; reaction?:boolean; drawnHalo?:boolean; haloFrame?:number; sleeping?:boolean; resting?:'idle'|'sleep'|'terminal'}
+export type Picture = {pose?:string; span?:number; parts:readonly Part[]; room:number; team?:Team; unread?:boolean; reaction?:boolean; drawnHalo?:boolean; haloFrame?:number; sleeping?:boolean; resting?:'idle'|'sleep'|'terminal'}
 type Slot = {desk:number; helper:number; start:number; units:number}
 export type Place = Slot & {x:number; side:'left'|'right'; drop?:number}
 export type Layout = {places:Place[]; scale:number; y:number}
@@ -68,7 +69,8 @@ function split(mains:Slot[], minis:Slot[], lane:number, zoom:number) {
 
 export function arrange(pictures:Picture[], {width,height,gap,zoom}:Viewport, previous?:Layout):Layout {
   const mains = pictures.map(main)
-  const minis = pictures.flatMap(({room},desk)=>Array.from({length:room},(_,i)=>({
+  const managed=pictures.some(p=>p.team)
+  const minis = pictures.flatMap(({room,team},desk)=>Array.from({length:team?.slots.length??room},(_,i)=>({
     desk, helper:i+1, start:(room-i-1)*HELPER_WIDTH, units:HELPER_WIDTH
   })))
   const cap = Math.min(zoom,height/HEIGHT)
@@ -83,7 +85,21 @@ export function arrange(pictures:Picture[], {width,height,gap,zoom}:Viewport, pr
   const splitRow=gap>0 && (gap>80 || (total(target)+total(minis))*cap>lane ||
     !!previous?.places.some(s=>s.side==='left'))
   let left:Slot[]=[], right:Slot[]=[...mains,...minis]
-  if(splitRow && mains.length){
+  if(managed){
+    left=[]
+    right=[]
+    // Owners face in from the two outer edges. Borrowed seats are filled
+    // from the control outward, leaving all earlier helpers in place.
+    for(const m of mains){
+      const team=pictures[m.desk].team!
+      const row=team.side==='right'?right:left
+      row.push(m,...minis.filter(s=>s.desk===m.desk && s.helper<=team.near))
+    }
+    for(const s of [...minis].reverse()){
+      const team=pictures[s.desk].team!
+      if(s.helper>team.near)(team.side==='right'?left:right).push(s)
+    }
+  }else if(splitRow && mains.length){
     const plan=split(target,minis,lane,cap)
     // Prefer the existing seats whenever they still give the best zoom.
     // The caller passes history only for an unchanged cast and viewport.
@@ -111,10 +127,10 @@ export function arrange(pictures:Picture[], {width,height,gap,zoom}:Viewport, pr
   let end = width - Math.min(inset,Math.max(0,lane-total(right)*scale))
   let remaining = right.filter(s=>s.helper).length
   for (const s of right) {
-    if (splitRow && s.helper) {
+    if (splitRow && s.helper && (!managed || pictures[s.desk].team!.side==='left')) {
       end = width-lane+remaining*HELPER_WIDTH*scale
-      remaining--
     }
+    if(s.helper)remaining--
     end -= s.units*scale
     places.push({...s,x:end,side:'right'})
   }
@@ -124,10 +140,10 @@ export function arrange(pictures:Picture[], {width,height,gap,zoom}:Viewport, pr
   if (left[0]?.helper === 0) x = Math.min(inset,x)
   remaining = left.filter(s=>s.helper).length
   for (const s of left) {
-    if (s.helper) {
+    if (s.helper && (!managed || pictures[s.desk].team!.side==='right')) {
       x = lane-remaining*HELPER_WIDTH*scale
-      remaining--
     }
+    if(s.helper)remaining--
     places.push({...s,x,side:'left'})
     x += s.units*scale
   }
@@ -177,12 +193,19 @@ export function compose(pictures:Picture[], viewport:Viewport, layout=arrange(pi
       layer.draw(picture.haloFrame,!!picture.sleeping,p=>paint(p,false))
       halos++
     }
-    for (const part of picture.parts) {
+    const mini=helper ? picture.team?.slots[helper-1] : undefined
+    if (mini) {
+      const origin=(picture.room-helper)*HELPER_WIDTH
+      for(const [px,py,w,h,c] of mini)paint([origin+px,py,w,h,c])
+    } else for (const part of picture.parts) {
       const projected=layer?.project(part) ?? part
       // A lifted thought, like its halo, should let clicks reach the text.
       // Sparks, flying symbols and the springing ribbon must not capture
       // clicks in the conversation. Keep a stable target around the crab.
       paint(projected,projected===part && (!picture.reaction || !!helper))
+    }
+    if(!helper && picture.team?.monitor){
+      for(const [px,py,w,h,c] of picture.team.monitor)paint([picture.room*HELPER_WIDTH+px,py,w,h,c])
     }
     if (!helper && picture.reaction) {
       const origin=picture.room*HELPER_WIDTH+36

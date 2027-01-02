@@ -1,12 +1,13 @@
 import type { Doing, Everyone, Look, Step } from './types'
-import { Engine, demoAt, labels } from './engine'
+import { Engine, demoAt, labels, idle } from './engine'
 import { compose, locate, type Layout, type Picture, type Viewport } from './stage'
 import { clawdPicture } from './desktop-art'
 import { DeskMotion } from './desktop-motion'
 import { RowMotion } from './row-motion'
+import { drawn, teamOf, withTeams } from './crew'
 import { enabled, gestureChoices, gestures } from './gestures'
 import { chinese } from './zh'
-import { type Part, HEIGHT } from './art/pixels'
+import { type Part, HEIGHT, HELPER_WIDTH } from './art/pixels'
 import { FRAME_MS } from './art/motion'
 import { type Kind } from './art/repertoire'
 import { DAYS, clockOf, whenText, MOST_ENTRIES } from './art/schedule'
@@ -52,6 +53,7 @@ const prefs={
   character:initial as 'clawd'|'cloud'|'peach',
   everyone:art.everyoneFrom(raw.everyone??(native?art.NOBODY:cloud.CREWS.classic)), stars:art.favouritesFrom(raw.stars),
   limit:Number.isInteger(raw.limit)&&raw.limit>=0&&raw.limit<=5?raw.limit:5,
+  autoFit:raw.autoFit??(raw.limit===undefined || raw.limit===5),
   parallel:raw.parallel!==false,
   halo:raw.halo!==false,
   choices:art.chosenFrom(raw.choices), table:art.timetableFrom(raw.table),
@@ -61,7 +63,7 @@ const current=()=>art.wearsAt(prefs.table,Date.now()).everyone??prefs.everyone
 let engine=new Engine(current(),prefs.choices,native||live,art)
 let seats=new Map<number,Engine>()
 const motion=new WeakMap<Engine,DeskMotion>()
-type Actor={engine:Engine;unread:boolean;until?:number}
+type Actor={engine:Engine;unread:boolean;until?:number;finishing?:boolean}
 let actors:Actor[]=[{engine,unread:false}]
 let viewport:Viewport={width:736,height:128,gap:192,zoom:2}
 let layout:Layout|undefined
@@ -87,6 +89,7 @@ function configure(actor:Engine){
   actor.live.wants=current()
   actor.live.chosen=prefs.choices
   actor.limit=prefs.limit
+  actor.separateCrew=native && art===clawd
   actor.still=prefs.motion==='still'||(prefs.motion==='system'&&reduced.matches)
 }
 function apply(){for(const {engine} of actors)configure(engine)}
@@ -117,8 +120,10 @@ function draw(c:HTMLCanvasElement, parts:readonly Part[],width:number,height:num
 let last='',bounds='',width=0
 function render(instant=false){
   if(native){
-    if(actors.some(a=>a.until)) actors=actors.filter(a=>!a.until || a.until>Date.now())
-    const pictures=actors.map(({engine,unread}):Picture=>{
+    if(actors.some(a=>a.until || a.finishing))actors=actors.filter(a=>
+      (!a.until || a.until>Date.now()) && (!a.finishing || prefs.limit && teamOf(a.engine).rotation.hasResults))
+    const engines=actors.map(a=>a.engine)
+    const frames=actors.map(({engine,unread}):Picture=>{
       engine.advance()
       if(art===clawd){
         let desk=motion.get(engine)
@@ -128,14 +133,15 @@ function render(instant=false){
       }
       return {parts:engine.draw(undefined,true),room:engine.room,unread}
     })
+    const pictures=art===clawd?withTeams(frames,engines,viewport,prefs.autoFit?Infinity:prefs.limit,prefs.halo):frames
     const hash=JSON.stringify(pictures)
     if(last===hash && !rowMotion.moving)return
     last=hash
-    layout=rowMotion.frame(pictures,actors.map(a=>a.engine),viewport,
+    layout=rowMotion.frame(pictures,engines,viewport,
       instant || art!==clawd || actors.some(a=>a.engine.still))
     const scene=compose(pictures,viewport,layout)
     draw(canvas,scene.parts,viewport.width,viewport.height,0,0,2)
-    const info={hits:scene.hits,helpers:pictures.reduce((n,p)=>n+p.room,0),mains:actors.length,halos:scene.halos}
+    const info={hits:scene.hits,helpers:pictures.reduce((n,p)=>n+drawn(p),0),mains:actors.length,halos:scene.halos}
     const signature=JSON.stringify(info)
     if(bounds!==signature){bounds=signature;post(info)}
     return
@@ -167,18 +173,33 @@ function sync(d:Doing,hidden=false){
         ? engine : new Engine(current(),prefs.choices,false,art))
     next.set(state.seat,actor)
     configure(actor)
+    if(actor.separateCrew)teamOf(actor).update(state,actor.steps,prefs.choices,hidden || !prefs.limit)
     actor.update(state)
     // WebKit can suspend timers in a hidden Space. Settle crew changes here
     // so returning to Codex never replays an old group of departing helpers.
     if(native && hidden){
       actor.gestures.clear()
       if(state.act!=='compact')actor.reactions.clear()
-      const expected=Math.min(actor.limit,state.helpers.length)
+      const expected=actor.separateCrew?0:Math.min(actor.limit,state.helpers.length)
       for(let i=0;i<150&&actor.room!==expected;i++)actor.advance()
     }
     return {engine:actor,unread:state.unread===true}
   })
   engine=actors[0].engine
+  // A conversation can disappear from the watcher before its last helper's
+  // turn at the desk. Keep just that owner's results, without a stale dot,
+  // and let the last one retire the extra desk. Never resurrect an archive.
+  if(native && art===clawd && prefs.parallel && !hidden && prefs.limit){
+    for(const [index,a] of old.entries()){
+      const crew=teamOf(a.engine)
+      if(!crew.rotation.hasResults || actors.some(b=>b.engine===a.engine))continue
+      if(!a.finishing){
+        crew.update(idle,a.engine.steps,prefs.choices)
+        a.engine.update(idle)
+      }
+      actors.splice(index,0,{engine:a.engine,unread:false,finishing:true})
+    }
+  }
   // A read of the last reply should leave one idle crab. When other desks
   // remain, retain only that exiting seat for the short catch-and-bite.
   if(native && art===clawd && prefs.parallel && !hidden && enabled(prefs.choices,'candy')){
@@ -228,7 +249,13 @@ canvas.onclick=e=>{
     const ratio=Math.min(r.width/viewport.width,r.height/viewport.height)
     const at=locate(layout,(e.clientX-r.left-r.width/2)/ratio+viewport.width/2,
       (e.clientY-r.bottom)/ratio+viewport.height)
-    if(at)actors[at.desk].engine.click(at.x,at.y,true)
+    if(at){
+      const actor=actors[at.desk].engine
+      const crew=actor.separateCrew && prefs.limit ? teamOf(actor) : undefined
+      if(crew && at.x<0)crew.wave(Math.ceil(-at.x/HELPER_WIDTH)-1,actor.steps)
+      else if(crew?.onScreen && at.x>=54)crew.wave(0,actor.steps)
+      else actor.click(at.x,at.y,true)
+    }
     return
   }
   const scale=Math.min(r.width/engine.width,r.height/(HEIGHT+(art===clawd?16:0)))
@@ -336,7 +363,7 @@ function panel(keep=false){
     }
   } else if(tab==='Crews'||tab==='Favorites'){
     const fav=tab==='Favorites'
-    add(parent,'p',fav?'Save a crew in Wardrobe to keep its six outfits here.':art===clawd?'为 Clawd 和五位小助手选择一套装扮。':'Choose a look for Codex and all five agents.')
+    add(parent,'p',fav?'Save a crew in Wardrobe to keep its six outfits here.':art===clawd?'为 Clawd 选一套装扮，再给小助手搭配五套可重复使用的造型。':'Choose a look for Codex and all five agents.')
     const grid=add(parent,'div','','grid')
     const teams=fav?prefs.stars.map((s,i)=>({...s,name:'Crew '+(i+1)})):[{...NOBODY,name:'Original'},...Object.values(CREWS)]
     for(const team of teams)tile(grid,team.name,team.him,()=>wear(team),isSameEveryone(team,all))
@@ -363,8 +390,14 @@ function panel(keep=false){
     const top=row()
     const modes=['system','always','still']
     select(top,'Animation',['System motion','Always animate','Hold still'],modes.indexOf(prefs.motion),i=>{prefs.motion=modes[i];save()})
-    select(top,'Agent limit',['Hide agents','1 agent','2 agents','3 agents','4 agents','5 agents'],prefs.limit,i=>{prefs.limit=i;save()})
-    button(top,'Reset motion',()=>{prefs.choices={};prefs.limit=5;prefs.motion='system';save();panel()})
+    const limits=['Hide agents','1 agent','2 agents','3 agents','4 agents','5 agents']
+    if(native && art===clawd)limits.push('Fit available space')
+    select(top,'Agent limit',limits,limits.length>6 && prefs.autoFit?6:prefs.limit,i=>{
+      prefs.autoFit=i===6
+      prefs.limit=Math.min(i,5)
+      save()
+    })
+    button(top,'Reset motion',()=>{prefs.choices={};prefs.limit=5;prefs.autoFit=true;prefs.motion='system';save();panel()})
     if(native){
       const label=add(parent,'label'), toggleParallel=add(label,'input')
       toggleParallel.id='parallel'
@@ -378,7 +411,7 @@ function panel(keep=false){
       toggleHalo.type='checkbox'
       toggleHalo.checked=prefs.halo
       toggleHalo.onchange=()=>{prefs.halo=toggleHalo.checked;save();render()}
-      add(haloLabel,'span','为 Persistent 主 Clawd 显示莫比乌斯光环')
+      add(haloLabel,'span','为 Persistent 主角和小助手显示莫比乌斯光环')
     }
     for(const kind of [ARRIVE,COMPUTER,CHEER,SILLY,IDLE,MESSAGE,LETTER,SPENT,
       ...(art===clawd?[gestureChoices]:[])] as Kind[]){

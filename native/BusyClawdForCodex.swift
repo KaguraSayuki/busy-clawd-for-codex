@@ -293,7 +293,9 @@ private final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandle
                     const side = {...unread, unread:false, act:'think', task:'command', shell};
                     const batch = {...doing, desks:[doing.desks[0],side]};
                     for (let i=0;i<frames;i++) window.updateDoing(batch,true);
-                    const data = actor.getContext('2d').getImageData(0,0,310,actor.height).data;
+                    // At the fixed 1.5× viewport the left terminal sits at x=248..304.
+                    // Random thinking props beside it can also use the failure red.
+                    const data = actor.getContext('2d').getImageData(244,120,64,48).data;
                     const colors = new Set();
                     for (let p=0;p<data.length;p+=4) if (data[p+3])
                         colors.add((data[p]<<16) | (data[p+1]<<8) | data[p+2]);

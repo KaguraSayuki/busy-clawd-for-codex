@@ -4,12 +4,14 @@ import assert from 'node:assert/strict'
 import {execFile} from 'node:child_process'
 import {appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
-import {join} from 'node:path'
+import {dirname,join} from 'node:path'
 import {setTimeout as wait} from 'node:timers/promises'
 import {promisify} from 'node:util'
 import {DatabaseSync} from 'node:sqlite'
 
 assert.equal(process.platform,'darwin','Run the native integration test on macOS')
+// Hosted Macs have no desktop app. Let start.sh fall back to setup-node.
+const hookPath=process.env.GITHUB_ACTIONS==='true' ? dirname(process.execPath)+':/usr/bin:/bin' : '/usr/bin:/bin'
 const temp=mkdtempSync(join(tmpdir(),'Busy Clawd for Codex test '))
 const root=join(temp,'test plugin')
 const sessions=join(temp,'sessions')
@@ -40,7 +42,7 @@ try{
   const trigger=async (event,meta={})=>{
     const {command}=hooks[event][0].hooks[0]
     const result=promisify(execFile)('/bin/sh',['-c',command],{cwd:temp,timeout:4500,
-      env:{HOME:temp,PATH:'/usr/bin:/bin',PLUGIN_DATA:data,PLUGIN_ROOT:root,CODEX_HOME:temp,BUSY_CLAWD_FOR_CODEX_TEST:'1'}})
+      env:{HOME:temp,PATH:hookPath,PLUGIN_DATA:data,PLUGIN_ROOT:root,CODEX_HOME:temp,BUSY_CLAWD_FOR_CODEX_TEST:'1'}})
     result.child.stdin.end(JSON.stringify({prompt:'PRIVATE TEST PROMPT',hook_event_name:event,...meta}))
     const {stdout,stderr}=await result
     assert.equal(stdout+stderr,'')
@@ -71,7 +73,10 @@ try{
   await until(s=>s?.agents===3 && s.drawn===3 && s.mains===2 && s.halos===1)
   await trigger('UserPromptSubmit')
   for(let i=4;i<=5;i++)start('private-helper-'+i,'desk')
-  const crew=await until(s=>s?.agents===5&&s.drawn===5&&s.mains===2)
+  // This invisible WebKit panel uses the default 736 × 128 viewport,
+  // 192pt gap and 2× zoom. Each lane is 136 units. The working main
+  // leaves one seat and the pondering one leaves two. Queue the rest.
+  const crew=await until(s=>s?.agents===5&&s.drawn===3&&s.mains===2)
   assert.equal(crew.pid,pid)
   assert.doesNotMatch(JSON.stringify(crew),/private|desk|prompt/i)
   for(let i=1;i<=5;i++)record('private-helper-'+i,'event_msg',{type:'task_complete'})
@@ -138,7 +143,7 @@ try{
   assert.equal(read(),null)
   await trigger('SessionStart')
   await until(s=>s?.display==='overlay')
-  console.log('Mac hooks passed. PreCompact → PostCompact, concurrent startup, stale lock recovery, 3 → 5 → 0 helpers, Persistent halos 1 → 2 → 3 → 2 → 1 → 0, long sleep, early wake, unread restart, read one, idle, quit and new session.')
+  console.log('Mac hooks passed. PreCompact → PostCompact, concurrent startup, stale lock recovery, 3 → 5 → 0 helpers in three seats, Persistent halos 1 → 2 → 3 → 2 → 1 → 0, long sleep, early wake, unread restart, read one, idle, quit and new session.')
 }finally{
   await stop()
   db.close()

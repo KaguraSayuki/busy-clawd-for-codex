@@ -1,0 +1,86 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: ${{ matrix.check }} · Node ${{ matrix.node }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            node: 22
+            check: Browser and release archives
+          - os: macos-26
+            node: 24
+            check: macOS WebKit and hooks
+          - os: windows-2025
+            node: 24
+            check: Windows Electron and worker
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            plugins/busy-clawd-for-codex/runtime/windows/package-lock.json
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run check
+      - run: npm run build
+      - name: Check the committed plugin matches its sources
+        if: runner.os == 'Linux'
+        run: git diff --exit-code -- plugins/busy-clawd-for-codex/runtime
+      - run: npm test
+      - name: Exercise the preview, both desktop bridges and the pet gallery
+        if: runner.os == 'Linux'
+        run: |
+          node scripts/browser-check.mjs
+          node --import tsx scripts/live-check.mjs
+          npm run check:page
+      - name: Build and check both release ZIPs
+        if: runner.os == 'Linux'
+        run: |
+          node scripts/workbench/build.mjs
+          python3 scripts/package-release.py
+      - name: Verify the shipped universal app and run the WebKit canvas test
+        if: runner.os == 'macOS'
+        run: |
+          xcrun swiftc -frontend -parse native/*.swift
+          runtime="$PWD/plugins/busy-clawd-for-codex/runtime"
+          app="$runtime/Busy Clawd for Codex.app"
+          bin="$app/Contents/MacOS/BusyClawdForCodex"
+          case "$(xcrun lipo -archs "$bin")" in
+            "arm64 x86_64"|"x86_64 arm64") ;;
+            *) echo "Missing macOS architecture" >&2; exit 1 ;;
+          esac
+          codesign --verify --strict --all-architectures "$app"
+          "$bin" "$runtime/index.html" --smoke-test
+      - name: Test all four hooks with an isolated profile
+        if: runner.os == 'macOS'
+        run: node scripts/plugin-check.mjs
+      - name: Test the hidden Windows worker and Electron canvas
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          npm run setup:windows
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node scripts/windows-check.mjs

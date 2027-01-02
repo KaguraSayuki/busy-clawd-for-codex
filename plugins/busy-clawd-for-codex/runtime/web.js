@@ -76,10 +76,10 @@
   };
 
   // src/gestures.ts
-  function scene(name, duration, pose, when) {
-    return { name, duration, pose, when };
+  function scene(name, duration2, pose, when) {
+    return { name, duration: duration2, pose, when };
   }
-  var gestures = {
+  var desk = {
     bell: scene("\u7B49\u4F60\u62CD\u677F", 2.2, 0.75, "\u53D1\u6765\u9009\u62E9\u9898\u6216\u9700\u8981\u4F60\u8865\u5145\u4FE1\u606F"),
     book: scene("\u7FFB\u4E66\u901F\u8BFB", 2.6, 1.15, "\u8BFB\u53D6\u6587\u4EF6"),
     lens: scene("\u5927\u4FA6\u63A2", 2.85, 1.56, "\u5728\u672C\u5730\u641C\u7D22\u5185\u5BB9"),
@@ -107,15 +107,26 @@
     fan: scene("\u6C38\u52A8\u673A\u8FC7\u70ED", 3.35, 1.73, "Persistent \u6301\u7EED\u5DE5\u4F5C\u65F6\u7684\u8DA3\u5473\u52A8\u4F5C"),
     candy: scene("\u6458\u7EA2\u70B9", 0.8, 0.47, "\u6536\u5230\u540C\u4E00\u8F6E\u56DE\u590D\u7684\u5DF2\u8BFB\u56DE\u6267")
   };
-  var actions = Object.keys(gestures);
+  var gestures = {
+    ...desk,
+    blueprint: scene("\u7ED8\u5236\u84DD\u56FE", 7.2, 2.62, "\u5728\u539F\u751F\u8BA1\u5212\u6A21\u5F0F\u4E2D\u6784\u601D"),
+    scroll: scene("\u9012\u4EA4\u84DD\u56FE", 2.6, 2.08, "\u6B63\u5F0F\u63D0\u4EA4\u672C\u8F6E\u65B9\u6848")
+  };
+  var actions = Object.keys(desk);
   var gestureChoices = {
     id: "desk",
     title: "Clawd \u7684\u684C\u8FB9\u52A8\u4F5C",
     when: "",
     mayBeNone: true,
-    turns: actions.map((id) => ({ id, name: gestures[id].name }))
+    turns: actions.map((id) => {
+      const variant = id === "note" ? gestures.blueprint : id === "bind" ? gestures.scroll : void 0;
+      return { id, name: gestures[id].name + (variant ? " / " + variant.name : "") };
+    })
   };
-  var enabled = (choices, id) => choices["desk/" + id] ?? choices["desk/*"] ?? true;
+  var enabled = (choices, id) => {
+    const key3 = id === "blueprint" ? "note" : id === "scroll" ? "bind" : id;
+    return choices["desk/" + key3] ?? choices["desk/*"] ?? true;
+  };
   var FPS2 = 30;
   var clipFrames = (id) => Math.ceil(gestures[id].duration * FPS2);
   var Gestures = class {
@@ -133,12 +144,24 @@
     pile = false;
     waitStart = 0;
     cable;
+    drawn = 0;
+    penDown;
+    seenDelivery = -1;
+    delivery;
     binding(step3, choices) {
-      return this.current?.kind === "bind" && step3 - this.current.start < clipFrames("bind") && enabled(choices, "bind");
+      const clip = this.current;
+      return !!clip && (clip.kind === "bind" || clip.kind === "scroll") && step3 - clip.start < clipFrames(clip.kind) && enabled(choices, clip.kind);
+    }
+    liftPen(step3) {
+      if (this.penDown === void 0) return;
+      this.drawn += Math.max(0, step3 - this.penDown);
+      this.penDown = void 0;
     }
     clear() {
       this.current = this.next = void 0;
       this.cable = void 0;
+      this.penDown = void 0;
+      if (this.delivery === "pending") this.delivery = void 0;
       this.added = [];
       this.letters = [];
       this.pile = false;
@@ -147,11 +170,13 @@
       this.clear();
       this.current = { kind: "candy", start: step3 };
     }
-    update(d, step3, choices) {
+    update(d, step3, choices, followWork = false) {
       let prev = this.last;
       this.last = d;
-      if (!prev || prev.computer !== d.computer) {
+      if (!prev || prev.computer !== d.computer || prev.round !== d.round) {
         this.clear();
+        this.drawn = 0;
+        this.delivery = void 0;
         this.turn = this.quiet = this.lastFan = this.lastRun = step3;
         this.seenMail = 0;
         prev = void 0;
@@ -167,6 +192,31 @@
       if (d.act !== prev?.act || d.mcp?.id !== prev?.mcp?.id) this.quiet = step3;
       if (d.act === "sleep" && (prev?.act !== "sleep" || prev.timer?.from !== d.timer?.from)) this.sleeping = step3;
       if (d.waiting && !prev?.waiting) this.waitStart = step3;
+      const thinking = d.act === "think" || d.act === "ponder";
+      const free = !d.question && !d.waiting && d.shell !== "running" && d.mcp?.state !== "running";
+      const canOffer = free && (d.act === "done" || d.act === "reply" || thinking || d.act === "team" && d.helpers.length > 0);
+      if (d.planDelivered !== void 0 && d.planDelivered > this.seenDelivery) {
+        this.seenDelivery = d.planDelivered;
+        if (!this.delivery && d.plan !== false && (canOffer || d.plan && d.round !== void 0))
+          this.delivery = "pending";
+      }
+      if (this.delivery === "pending" && canOffer) {
+        this.delivery = "shown";
+        const draftAt = this.penDown === void 0 ? void 0 : this.drawn / FPS2 % gestures.blueprint.duration;
+        this.clear();
+        play("scroll", { draftAt });
+        return;
+      }
+      if (!thinking || !free || !d.plan) this.liftPen(step3);
+      if (this.current?.kind === "scroll") {
+        if (canOffer && step3 - this.current.start < clipFrames("scroll")) return;
+        this.clear();
+      }
+      if ((followWork || d.plan) && prev) {
+        const stale = (clip) => !!clip && (clip.kind === prev.focus && d.focus !== prev.focus || clip.kind === "bell" && !d.question || clip.kind === "toaster" && !clip.phase && d.shell !== "running");
+        if (stale(this.current)) this.current = void 0;
+        if (stale(this.next)) this.next = void 0;
+      }
       if (d.act === "compact") {
         if (!d.isCompacted && prev?.act === "compact" && this.current?.phase === "fall") return;
         this.clear();
@@ -176,7 +226,7 @@
       if (d.act === "done") {
         if (prev?.act !== "done" && this.current?.kind !== "bind") {
           this.clear();
-          if (d.focus === "bind") play("bind");
+          if (d.focus === "bind" && !this.delivery) play("bind");
         }
         return;
       }
@@ -237,13 +287,18 @@
         this.letters = [];
       }
       if (d.stack !== prev?.stack) this.pile = !!d.stack;
-      if (d.focus && d.focus !== prev?.focus && !d.question) play(d.focus, {}, d.focus === "bind");
+      if (d.focus && d.focus !== prev?.focus && !d.question && !(this.delivery && d.focus === "bind"))
+        play(d.focus, {}, d.focus === "bind");
     }
     frame(step3, still, choices, halo, now = Date.now()) {
       const d = this.last;
       if (!d) return;
+      this.liftPen(step3);
       let clip = this.current;
-      if (clip && (step3 - clip.start >= clipFrames(clip.kind) || !enabled(choices, clip.kind))) {
+      const thinking = d.act === "think" || d.act === "ponder";
+      const drafting = thinking && d.plan && !this.delivery && enabled(choices, "blueprint");
+      const interrupt = clip && (!halo && clip.kind === "run" || drafting && ["run", "fan", "stack"].includes(clip.kind) && clip.phase !== "fall");
+      if (clip && (interrupt || step3 - clip.start >= clipFrames(clip.kind) || !enabled(choices, clip.kind))) {
         clip = this.current = this.next && step3 - this.next.start < 4 * FPS2 && enabled(choices, this.next.kind) ? { ...this.next, start: step3 } : void 0;
         this.next = void 0;
       }
@@ -253,7 +308,8 @@
       };
       if (clip) {
         if (clip.phase === "fall" && step3 - clip.start >= 15) return;
-        return pose(clip.kind, step3 - clip.start, { phase: clip.phase, count: clip.count });
+        const { kind, start, ...extra } = clip;
+        return pose(kind, step3 - start, extra);
       }
       if (d.act === "sleep" && d.timer && d.persistent) {
         const ms = d.timer.until - d.timer.from;
@@ -278,7 +334,10 @@
       if (d.question || !["think", "ponder", "command", "team"].includes(d.act)) return;
       if (d.waiting) return pose("watch", step3 - this.waitStart);
       if (d.shell === "running") return;
-      const thinking = d.act === "think" || d.act === "ponder";
+      if (drafting && d.mcp?.state !== "running") {
+        if (!still) this.penDown = step3;
+        return pose("blueprint", this.drawn);
+      }
       if (!still && d.persistent) {
         if (halo && thinking && step3 - this.quiet >= 12 * FPS2 && step3 - this.lastRun >= 12 * FPS2 && enabled(choices, "run")) {
           this.lastRun = step3 + 40 * FPS2;
@@ -421,9 +480,9 @@
     const { parts, origin, drop, window: window2, fit } = paint;
     Object.assign(paint, { parts: [], origin: 0, drop: 0, window: void 0, fit: void 0 });
     draw3();
-    const drawn = paint.parts;
+    const drawn2 = paint.parts;
     Object.assign(paint, { parts, origin, drop, window: window2, fit });
-    return drawn;
+    return drawn2;
   };
   var widened = (q2) => q2 < 8 ? q2 : q2 > 16 ? q2 + paint.wider : q2 + Math.round(paint.wider / 2);
   var cutFor = (x, draw3) => {
@@ -462,7 +521,7 @@
     }
     put(x + 5 * scale, y + 4 * scale, 4 * scale, scale, WHITE);
   };
-  var cloud = (x, y, w, h, lean = 0, badge = true) => {
+  var cloud = (x, y, w, h, lean = 0, badge2 = true) => {
     const bottom = y + h;
     const flat = paint.isCoarse;
     const side = Math.round(lean / 2);
@@ -493,7 +552,7 @@
     r(x + w - 2, bottom - 6, 1, 3, edge4);
     r(x + 2, bottom - 3, 3, 1, HAND);
     r(x + w - 5, bottom - 3, 3, 1, HAND);
-    if (badge && h >= 13 && !isBack() && paint.lid === void 0 && !dressed.isCovered) {
+    if (badge2 && h >= 13 && !isBack() && paint.lid === void 0 && !dressed.isCovered) {
       const at5 = x + 12 + paint.turned;
       const pin = h >= 20 ? bottom - 2 : bottom;
       within(x + 2, y, x + w - 2, bottom, () => {
@@ -506,11 +565,11 @@
       });
     }
   };
-  var body = (x, y, h = 16, badge = true) => {
+  var body = (x, y, h = 16, badge2 = true) => {
     const dip = Math.round(paint.dip);
     paint.head = [Math.round(x + paint.lean), Math.round(y + dip)];
     const high = Math.round(h - dip);
-    cloud(...paint.head, 24, high, 0, badge);
+    cloud(...paint.head, 24, high, 0, badge2);
     dressed.body?.(...paint.head, high);
   };
   var stub = (x, y, isRight = false) => {
@@ -596,7 +655,7 @@
     const ticked = kind.turns.filter((turn) => isTicked(kind, turn, chosen));
     return ticked.length > 0 || kind.mayBeNone === true ? ticked : kind.turns.filter((turn) => turn === firstOf(kind.turns));
   };
-  var asItCame = (kind, chosen) => Object.fromEntries(Object.entries(chosen).filter(([key2]) => !key2.startsWith(`${kind.id}/`)));
+  var asItCame = (kind, chosen) => Object.fromEntries(Object.entries(chosen).filter(([key3]) => !key3.startsWith(`${kind.id}/`)));
   var tick = (kind, turn, chosen) => {
     const isOn2 = !isTicked(kind, turn, chosen);
     if (!isOn2 && kind.mayBeNone !== true && tickedOf(kind, chosen).length === 1) return chosen;
@@ -2547,7 +2606,7 @@
     pieces.forEach(([left, at5, w, h, color]) => put(x + left, y + to(at5), w, Math.max(0.5, to(at5 + h) - to(at5)), color));
   };
   var WARDROBE = {
-    hat: { santa: { name: "Santa hat", draw: santa }, ...Object.fromEntries(Object.entries(HATS).map(([key2, { draw: draw3, ...rest }]) => [key2, { ...rest, draw: (x, y) => draw3(x, y, 0) }])) },
+    hat: { santa: { name: "Santa hat", draw: santa }, ...Object.fromEntries(Object.entries(HATS).map(([key3, { draw: draw3, ...rest }]) => [key3, { ...rest, draw: (x, y) => draw3(x, y, 0) }])) },
     clothes: { suit: { name: "Suit", body: suit, arm: sleeve2 }, ...CLOTHES },
     accessory: ACCESSORIES
   };
@@ -2626,7 +2685,7 @@
   var sleeves = [];
   var shoulders;
   var dress = (look = NOTHING, cap3 = 0) => {
-    for (const key2 in dressed) delete dressed[key2];
+    for (const key3 in dressed) delete dressed[key3];
     sleeves = [];
     shoulders = void 0;
     if (isSameLook(look, NOTHING)) return;
@@ -2815,25 +2874,25 @@
   var BOX = { side: "#c49a66", lid: "#a5784a", print: "#8f6a41" };
   var isDelivered = (t) => {
     const up = 18 * ease(t, 0, 7) * (1 - ease(t, 42, 51));
-    const rim = 48 - up;
+    const rim2 = 48 - up;
     if (t >= 22) {
       const down = Math.round(hidden() * (1 - ease(t, 22, 29)) - 9 * ease(t, 26, 30) * (1 - ease(t, 42, 50)));
       const how = { down, squash: 2 * arc(t, 29, 35) + 2 * arc(t, 49, 55), look: t < 40 ? "happy" : "open" };
       if (up === 0) him(how);
       else {
-        within(-12, -40, 84, Math.round(rim) - down, () => him(how));
+        within(-12, -40, 84, Math.round(rim2) - down, () => him(how));
         dress();
       }
     }
     if (up === 0) return;
     const shake = t > 9 && t < 20 ? Math.round(Math.sin(t * 1.7) * 1.4) : 0;
-    if (t >= 21) [3, 38].forEach((x) => r(x, rim - 1, 7, 2, BOX.lid));
-    else r(9 + shake, rim - 1, 30, 1, BOX.lid);
-    r(10 + shake, rim, 28, up, BOX.side);
-    r(10 + shake, rim, 28, 2, BOX.lid);
-    r(22 + shake, rim, 4, 7, PAPER);
-    r(14 + shake, rim + 11, 5, 1, BOX.print);
-    r(14 + shake, rim + 13, 3, 1, BOX.print);
+    if (t >= 21) [3, 38].forEach((x) => r(x, rim2 - 1, 7, 2, BOX.lid));
+    else r(9 + shake, rim2 - 1, 30, 1, BOX.lid);
+    r(10 + shake, rim2, 28, up, BOX.side);
+    r(10 + shake, rim2, 28, 2, BOX.lid);
+    r(22 + shake, rim2, 4, 7, PAPER);
+    r(14 + shake, rim2 + 11, 5, 1, BOX.print);
+    r(14 + shake, rim2 + 13, 3, 1, BOX.print);
   };
   var LONG = 0.4;
   var ARRIVE = {
@@ -3449,7 +3508,7 @@
     const [color = PAPER, other3 = color] = [...areas].sort(([, a], [, b]) => b - a).map(([one]) => one);
     return { color, other: other3, isHood: pieces.some(([, y]) => y < HEAD) };
   };
-  var find2 = (list3, key2) => key2 !== void 0 && Object.hasOwn(list3, key2) ? list3[key2] : void 0;
+  var find2 = (list3, key3) => key3 !== void 0 && Object.hasOwn(list3, key3) ? list3[key3] : void 0;
   var worn = (look = {}) => {
     const [hatOf6, smallHat] = [find2(HATS, look.hat), find2(SMALL_HATS, look.hat)];
     const [clothesOf2, smallClothes] = [find2(CLOTHES, look.clothes), find2(SMALL_CLOTHES, look.clothes)];
@@ -4805,12 +4864,12 @@
     around3.front();
     over?.(p2, [x, y, w, h]);
   };
-  var napping = (bed, desk, glass, screen2, moment, shown) => {
+  var napping = (bed, desk2, glass, screen2, moment, shown) => {
     const behind3 = () => {
-      desk.behind(screen2);
+      desk2.behind(screen2);
       if (shown !== void 0) clock(shown, bed.clock);
     };
-    sleeps(bed, { behind: behind3, front: desk.keys, edge: glass - 2 }, moment, true);
+    sleeps(bed, { behind: behind3, front: desk2.keys, edge: glass - 2 }, moment, true);
   };
   var flopped = (moment) => sleeps(BOX2, { behind: () => void 0, front: () => void 0, edge: WIDTH }, moment, false);
 
@@ -5251,12 +5310,12 @@
         const p2 = t + i * 13;
         const tap = p2 % 26 < 19 ? Math.floor(p2 / 2) % 2 : -1;
         const top = y + Math.floor(h / 2) - 4 + (tap === 1 ? 1 : 0);
-        const desk = y + Math.floor(h / 2) + 2;
+        const desk2 = y + Math.floor(h / 2) + 2;
         const { color, worn: on } = knownBy(crew, id);
         r(left, y + 1, tile2, h - 2, "#223759");
-        miniCloud(middle - 6, top, desk + 5 - top);
+        miniCloud(middle - 6, top, desk2 + 5 - top);
         if (on === void 0) ownHat(middle - 6, top, color);
-        within(left, y + 1, left + tile2, desk + 5, () => on?.body(middle - 6, top, desk + 5));
+        within(left, y + 1, left + tile2, desk2 + 5, () => on?.body(middle - 6, top, desk2 + 5));
         on?.face(middle - 4, top + 2);
         if (isBlinking === true) {
           r(middle - 4, top + 3, 2, 1, INK);
@@ -5265,11 +5324,11 @@
           r(middle - 4, top + 2, 1, 2, INK);
           r(middle + 3, top + 2, 1, 2, INK);
         }
-        r(middle - 5, desk, 10, 5, PALE);
-        r(middle - 1, desk + 2, 2, 1, CLAY);
-        r(middle - 7, desk + 5, 14, 1, GRAY);
-        r(middle - 7, desk + (tap === 0 ? 3 : 2), 2, 2, HAND);
-        r(middle + 5, desk + (tap === 1 ? 3 : 2), 2, 2, HAND);
+        r(middle - 5, desk2, 10, 5, PALE);
+        r(middle - 1, desk2 + 2, 2, 1, CLAY);
+        r(middle - 7, desk2 + 5, 14, 1, GRAY);
+        r(middle - 7, desk2 + (tap === 0 ? 3 : 2), 2, 2, HAND);
+        r(middle + 5, desk2 + (tap === 1 ? 3 : 2), 2, 2, HAND);
       });
     },
     stuck: signal
@@ -5343,11 +5402,11 @@
         },
         bed: () => ON_LAPTOP
       },
-      (pose, desk) => {
+      (pose, desk2) => {
         const down = tapOf(pose) === 1 ? 1 : 0;
         const { lift: lift3 = 0, low } = pose;
-        desk.behind(pose.screen);
-        desk.keys();
+        desk2.behind(pose.screen);
+        desk2.keys();
         legs(12, 44);
         stub(8, 35 + down - lift3);
         stub(35, 35 + down, true);
@@ -5380,7 +5439,7 @@
         },
         bed: onGiant
       },
-      (pose, desk) => {
+      (pose, desk2) => {
         const [lasts, again] = pose.hands === "still" ? [0, Infinity] : HOPS[pose.hands];
         const beat = pose.beat % again;
         const isHopping = beat < lasts;
@@ -5390,8 +5449,8 @@
         const across = 8 * Math.min(1, u / 0.75);
         const x = isLeft ? 14 - across : 6 + across;
         const lift3 = height > 0 ? 2 : 0;
-        desk.behind(pose.screen);
-        desk.keys();
+        desk2.behind(pose.screen);
+        desk2.keys();
         if (u >= 0.75) r((isLeft ? 6 : 14) + 2, 40, 20, 2, GOLD);
         legs(x, 36 - height);
         stub(x - 4, 28 - height - lift3 - (pose.lift ?? 0));
@@ -5418,16 +5477,16 @@
         },
         bed: () => ON_BIG
       },
-      (pose, desk) => {
+      (pose, desk2) => {
         const tap = tapOf(pose);
         const down = tap === 1 ? 1 : 0;
         const { lift: lift3 = 0, low } = pose;
-        desk.behind(pose.screen);
+        desk2.behind(pose.screen);
         stub(8, 32 + down - lift3);
         stub(35, 32 + down, true);
         body(12, 23 + down, 20);
         watch(19, 27 + down, pose);
-        desk.keys();
+        desk2.keys();
         hand(8 - lift3 / 3, (tap === 0 ? 39 : 36) - lift3 * 2 + (low?.[0] ?? 0));
         hand(36, (tap === 1 ? 39 : 36) + (low?.[1] ?? 0));
       }
@@ -5449,16 +5508,16 @@
         },
         bed: () => ON_SMALL
       },
-      (pose, desk) => {
+      (pose, desk2) => {
         const down = tapOf(pose) === 1 ? 1 : 0;
-        desk.behind(pose.screen);
+        desk2.behind(pose.screen);
         stub(6, 36 + down - (pose.lift ?? 0));
         stub(33, 36 + down, true);
         body(10, 28 + down, 18 - down);
         r(12, 46, 5, 2, HAND);
         r(27, 46, 5, 2, HAND);
         watch(17, 32 + down, pose);
-        desk.keys();
+        desk2.keys();
         hand(36, (down ? 40 : 37) + (pose.low?.[1] ?? 0));
       }
     ),
@@ -5492,17 +5551,17 @@
         },
         bed: () => OVER_LID
       },
-      (pose, desk) => {
+      (pose, desk2) => {
         const tap = tapOf(pose);
         const down = tap === 1 ? 1 : 0;
         const { lift: lift3 = 0, low } = pose;
         const look = pose.hands === "still" || pose.hands === "try" ? 0 : pick([0, 1, 1, 0], Math.floor(pose.t / 9));
-        desk.behind(pose.screen);
+        desk2.behind(pose.screen);
         paint.lid = 32;
         body(10, 20 + down, 14);
         delete paint.lid;
         watch(15 + look, 24 + down, pose);
-        desk.keys();
+        desk2.keys();
         hand(2 + lift3 * 0.8, (tap === 0 ? 38 : 41) - lift3 * 2.6 + (low?.[0] ?? 0));
         hand(38, (tap === 1 ? 38 : 41) + (low?.[1] ?? 0));
       }
@@ -5764,8 +5823,8 @@
     } else if (scene3 === "spent") goodnight(t, cap3, cocoa, leaving, (rung ?? 0) > WAKES_AT);
     else if (scene3 === "nap") {
       const page6 = shown?.act === "zeds" ? shown.t : FULL_PAGE;
-      const { bed, desk, place } = computerAt(computer3);
-      napping(bed(isFromRight(hisBeat ?? 0)), desk, place.glass[0], covering((x, y, w, h) => zeds(x, y, w, h, page6)), { t, rung, leaving }, between3.clock);
+      const { bed, desk: desk2, place } = computerAt(computer3);
+      napping(bed(isFromRight(hisBeat ?? 0)), desk2, place.glass[0], covering((x, y, w, h) => zeds(x, y, w, h, page6)), { t, rung, leaving }, between3.clock);
     } else if (scene3 === "flop") flopped({ t, rung, leaving });
     else if (scene3 === "bar") atTheBar({ t, rung, leaving }, guests, between3.clock);
     else if (between3.arriving !== void 0) arrive(between3.arriving.which, between3.arriving.t);
@@ -7400,6 +7459,7 @@
     gestures = new Gestures();
     steps = 0;
     limit = 5;
+    separateCrew = false;
     still = false;
     silly;
     spent;
@@ -7407,7 +7467,7 @@
     update(doing) {
       if (this.art !== cloud_exports) {
         this.reactions.update(doing, this.steps);
-        this.gestures.update(doing, this.steps, this.live.chosen);
+        this.gestures.update(this.separateCrew ? { ...doing, finished: void 0, cut: void 0 } : doing, this.steps, this.live.chosen);
       }
       const { COMPUTER: COMPUTER3, SILLY: SILLY3, SPENT: SPENT3, hear: hear3, tickedOf: tickedOf3, pickPlace: pickPlace3, pick: pick5 } = this.art;
       const { chosen, doing: previous } = this.live;
@@ -7432,6 +7492,7 @@
       return leftOn3 || ended || doing.shell === "running" ? "terminal" : scene3;
     }
     get room() {
+      if (this.separateCrew) return 0;
       const helpers = this.live.helpers;
       let places = helpers.length;
       for (const helper of helpers) {
@@ -7445,7 +7506,7 @@
     advance() {
       const { FRAMES_PER_TICK: FRAMES_PER_TICK3, tick: tick6, deliver: deliver3, move: move3, step: step3 } = this.art;
       const { live: live2, still } = this;
-      live2.most = this.limit;
+      live2.most = this.separateCrew ? 0 : this.limit;
       live2.now = Date.now();
       if (++this.steps % FRAMES_PER_TICK3 === 0) tick6(live2, !still, this.room);
       deliver3(live2, this.room, still);
@@ -7471,7 +7532,7 @@
         still ? stillTimeOf3(live2) : timeOf4(live2),
         live2.computer,
         shown,
-        { helpers, room: this.room, most: this.limit, tiny: live2.tiny },
+        { helpers, room: this.room, most: this.separateCrew ? 0 : this.limit, tiny: live2.tiny },
         // The desktop tween replaces the duck behind the composer on seat
         // changes. Wardrobe swaps and the terminal keep the original drop.
         planted && !live2.isChanging ? 0 : dropOf3(live2),
@@ -7568,9 +7629,9 @@
     const { parts, origin, drop, window: window2, fit } = paint2;
     Object.assign(paint2, { parts: [], origin: 0, drop: 0, window: void 0, fit: void 0 });
     draw3();
-    const drawn = paint2.parts;
+    const drawn2 = paint2.parts;
     Object.assign(paint2, { parts, origin, drop, window: window2, fit });
-    return drawn;
+    return drawn2;
   };
   var widened2 = (q2) => q2 < 8 ? q2 : q2 > 16 ? q2 + paint2.wider : q2 + Math.round(paint2.wider / 2);
   var cutFor2 = (x, draw3) => {
@@ -7741,10 +7802,10 @@
   }
 
   // src/stage.ts
-  function main(picture6, desk) {
+  function main(picture6, desk2) {
     const base3 = picture6.room * HELPER_WIDTH;
-    if (picture6.span !== void 0) return { desk, helper: 0, start: base3 + 8, units: picture6.span };
-    if (picture6.resting) return { desk, helper: 0, start: base3 + 8, units: picture6.resting === "idle" ? 48 : WIDTH - 8 };
+    if (picture6.span !== void 0) return { desk: desk2, helper: 0, start: base3 + 8, units: picture6.span };
+    if (picture6.resting) return { desk: desk2, helper: 0, start: base3 + 8, units: picture6.resting === "idle" ? 48 : WIDTH - 8 };
     let first = WIDTH, last2 = 0;
     for (const [x, , w] of picture6.parts) {
       if (x + w <= base3) continue;
@@ -7753,7 +7814,7 @@
     }
     const left = first >= 8 ? 8 : 0;
     const right = last2 <= 56 ? 56 : last2 <= 68 ? 68 : WIDTH;
-    return { desk, helper: 0, start: base3 + left, units: right - left };
+    return { desk: desk2, helper: 0, start: base3 + left, units: right - left };
   }
   var total = (slots) => slots.reduce((n, s) => n + s.units, 0);
   function split(mains, minis, lane, zoom) {
@@ -7788,8 +7849,9 @@
   }
   function arrange(pictures, { width: width2, height, gap: gap3, zoom }, previous) {
     const mains = pictures.map(main);
-    const minis = pictures.flatMap(({ room }, desk) => Array.from({ length: room }, (_, i) => ({
-      desk,
+    const managed = pictures.some((p2) => p2.team);
+    const minis = pictures.flatMap(({ room, team }, desk2) => Array.from({ length: team?.slots.length ?? room }, (_, i) => ({
+      desk: desk2,
       helper: i + 1,
       start: (room - i - 1) * HELPER_WIDTH,
       units: HELPER_WIDTH
@@ -7799,7 +7861,19 @@
     const target = mains.map((s) => pictures[s.desk].span === void 0 ? s : { ...s, units: pictures[s.desk].resting === "idle" ? 48 : WIDTH - 8 });
     const splitRow = gap3 > 0 && (gap3 > 80 || (total(target) + total(minis)) * cap3 > lane || !!previous?.places.some((s) => s.side === "left"));
     let left = [], right = [...mains, ...minis];
-    if (splitRow && mains.length) {
+    if (managed) {
+      left = [];
+      right = [];
+      for (const m of mains) {
+        const team = pictures[m.desk].team;
+        const row2 = team.side === "right" ? right : left;
+        row2.push(m, ...minis.filter((s) => s.desk === m.desk && s.helper <= team.near));
+      }
+      for (const s of [...minis].reverse()) {
+        const team = pictures[s.desk].team;
+        if (s.helper > team.near) (team.side === "right" ? left : right).push(s);
+      }
+    } else if (splitRow && mains.length) {
       const plan2 = split(target, minis, lane, cap3);
       if (previous) {
         const rows2 = { left: [], right: [] };
@@ -7824,10 +7898,10 @@
     let end = width2 - Math.min(inset, Math.max(0, lane - total(right) * scale));
     let remaining = right.filter((s) => s.helper).length;
     for (const s of right) {
-      if (splitRow && s.helper) {
+      if (splitRow && s.helper && (!managed || pictures[s.desk].team.side === "left")) {
         end = width2 - lane + remaining * HELPER_WIDTH * scale;
-        remaining--;
       }
+      if (s.helper) remaining--;
       end -= s.units * scale;
       places.push({ ...s, x: end, side: "right" });
     }
@@ -7835,10 +7909,10 @@
     if (left[0]?.helper === 0) x = Math.min(inset, x);
     remaining = left.filter((s) => s.helper).length;
     for (const s of left) {
-      if (s.helper) {
+      if (s.helper && (!managed || pictures[s.desk].team.side === "right")) {
         x = lane - remaining * HELPER_WIDTH * scale;
-        remaining--;
       }
+      if (s.helper) remaining--;
       places.push({ ...s, x, side: "left" });
       x += s.units * scale;
     }
@@ -7863,8 +7937,8 @@
     const hits = [];
     let halos = 0;
     for (const slot2 of layout2.places) {
-      const { start, units, x, desk, helper, drop = 0 } = slot2;
-      const picture6 = pictures[desk];
+      const { start, units, x, desk: desk2, helper, drop = 0 } = slot2;
+      const picture6 = pictures[desk2];
       let l = Infinity, t = Infinity, r3 = -Infinity, b = -Infinity;
       if (!helper && picture6.drawnHalo) halos++;
       const layer = !helper && picture6.haloFrame !== void 0 ? haloLayer(picture6.parts, start, -y / scale) : void 0;
@@ -7885,9 +7959,16 @@
         layer.draw(picture6.haloFrame, !!picture6.sleeping, (p2) => paint3(p2, false));
         halos++;
       }
-      for (const part of picture6.parts) {
+      const mini2 = helper ? picture6.team?.slots[helper - 1] : void 0;
+      if (mini2) {
+        const origin = (picture6.room - helper) * HELPER_WIDTH;
+        for (const [px, py, w, h, c] of mini2) paint3([origin + px, py, w, h, c]);
+      } else for (const part of picture6.parts) {
         const projected = layer?.project(part) ?? part;
         paint3(projected, projected === part && (!picture6.reaction || !!helper));
+      }
+      if (!helper && picture6.team?.monitor) {
+        for (const [px, py, w, h, c] of picture6.team.monitor) paint3([picture6.room * HELPER_WIDTH + px, py, w, h, c]);
       }
       if (!helper && picture6.reaction) {
         const origin = picture6.room * HELPER_WIDTH + 36;
@@ -7928,7 +8009,7 @@
     const ticked = kind.turns.filter((turn) => turn.isGone !== true && isTicked2(kind, turn, chosen));
     return ticked.length > 0 || kind.mayBeNone === true ? ticked : kind.turns.filter((turn) => turn === firstOf2(kind.turns));
   };
-  var asItCame2 = (kind, chosen) => Object.fromEntries(Object.entries(chosen).filter(([key2]) => !key2.startsWith(`${kind.id}/`)));
+  var asItCame2 = (kind, chosen) => Object.fromEntries(Object.entries(chosen).filter(([key3]) => !key3.startsWith(`${kind.id}/`)));
   var tick3 = (kind, turn, chosen) => {
     const isOn2 = !isTicked2(kind, turn, chosen);
     if (!isOn2 && kind.mayBeNone !== true && tickedOf2(kind, chosen).length === 1) return chosen;
@@ -10174,11 +10255,11 @@
         list3("}", () => {
           const from = at5;
           if (text[at5] !== '"') wrong('a name in " " is expected here');
-          const key2 = string();
-          if (RESERVED.includes(key2) || all4.has(key2)) wrong(all4.has(key2) ? `\u201C${plain(key2)}\u201D is there twice` : "nothing can have this name", from);
-          if (skip() !== ":") wrong(`there is a : missing after \u201C${plain(key2)}\u201D`);
+          const key3 = string();
+          if (RESERVED.includes(key3) || all4.has(key3)) wrong(all4.has(key3) ? `\u201C${plain(key3)}\u201D is there twice` : "nothing can have this name", from);
+          if (skip() !== ":") wrong(`there is a : missing after \u201C${plain(key3)}\u201D`);
           at5 += 1;
-          all4.set(key2, value(deep + 1));
+          all4.set(key3, value(deep + 1));
         });
         return Object.fromEntries(all4);
       }
@@ -10224,7 +10305,7 @@
   var list = (all3) => all3.join(", ");
   var fieldsOf = (where, value, known3) => {
     if (typeof value !== "object" || value === null || Array.isArray(value)) return no(where, "has to be something in { }");
-    const other3 = Object.keys(value).find((key2) => !known3.includes(key2));
+    const other3 = Object.keys(value).find((key3) => !known3.includes(key3));
     if (other3 !== void 0) no(where === "" ? "" : `${where}:`, `there is no \u201C${plain(other3)}\u201D${known3.length === 0 ? "" : `, only ${list(known3)}`}`);
     return value;
   };
@@ -10247,7 +10328,7 @@
     if (wrong.length > 0) no("", [...wrong.slice(0, MOST_SAID), ...wrong.length > MOST_SAID ? [`and ${wrong.length - MOST_SAID} more like that`] : []].join(". "));
     return made;
   };
-  var given = (fields, key2, make) => fields[key2] === void 0 ? {} : { [key2]: make(fields[key2]) };
+  var given = (fields, key3, make) => fields[key3] === void 0 ? {} : { [key3]: make(fields[key3]) };
   var nameOf = (value) => {
     const name = typeof value === "string" ? plain(value) : "";
     return name === "" ? no("", 'it needs a name, such as "name": "Beekeeper"') : name;
@@ -10375,7 +10456,7 @@
   var stepOf = (where, value, things) => {
     const fields = fieldsOf(where, value, ["takes", "pace", "look", "eyes", "arms", "feet", "jump", ...Object.keys(POSE), "move"]);
     const moves = Object.entries(fieldsOf(`${where}: move`, fields.move ?? {}, Object.keys(things)));
-    const pose = Object.keys(POSE).map((key2) => given(fields, key2, (one) => numberIn(`${where}: ${key2}`, one, POSE[key2])));
+    const pose = Object.keys(POSE).map((key3) => given(fields, key3, (one) => numberIn(`${where}: ${key3}`, one, POSE[key3])));
     return Object.assign(
       {
         takes: numberIn(`${where}: takes`, fields.takes ?? null, [1, LASTS.waiting]),
@@ -10408,7 +10489,7 @@
     const colors = colorsOf(fields.colors);
     const named = Object.entries(fieldsOf("things", fields.things ?? {}, Object.keys(Object(fields.things))));
     if (named.length > MOST_THINGS) no("things", `are ${named.length}, and ${MOST_THINGS} is the most`);
-    const things = Object.fromEntries(together(named.map(([key2, thing3]) => () => [plain(key2), thingOf(plain(key2), thing3, colors, surface)])));
+    const things = Object.fromEntries(together(named.map(([key3, thing3]) => () => [plain(key3), thingOf(plain(key3), thing3, colors, surface)])));
     const pieces = Object.values(things).reduce((sum, { picture: picture6 }) => sum + piecesIn(picture6).length, 0);
     if (pieces > MOST_IN_THINGS) no("things", `are too fine together: they come to ${pieces} pieces, and ${MOST_IN_THINGS} is the most`);
     const steps2 = stepsOf("step", fields.steps, things);
@@ -10505,7 +10586,7 @@
     pieces.forEach(([left, at5, w, h, color]) => put2(x + left, y + to(at5), w, Math.max(0.5, to(at5 + h) - to(at5)), color));
   };
   var WARDROBE2 = {
-    hat: { santa: { name: "Santa hat", draw: santa2 }, ...Object.fromEntries(Object.entries(HATS3).map(([key2, { draw: draw3, ...rest }]) => [key2, { ...rest, draw: (x, y) => draw3(x, y, 0) }])) },
+    hat: { santa: { name: "Santa hat", draw: santa2 }, ...Object.fromEntries(Object.entries(HATS3).map(([key3, { draw: draw3, ...rest }]) => [key3, { ...rest, draw: (x, y) => draw3(x, y, 0) }])) },
     clothes: { suit: { name: "Suit", body: suit2, arm: sleeve4 }, ...CLOTHES2 },
     accessory: ACCESSORIES2
   };
@@ -10591,7 +10672,7 @@
   var sleeves2 = [];
   var shoulders2;
   var dress2 = (look = NOTHING2, cap3 = 0) => {
-    for (const key2 in dressed3) delete dressed3[key2];
+    for (const key3 in dressed3) delete dressed3[key3];
     paint2.isLetGo = false;
     sleeves2 = [];
     shoulders2 = void 0;
@@ -10802,25 +10883,25 @@
   var BOX3 = { side: "#c49a66", lid: "#a5784a", print: "#8f6a41" };
   var isDelivered2 = (t) => {
     const up = 18 * ease3(t, 0, 7) * (1 - ease3(t, 42, 51));
-    const rim = 48 - up;
+    const rim2 = 48 - up;
     if (t >= 22) {
       const down = Math.round(hidden2() * (1 - ease3(t, 22, 29)) - 9 * ease3(t, 26, 30) * (1 - ease3(t, 42, 50)));
       const how = { down, squash: 2 * arc3(t, 29, 35) + 2 * arc3(t, 49, 55), look: t < 40 ? "happy" : "open" };
       if (up === 0) him3(how);
       else {
-        within2(-12, -40, 84, Math.round(rim) - down, () => him3(how));
+        within2(-12, -40, 84, Math.round(rim2) - down, () => him3(how));
         dress2();
       }
     }
     if (up === 0) return;
     const shake = t > 9 && t < 20 ? Math.round(Math.sin(t * 1.7) * 1.4) : 0;
-    if (t >= 21) [3, 38].forEach((x) => r2(x, rim - 1, 7, 2, BOX3.lid));
-    else r2(9 + shake, rim - 1, 30, 1, BOX3.lid);
-    r2(10 + shake, rim, 28, up, BOX3.side);
-    r2(10 + shake, rim, 28, 2, BOX3.lid);
-    r2(22 + shake, rim, 4, 7, PAPER2);
-    r2(14 + shake, rim + 11, 5, 1, BOX3.print);
-    r2(14 + shake, rim + 13, 3, 1, BOX3.print);
+    if (t >= 21) [3, 38].forEach((x) => r2(x, rim2 - 1, 7, 2, BOX3.lid));
+    else r2(9 + shake, rim2 - 1, 30, 1, BOX3.lid);
+    r2(10 + shake, rim2, 28, up, BOX3.side);
+    r2(10 + shake, rim2, 28, 2, BOX3.lid);
+    r2(22 + shake, rim2, 4, 7, PAPER2);
+    r2(14 + shake, rim2 + 11, 5, 1, BOX3.print);
+    r2(14 + shake, rim2 + 13, 3, 1, BOX3.print);
   };
   var LONG2 = 0.4;
   var ARRIVE2 = {
@@ -11524,7 +11605,7 @@
     bat: { body: wings2("v.....", "vv..vv", "vvvvvv", "vvvvvv", "vvvvvv", "v.vv.v", "..v..v") },
     redNose: { face: nose4("rr", "rr") }
   };
-  var find4 = (list3, key2) => key2 !== void 0 && Object.hasOwn(list3, key2) ? list3[key2] : void 0;
+  var find4 = (list3, key3) => key3 !== void 0 && Object.hasOwn(list3, key3) ? list3[key3] : void 0;
   var coarselyWorn = ({ hat: hat5 }) => {
     const { minis = [], onMini: onMini3 } = find4(CAPS, hat5) ?? {};
     return onMini3 && {
@@ -12486,8 +12567,8 @@
     const way = isOnRight ? 1 : -1;
     const end = isDiving ? [its + INSET2 + 12, 50] : isCoarse ? [its + INSET2 + 16 + (isOnRight ? 0 : WIDER), 12 + HIGHER] : [its + INSET2 + 19, 25];
     const down = HEIGHT2 * fallen2 ** 2;
-    const grid = isOnRight ? 0 : room * HELPER_WIDTH2;
-    const fly = (x2, y2, shape) => isCoarse ? coarsePlane(grid + 4 * Math.round((x2 - (isOnRight ? 0 : WIDER) - grid) / 4), STEP * Math.round((y2 - HIGHER) / STEP), isOnRight) : plane2(x2, y2, shape, isOnRight);
+    const grid2 = isOnRight ? 0 : room * HELPER_WIDTH2;
+    const fly = (x2, y2, shape) => isCoarse ? coarsePlane(grid2 + 4 * Math.round((x2 - (isOnRight ? 0 : WIDER) - grid2) / 4), STEP * Math.round((y2 - HIGHER) / STEP), isOnRight) : plane2(x2, y2, shape, isOnRight);
     if (t < LETS_GO2) return fly(start[0] - way * ease3(t, 2.6, 3.4), mix6(HEIGHT2 + (isCoarse ? HIGHER : 0), start[1], ease3(t, 0, 2.6)) + down, LEVEL2);
     if (t >= landsAt2(one)) return isDiving ? void 0 : fly(end[0], end[1] + down, LEVEL2);
     const far = way * (end[0] - start[0]);
@@ -13300,12 +13381,12 @@
     over?.(p2, [x, y, w, h]);
     if (letGo > 0) dressed3.falls?.(Math.min(1, letGo), drops, lid === void 0 ? void 0 : [BESIDE[0] + 2, BESIDE[1]]);
   };
-  var napping2 = (bed, desk, glass, screen2, moment, shown) => {
+  var napping2 = (bed, desk2, glass, screen2, moment, shown) => {
     const behind3 = () => {
-      desk.behind(screen2);
+      desk2.behind(screen2);
       if (shown !== void 0) clock2(shown, paint2.isCoarse ? void 0 : bed.clock);
     };
-    sleeps2(bed, { behind: behind3, front: desk.keys, edge: glass - 2 }, moment, true);
+    sleeps2(bed, { behind: behind3, front: desk2.keys, edge: glass - 2 }, moment, true);
   };
   var flopped2 = (moment) => sleeps2(BOX4, { behind: () => void 0, front: () => void 0, edge: WIDTH2 }, moment, false);
 
@@ -14528,13 +14609,13 @@
     hand2(x + at5, 38 + down + low);
   };
   var isOnLeft = (way, computer3) => seatFor(way) === 1 && computer3 === 0;
-  var withMouse = ({ computer: computer3, glass, behind: behind3, desk, low, watch: watch4 }, t) => {
+  var withMouse = ({ computer: computer3, glass, behind: behind3, desk: desk2, low, watch: watch4 }, t) => {
     const [px, py] = aimAt(glass, t);
     const [mx, my] = [Math.round(((px - glass[0]) / glass[2] - 0.4) * 5), Math.max(0, Math.round(((py - glass[1]) / glass[3] - 0.4) * 2))];
     const down = Math.round(clickAt(t));
     behind3();
     if (computer3 === 0) {
-      desk.keys();
+      desk2.keys();
       r2(-9, 46, 20, 2, MAT);
       legs2(12, 44);
       stub2(8, 37);
@@ -14584,7 +14665,7 @@
       body2(10, 20, 14);
       Object.assign(paint2, { lid: void 0, isAside: false });
       watch4(15, 24);
-      desk.keys();
+      desk2.keys();
       r2(36, 46, 20, 2, MAT);
       dressed3.hold?.(2, 41 + low[0]);
       hand2(2, 41 + low[0]);
@@ -14593,7 +14674,7 @@
   };
   var AT_SCREEN = [[27, 17, 0], [20, 16, 0], [23, 20, 4], [28, 18, 0], [20, 14, 3]];
   var movedTo = (way, computer3, glass) => seatFor(way) === 2 ? glass[0] - 27 - ([12, 6, 12, 10, 10][computer3] ?? 12) : 0;
-  var withPointer = ({ computer: computer3, glass, behind: behind3, desk, low, watch: watch4 }, t) => {
+  var withPointer = ({ computer: computer3, glass, behind: behind3, desk: desk2, low, watch: watch4 }, t) => {
     const [y, h, along4] = AT_SCREEN[computer3] ?? AT_SCREEN[0];
     const [tipX, tipY] = [glass[0] + 3, boxAt(glass) + 6 - Math.round(pokeAt(t))];
     const x = tipX - 30;
@@ -14602,7 +14683,7 @@
     const keyboard = () => {
       const { origin } = paint2;
       paint2.origin += along4;
-      desk.keys();
+      desk2.keys();
       paint2.origin = origin;
     };
     behind3();
@@ -14813,12 +14894,12 @@
         const p2 = t + i * 13;
         const tap = p2 % 26 < 19 ? Math.floor(p2 / 2) % 2 : -1;
         const top = y + Math.floor(h / 2) - 4 + (tap === 1 ? 1 : 0);
-        const desk = y + Math.floor(h / 2) + 2;
+        const desk2 = y + Math.floor(h / 2) + 2;
         const { color, worn: on } = knownBy2(crew, id);
         r2(left, y + 1, tile2, h - 2, "#33443c");
-        r2(middle - 6, top, 12, desk + 5 - top, CLAY2);
+        r2(middle - 6, top, 12, desk2 + 5 - top, CLAY2);
         if (on === void 0) ownHat2(middle - 6, top, color);
-        within2(left, y + 1, left + tile2, desk + 5, () => on?.body(middle - 6, top, desk + 5));
+        within2(left, y + 1, left + tile2, desk2 + 5, () => on?.body(middle - 6, top, desk2 + 5));
         on?.face(middle - 4, top + 2);
         if (isBlinking === true) {
           r2(middle - 4, top + 3, 2, 1, INK2);
@@ -14827,11 +14908,11 @@
           r2(middle - 4, top + 2, 1, 2, INK2);
           r2(middle + 3, top + 2, 1, 2, INK2);
         }
-        r2(middle - 5, desk, 10, 5, PALE3);
-        r2(middle - 1, desk + 2, 2, 1, CLAY2);
-        r2(middle - 7, desk + 5, 14, 1, GRAY2);
-        r2(middle - 7, desk + (tap === 0 ? 3 : 2), 2, 2, HAND2);
-        r2(middle + 5, desk + (tap === 1 ? 3 : 2), 2, 2, HAND2);
+        r2(middle - 5, desk2, 10, 5, PALE3);
+        r2(middle - 1, desk2 + 2, 2, 1, CLAY2);
+        r2(middle - 7, desk2 + 5, 14, 1, GRAY2);
+        r2(middle - 7, desk2 + (tap === 0 ? 3 : 2), 2, 2, HAND2);
+        r2(middle + 5, desk2 + (tap === 1 ? 3 : 2), 2, 2, HAND2);
       });
     },
     stuck: signal2,
@@ -14921,11 +15002,11 @@
         },
         bed: () => ON_LAPTOP2
       },
-      (pose, desk) => {
+      (pose, desk2) => {
         const down = tapOf2(pose) === 1 ? 1 : 0;
         const { lift: lift3 = 0, low } = pose;
-        desk.behind(pose.screen);
-        desk.keys();
+        desk2.behind(pose.screen);
+        desk2.keys();
         legs2(12, 44);
         stub2(8, 35 + down - lift3);
         stub2(35, 35 + down, true);
@@ -14958,7 +15039,7 @@
         },
         bed: onGiant2
       },
-      (pose, desk) => {
+      (pose, desk2) => {
         const [lasts, again] = pose.hands === "still" ? [0, Infinity] : HOPS4[pose.hands];
         const beat = pose.beat % again;
         const isHopping = beat < lasts;
@@ -14968,8 +15049,8 @@
         const across = 8 * Math.min(1, u / 0.75);
         const x = isLeft ? 14 - across : 6 + across;
         const lift3 = height > 0 ? 2 : 0;
-        desk.behind(pose.screen);
-        desk.keys();
+        desk2.behind(pose.screen);
+        desk2.keys();
         if (u >= 0.75) r2((isLeft ? 6 : 14) + 2, 40, 20, 2, GOLD2);
         legs2(x, 36 - height);
         stub2(x - 4, 28 - height - lift3 - (pose.lift ?? 0));
@@ -14997,16 +15078,16 @@
         },
         bed: onBig
       },
-      (pose, desk) => {
+      (pose, desk2) => {
         const tap = tapOf2(pose);
         const down = tap === 1 ? 1 : 0;
         const { lift: lift3 = 0, low } = pose;
-        desk.behind(pose.screen);
+        desk2.behind(pose.screen);
         stub2(8, 32 + down - lift3);
         stub2(35, 32 + down, true);
         body2(12, 23 + down, 20);
         watch2(19, 27 + down, pose);
-        desk.keys();
+        desk2.keys();
         if (!hasNote()) hand2(8 - lift3 / 3, (tap === 0 ? 39 : 36) - lift3 * 2 + (low?.[0] ?? 0));
         hand2(36, (tap === 1 ? 39 : 36) + (low?.[1] ?? 0));
       }
@@ -15028,16 +15109,16 @@
         },
         bed: () => ON_SMALL2
       },
-      (pose, desk) => {
+      (pose, desk2) => {
         const down = tapOf2(pose) === 1 ? 1 : 0;
-        desk.behind(pose.screen);
+        desk2.behind(pose.screen);
         stub2(6, 36 + down - (pose.lift ?? 0));
         stub2(33, 36 + down, true);
         body2(10, 28 + down, 18 - down);
         r2(12, 46, 5, 2, HAND2);
         r2(27, 46, 5, 2, HAND2);
         watch2(17, 32 + down, pose);
-        desk.keys();
+        desk2.keys();
         hand2(36, (down ? 40 : 37) + (pose.low?.[1] ?? 0));
       }
     ),
@@ -15071,17 +15152,17 @@
         },
         bed: () => OVER_LID2
       },
-      (pose, desk) => {
+      (pose, desk2) => {
         const tap = tapOf2(pose);
         const down = tap === 1 ? 1 : 0;
         const { lift: lift3 = 0, low } = pose;
         const look = pose.hands === "still" || pose.hands === "try" ? 0 : pick3([0, 1, 1, 0], Math.floor(pose.t / 9));
-        desk.behind(pose.screen);
+        desk2.behind(pose.screen);
         Object.assign(paint2, { lid: 32, isAside: true });
         body2(10, 20 + down, 14);
         Object.assign(paint2, { lid: void 0, isAside: false });
         watch2(15 + look, 24 + down, pose);
-        desk.keys();
+        desk2.keys();
         const [x, y] = [2 + lift3 * 0.8, (tap === 0 && dressed3.hold === void 0 ? 38 : 41) - lift3 * 2.6 + (low?.[0] ?? 0)];
         dressed3.hold?.(x, y);
         if (!hasNote()) hand2(x, y);
@@ -15124,15 +15205,15 @@
     const togo = 1 - ease3(t, 0, STANDS_UP);
     const under = down * (1 - t / STANDS_UP) ** 2;
     if (left === void 0) return shifted(0, under, () => stand2("open"));
-    const { head, place, desk } = computerAt2(left.computer);
+    const { head, place, desk: desk2 } = computerAt2(left.computer);
     const sinks = (HEIGHT2 - down) * (t / STANDS_UP) ** 2;
     const isBehind = left.computer > HOPPER2;
     shifted(0, down + sinks, () => {
-      desk.behind(screen2(left.shown));
-      if (!isBehind) desk.keys();
+      desk2.behind(screen2(left.shown));
+      if (!isBehind) desk2.keys();
     });
     shifted((place.middle - 24 + movedAt(left)) * togo, Math.min(0, head - 28 + sinks) + under, () => stand2("open", 3 * togo));
-    if (isBehind) shifted(0, down + sinks, desk.keys);
+    if (isBehind) shifted(0, down + sinks, desk2.keys);
   };
   var smiles2 = (t, arms = 0, squash3 = 0) => stand2(t < 23 ? "happy" : "open", 0, arms, squash3);
   var hopsTwice2 = (t) => {
@@ -15330,11 +15411,11 @@
     const staged = show3 && stage2(show3, computerAt2(computer3).place, computer3 === HOPPER2 && isFromRight2(hisBeat ?? 0), (id) => knownBy2(crew, id));
     const attending = ({ ex, ey, isAside: aside, look, lift: lift3, low }) => ({ ex, ey, aside, look, lift: lift3, low, hands: show3?.keys === void 0 ? "still" : "type" });
     const isCalled = helpers.some((helper) => isCut2(helper) && isBeside(helper) && isIn3(helper.leaving ?? 0, ...NOTICED2));
-    const { place, desk } = computerAt2(computer3);
+    const { place, desk: desk2 } = computerAt2(computer3);
     const sits = (pose) => {
       if (between3.mouse === void 0) return computerAt2(computer3).draw(pose);
       const { screen: screen2, low = [0, 0] } = pose;
-      atMouse(between3.mouse, { computer: computer3, glass: place.glass, behind: () => desk.behind(screen2), desk, low, watch: (left, y) => watch2(left, y, pose) }, shown === void 0 ? 0 : isScreenAct2(scene3) ? shown.t : restOf4(shown));
+      atMouse(between3.mouse, { computer: computer3, glass: place.glass, behind: () => desk2.behind(screen2), desk: desk2, low, watch: (left, y) => watch2(left, y, pose) }, shown === void 0 ? 0 : isScreenAct2(scene3) ? shown.t : restOf4(shown));
     };
     const moved = (beat) => movedAt({ computer: computer3, mouse: between3.mouse, beat });
     const hangs = (beat) => moved(beat) - besideHat(moved(beat), moved(beat) + place.middle - 12, computerAt2(computer3).head);
@@ -15438,8 +15519,8 @@
     } else if (scene3 === "spent") goodnight2(t, cap3, cocoa, leaving, (rung ?? 0) > WAKES_AT2);
     else if (scene3 === "nap") {
       const page6 = shown?.act === "zeds" ? shown.t : STILL_PAGE2;
-      const { bed, desk: desk2, place: place2 } = computerAt2(computer3);
-      napping2(bed(isFromRight2(hisBeat ?? 0)), desk2, place2.glass[0], covering((x, y, w, h) => zeds2(x, y, w, h, page6)), { t, rung, leaving }, between3.clock);
+      const { bed, desk: desk3, place: place2 } = computerAt2(computer3);
+      napping2(bed(isFromRight2(hisBeat ?? 0)), desk3, place2.glass[0], covering((x, y, w, h) => zeds2(x, y, w, h, page6)), { t, rung, leaving }, between3.clock);
     } else if (scene3 === "flop") flopped2({ t, rung, leaving });
     else if (scene3 === "bar") atTheBar2({ t, rung, leaving }, guests, between3.clock);
     else if (between3.arriving?.up !== void 0) {
@@ -15599,9 +15680,9 @@
       }
       return;
     }
-    const desk = computerAt2(2).desk;
-    desk.behind((x, y, w, h) => terminal(x, y, w, h, t, scene3));
-    desk.keys();
+    const desk2 = computerAt2(2).desk;
+    desk2.behind((x, y, w, h) => terminal(x, y, w, h, t, scene3));
+    desk2.keys();
     if (t < (scene3 === "fixed" ? 0.6 : flash)) {
       box(Math.floor(t * 10) % 2 ? 7 : 36, 42, 5, 2, lemon);
     }
@@ -16209,10 +16290,10 @@
       for (let i = -rx; i <= rx; i++) {
         const v = Math.floor((a * (j + 0.5) - b * (i + 0.5)) / k + h / 2);
         const u = Math.floor((b * (j + 0.5) + a * (i + 0.5)) / k + w / 2);
-        const key2 = i === rx ? "" : rows2[v]?.[u] ?? "";
-        if (key2 === run2) continue;
+        const key3 = i === rx ? "" : rows2[v]?.[u] ?? "";
+        if (key3 === run2) continue;
         if (colors[run2]) box3(x + start, y + j, i - start, 1, colors[run2]);
-        run2 = key2;
+        run2 = key3;
         start = i;
       }
     }
@@ -16891,24 +16972,24 @@
     }
   }
   function run(t) {
-    const active = hold(t, 0.08, 0.71, 3.46, 4.18);
+    const active2 = hold(t, 0.08, 0.71, 3.46, 4.18);
     const stride = hold(t, 0.63, 0.97, 2.75, 3.1);
     const cycle = t * 21;
-    const y = mix13(18, 43, active);
+    const y = mix13(18, 43, active2);
     const a = sin(cycle) * stride, b = cos(cycle) * stride;
-    if (active > 0.4) loop3(24, y, 1 + 0.6 * active, 1 - 0.16 * active);
+    if (active2 > 0.4) loop3(24, y, 1 + 0.6 * active2, 1 - 0.16 * active2);
     him5({
       feet: [1 + 2 * b, 1 - 2 * b, 1 + 2 * b, 1 - 2 * b].map((v) => round((v + 2) * stride)),
       slid: [round(3 * a), round(-3 * a), round(3 * a), round(-3 * a)],
       lean: round(2 * stride),
-      left: round(7 - 6 * active + 5 * stride + 4 * b),
-      right: round(7 - 6 * active + 5 * stride - 4 * b),
+      left: round(7 - 6 * active2 + 5 * stride + 4 * b),
+      right: round(7 - 6 * active2 + 5 * stride - 4 * b),
       ex: t > 2.99 && t < 3.62 ? -2 : 2,
       ey: t > 2.96 ? -1 : 0,
       squash: round(-2 * stride + abs(a)),
       look: t > 2.77 && t < 3.03 ? "shut" : "open"
     });
-    if (active <= 0.4) loop3(24, y, 1 + 0.6 * active, 1 - 0.16 * active);
+    if (active2 <= 0.4) loop3(24, y, 1 + 0.6 * active2, 1 - 0.16 * active2);
     if (stride > 0) {
       const angle = t * 7;
       box3(23 + 17 * cos(angle), 42 + 3 * sin(2 * angle), 3, 2, cream);
@@ -17046,10 +17127,10 @@
   var signal3 = "#6ff394";
   var fault = "#ff575e";
   function cable(t, state, count) {
-    const active = state === "running", failed = state === "failed", won = state === "completed";
+    const active2 = state === "running", failed = state === "failed", won = state === "completed";
     const ports = Math.min(4, Math.max(1, count));
-    const slide = active ? ease3(t, 0.31, 0.68) : 1;
-    const click = active ? bump6(t, 0.58, 0.85) : 0;
+    const slide = active2 ? ease3(t, 0.31, 0.68) : 1;
+    const click = active2 ? bump6(t, 0.58, 0.85) : 0;
     const fire2 = failed ? p(t, 0.32, 0.57) : 0;
     const bounce = failed ? p(t, 0.57, 0.97) : 0;
     const tap = failed ? bump6(t, 0.97, 1.18) : 0;
@@ -17058,7 +17139,7 @@
     const receive = won ? ease3(t, 0.32, 0.94) : 0;
     const hop = won ? bump6(t, 0.96, 1.36) : 0;
     const smile = won ? hold(t, 0.88, 1, 1.55, 1.76) : 0;
-    const lit = !active && t >= 0.32;
+    const lit = !active2 && t >= 0.32;
     const lamp = lit ? failed ? fault : signal3 : pulse;
     screen(51, 6, 28, 26);
     box3(50, 32, 30, 14, pine);
@@ -17093,7 +17174,7 @@
       box3(x2, 36, 4, 2, !on ? pine : bright ? lamp : teal2);
       box3(x2, 40, 4, 1.5, on ? PALE3 : pine);
     }
-    const push = active ? hold(t, 0.22, 0.6, 0.71, 0.92) : 0;
+    const push = active2 ? hold(t, 0.22, 0.6, 0.71, 0.92) : 0;
     const skid = round(-3 * recoil);
     const lift3 = round(3 * recoil);
     const glance = failed ? ease3(t, 1.26, 1.47) - ease3(t, 1.76, 1.93) : 0;
@@ -17109,7 +17190,7 @@
       feet: [lift3, 0, 0, lift3]
     });
     const x = 41.5 + 5.5 * slide - 11 * fire2 + 7 * bounce + 1.5 * tap;
-    const y = 37 - 2 * slide - 4 * bump6(active ? t : 1, 0.15, 0.59) - 5 * arc8(fire2) - 5 * fire2 + 14 * bounce - 8 * arc8(bounce) - 3 * tap;
+    const y = 37 - 2 * slide - 4 * bump6(active2 ? t : 1, 0.15, 0.59) - 5 * arc8(fire2) - 5 * fire2 + 14 * bounce - 8 * arc8(bounce) - 3 * tap;
     const angle = -0.18 * (1 - slide) - 0.62 * fire2 + 0.77 * bounce - 0.33 * tap;
     const tailX = x - 2.5 * cos(angle) - 2 * sin(angle), tailY = y - 2.5 * sin(angle) + 2 * cos(angle);
     const point = (q2) => {
@@ -17122,15 +17203,15 @@
     }
     box3(34, 43, 5, 5, pine);
     box3(34, 44, 4, 3, receive === 1 ? signal3 : PALE3);
-    if (active && slide === 1 || won && receive > 0 && receive < 1) {
-      const q2 = active ? 0.5 - 0.5 * cos((t - 0.68) * PI2 * 2.4) : 1 - receive;
+    if (active2 && slide === 1 || won && receive > 0 && receive < 1) {
+      const q2 = active2 ? 0.5 - 0.5 * cos((t - 0.68) * PI2 * 2.4) : 1 - receive;
       const [cx, cy] = point(q2);
       box3(cx - 2, cy - 2, 4, 4, lamp);
       box3(cx - 1, cy - 1, 2, 2, PAPER2);
     }
     crab();
     sprite(x, y, plug, inks2, angle);
-    if (active) glint(51, 31, click, cream);
+    if (active2) glint(51, 31, click, cream);
     if (won) glint(35, 44, bump6(t, 0.83, 1.31), mint2);
     if (failed) {
       const flash2 = bump6(t, 0.32, 0.6);
@@ -17143,8 +17224,152 @@
     }
   }
 
+  // src/gesture-art/blueprint.ts
+  var navy = "#14335b";
+  var paper3 = "#1f5494";
+  var grid = "#326aa7";
+  var rim = "#76b3e2";
+  var chalk = "#e1f9ff";
+  function roll(x, y, r3, turn) {
+    panel(x, y - r3, 37, 2 * r3, navy);
+    box3(x + 1, y - r3 + 1, 33, 2 * r3 - 2, rim);
+    box3(x + 1, y - r3 + 1, 32, r3, sky);
+    box3(x + 2, y - r3 + 1, 31, 1, chalk);
+    box3(x + 2, y + r3 - 2, 31, 1, grid);
+    panel(x + 31, y - r3, 6, 2 * r3, navy);
+    panel(x + 32, y - r3 + 1, 4, 2 * r3 - 2, chalk);
+    box3(x + 33, y - 1, 2, 2, grid);
+    box3(x + 34, y - 1 + round(sin(turn * 2 * PI2)), 2, 1, grid);
+  }
+  function stroke2(x, y, u, v, c) {
+    if (x === u || y === v)
+      box3(Math.min(x, u) - 0.75, Math.min(y, v) - 0.75, Math.abs(x - u) + 1.5, Math.abs(y - v) + 1.5, c);
+    else line2(x, y, u, v, c);
+  }
+  function sheet2(t, from, to, top, bottom) {
+    const feed = ease3(t, 2.82, 3.54), dy = -15 * feed;
+    let x = from, y = 21;
+    within2(41, top, 76, bottom, () => {
+      box3(41, top, 35, bottom - top, navy);
+      box3(42, top, 33, bottom - top, paper3);
+      for (let u = 46; u < 72; u += 5) box3(u, top, 1, bottom - top, grid);
+      for (let v = 10 + dy; v < bottom; v += 5) box3(42, v, 33, 1, grid);
+      for (let i = 0; i < 18; i++) box3(72, 10 + dy + i * 3, i % 5 === 0 ? 3 : 1, 1, rim);
+      box3(43, top, 1, bottom - top, grid);
+      const trace = (a, b, u, v, c = chalk) => stroke2(a, b + dy, u, v + dy, c);
+      trace(from, 9, from, 13, mint2);
+      for (const side of [-1, 1]) {
+        trace(from, 13, from + 2 * side, 11, mint2);
+        trace(from - 4, 18 + 3 * side, from + 4, 18 + 3 * side);
+        trace(from + 4 * side, 15, from + 4 * side, 21);
+      }
+      box3(from - 2, 17 + dy, 4, 2, rim);
+      let start = 0;
+      const draw3 = (end, u, v, c = chalk) => {
+        if (t >= start) {
+          const q2 = ease3(t, start, end), a = mix13(x, u, q2), b = mix13(y, v, q2);
+          if (c) trace(x, y, a, b, c);
+          x = a;
+          y = b;
+        }
+        start = end;
+      };
+      draw3(0.24, from, 24, mint2);
+      draw3(0.71, to, 24, mint2);
+      draw3(1, to, 28, mint2);
+      draw3(1.16, to - 2, 26, mint2);
+      draw3(1.29, to, 28, "");
+      draw3(1.45, to + 2, 26, mint2);
+      draw3(1.63, to, 30, "");
+      draw3(1.83, to + 4, 30);
+      draw3(2.08, to + 4, 36);
+      draw3(2.4, to - 4, 36);
+      draw3(2.61, to - 4, 30);
+      draw3(2.78, to, 30);
+      if (t >= 2.78) box3(to - 2, 32 + dy, 4, 2, rim);
+    });
+    const lift3 = bump6(t, 2.78, 3.56);
+    return { x: x - 5 * lift3, y: y + dy + 6 * feed - 4 * lift3 };
+  }
+  function blueprint2(t, release2 = 0) {
+    const left = t < 3.6;
+    const at5 = t % 3.6, beat = mix13(at5, Math.max(at5, 2.8), release2);
+    const feed = ease3(beat, 2.82, 3.54);
+    const tip = sheet2(beat, left ? 51 : 61, left ? 61 : 51, 9, 44);
+    roll(40, 9, 3, feed);
+    roll(40, 44, 3, -feed);
+    const lift3 = bump6(beat, 2.78, 3.56);
+    const reach5 = round(mix13((tip.x - 51) / 2.5, 2, release2)), dip = round((tip.y - 28) / 6 * (1 - release2));
+    const lean = Math.min(2, Math.max(-2, reach5));
+    him5({
+      lean,
+      dx: reach5 - lean,
+      squash: dip,
+      ex: 2,
+      ey: round(mix13((tip.y - 31) / 6, -2, release2)),
+      right: Math.min(10, round(mix13(1 + (36 - tip.y) * 0.53 + lift3, 3, release2))),
+      left: round(mix13(1 + 4 * lift3, 2, release2)),
+      look: beat > 3.06 && beat < 3.19 && release2 < 0.5 ? "shut" : "open"
+    });
+    const [ax, ay] = paint2.arms[1];
+    const x = ax + 3, y = ay + 2 + 16 * ease3(release2, 0.48, 1);
+    const length = Math.hypot(tip.x - x, tip.y - ay - 2);
+    const angle = mix13(Math.atan2(tip.y - ay - 2, tip.x - x), PI2 / 2, release2);
+    const dx = length * cos(angle), dy = length * sin(angle);
+    const band = (a, b, w, c) => line2(x + dx * a, y + dy * a, x + dx * b, y + dy * b, c, w);
+    band(0, 1, 3, ink3);
+    band(0, 1 - 3 / length, 2, GOLD2);
+    band(0, 2 / length, 2, rust);
+    band(1 - 3 / length, 1, 1.5, cream);
+    box3(x + dx - 1, y + dy - 1, 2, 2, chalk);
+    if (!release2) glint(tip.x, tip.y, bump6(beat, 2.73, 3.03), cream);
+  }
+  function scroll(t, draftAt) {
+    if (draftAt !== void 0 && t < 0.4) return blueprint2(draftAt, ease3(t, 0, 0.4));
+    const wind = ease3(t, 0.4, 1.16), wrap = ease3(t, 1.08, 1.48);
+    const tuck = bump6(t, 1.15, 1.69), offer = ease3(t, 1.51, 2.04);
+    const lean = round(2 - 2 * tuck + 2 * offer), dip = round(2 * tuck - offer);
+    const x = 38 + lean, y = 35 + 2 * tuck - 7 * offer;
+    const top = mix13(9, y, wind), bottom = mix13(44, y, wind);
+    if (wind < 1) {
+      const at5 = draftAt ?? 0;
+      sheet2(Math.max(at5 % 3.6, 2.8), at5 < 3.6 ? 51 : 61, at5 < 3.6 ? 61 : 51, top, bottom);
+      roll(x, bottom, 3, -wind);
+    }
+    roll(x, top, 3 + 2 * wind, wind * 2);
+    if (wrap > 0) {
+      const mid = x + 18;
+      for (const side of [-1, 1]) {
+        const tail = 5 * wrap + 2 * tuck;
+        line2(mid, y + 2, mid + side * 4 * wrap, y + 2 + tail, rust, 3);
+        line2(mid, y + 2, mid + side * 4 * wrap, y + 2 + tail, GOLD2, 1.5);
+      }
+      box3(mid - 3, y - 5, 6, 10 * wrap, rust);
+      box3(mid - 2, y - 5, 4, 9 * wrap, GOLD2);
+      if (wrap > 0.65) {
+        panel(mid - 4, y - 3, 8, 8, rust, 2);
+        panel(mid - 4, y - 4, 8, 8, red3, 2);
+        box3(mid - 2, y - 1, 4, 2, cream);
+        box3(mid - 1, y - 2, 2, 4, cream);
+      }
+    }
+    him5({
+      lean: Math.min(lean, 2),
+      dx: Math.max(0, lean - 2),
+      squash: dip,
+      ex: round(2 - 2 * offer),
+      ey: round(-2 * (1 - wind)),
+      right: round(38 + dip - y),
+      left: round(2 + 4 * offer),
+      look: tuck > 0.8 ? "shut" : offer > 0.79 ? "happy" : "open"
+    });
+    glint(x + 18, y - 4, bump6(t, 1.36, 1.76), PAPER2);
+    glint(x + 31, y - 7, bump6(t, 1.83, 2.39), GOLD2);
+    glint(x + 24, y - 10, bump6(t, 2, 2.49), sky);
+  }
+
   // src/gesture-art/index.ts
-  function draw({ kind, time: t, count, phase, progress, link }, halo) {
+  function draw({ kind, time: t, count, phase, progress, link, draftAt }, halo) {
     switch (kind) {
       case "book":
       case "lens":
@@ -17158,6 +17383,10 @@
       case "note":
       case "bind":
         return work_exports[kind](t);
+      case "blueprint":
+        return blueprint2(t);
+      case "scroll":
+        return scroll(t, draftAt);
       case "mcp":
         return cable(t, link ?? "running", count ?? 1);
       case "toaster":
@@ -17229,10 +17458,11 @@
     } finally {
       Object.assign(paint2, before);
     }
+    const pose = clip.kind === "scroll" && clip.draftAt !== void 0 ? "blueprint" : clip.kind;
     return {
       parts: pieces,
       room,
-      pose: clip.kind,
+      pose,
       reaction: true,
       resting: clip.kind === "candy" ? "idle" : "terminal",
       drawnHalo: ringInUse,
@@ -17324,7 +17554,7 @@
     }
     const display = (s, offset) => s.back.find(([x2, , w, h, c]) => x2 - offset >= 50 && c === GRAY2 && w >= 26 && h >= 24 && h < HEIGHT2);
     const left = display(a, base2(old)), right = display(b, origin);
-    const monitor4 = left && right ? {
+    const monitor5 = left && right ? {
       x: at4(left[0] + shift, right[0], t),
       y: at4(left[1], right[1], t),
       w: at4(left[2], right[2], t),
@@ -17339,10 +17569,10 @@
         const drop = leaving ? Math.min(1, t * 1.6) : next2.pose === "candy" ? 0 : Math.min(1, (1 - t) * 1.6);
         for (const p2 of side[group]) {
           const [px, py, w, h, ink4] = p2;
-          if (group === "back" && monitor4 && screen2 && px >= screen2[0] && px + w <= screen2[0] + screen2[2]) {
+          if (group === "back" && monitor5 && screen2 && px >= screen2[0] && px + w <= screen2[0] + screen2[2]) {
             const [sx, sy, sw, sh] = screen2;
-            const mapX = (n) => half5(monitor4.x + (n - sx) * monitor4.w / sw);
-            const mapY = (n) => n <= sy + sh ? half5(monitor4.y + (n - sy) * monitor4.h / sh) : at4(monitor4.y + monitor4.h, HEIGHT2, (n - sy - sh) / (HEIGHT2 - sy - sh));
+            const mapX = (n) => half5(monitor5.x + (n - sx) * monitor5.w / sw);
+            const mapY = (n) => n <= sy + sh ? half5(monitor5.y + (n - sy) * monitor5.h / sh) : at4(monitor5.y + monitor5.h, HEIGHT2, (n - sy - sh) / (HEIGHT2 - sy - sh));
             const top2 = Math.max(mapY(py), leaving ? 0 : line3);
             const low = Math.min(mapY(py + h), leaving ? line3 : HEIGHT2);
             if (low > top2 && mapX(px + w) > mapX(px)) parts.push([mapX(px), top2, mapX(px + w) - mapX(px), low - top2, ink4]);
@@ -17445,10 +17675,10 @@
       return !!this.move;
     }
     frame(pictures, keys3, viewport2, instant = false) {
-      const same = keys3.length === this.cast.length && keys3.every((key2, i) => key2 === this.cast[i].key && pictures[i].room === this.cast[i].room);
+      const same = keys3.length === this.cast.length && keys3.every((key3, i) => key3 === this.cast[i].key && pictures[i].room === this.cast[i].room);
       const prev = this.target;
       const plan2 = arrange(pictures, viewport2, same && !instant ? prev : void 0);
-      const changed = !same || plan2.places.some((s, i) => {
+      const changed = !same || plan2.places.length !== prev?.places.length || plan2.places.some((s, i) => {
         const old = prev?.places[i];
         return !old || old.side !== s.side || old.desk !== s.desk || old.helper !== s.helper;
       });
@@ -17473,7 +17703,7 @@
         const slide2 = !stationary || distance < 0.01 && shown.scale === plan2.scale ? 0 : Math.max(10, Math.min(20, Math.ceil(distance / 8)));
         this.move = (wait2 || slide2) && from.some(Boolean) ? { from, scale: shown.scale, frame: 0, wait: wait2, slide: slide2 } : void 0;
       }
-      this.cast = keys3.map((key2, i) => ({ key: key2, room: pictures[i].room }));
+      this.cast = keys3.map((key3, i) => ({ key: key3, room: pictures[i].room }));
       this.target = plan2;
       const move3 = this.move;
       if (!move3) return this.shown = plan2;
@@ -17521,6 +17751,839 @@
       return this.shown = { places, scale, y: height - HEIGHT * scale };
     }
   };
+
+  // src/team-layout.ts
+  function planTeams(pictures, demand, view) {
+    const lane = view.gap ? (view.width - view.gap) / 2 : view.width;
+    const zoom = Math.min(view.zoom, view.height / HEIGHT);
+    const widths = pictures.map((p2, i) => demand[i] || p2.resting !== "idle" ? WIDTH - 8 : 48);
+    const total2 = widths.reduce((a, b) => a + b, 0);
+    let right = total2;
+    let owners = new Set(widths.map((_, i) => i));
+    if (view.gap && widths.length > 1 && (view.gap > 80 || (total2 + demand.reduce((a, b) => a + b, 0) * HELPER_WIDTH) * zoom > lane)) {
+      const sums = /* @__PURE__ */ new Map([[widths[0], [0]]]);
+      for (let i = 1; i < widths.length; i++) {
+        for (const [w, list3] of [...sums]) {
+          const sum = w + widths[i];
+          if (!sums.has(sum)) sums.set(sum, [...list3, i]);
+        }
+      }
+      for (const [w, list3] of sums) if (Math.abs(total2 - 2 * w) < Math.abs(total2 - 2 * right)) {
+        owners = new Set(list3);
+        right = w;
+      }
+    }
+    const scale = Math.min(zoom, lane / Math.max(1, right, total2 - right));
+    const free = (w) => scale > 0 ? Math.max(0, Math.floor((lane / scale - w + 1e-6) / HELPER_WIDTH)) : 0;
+    const space = { right: free(right), left: view.gap ? free(total2 - right) : 0 };
+    const teams2 = widths.map((_, i) => ({ side: owners.has(i) ? "right" : "left", near: 0, away: 0 }));
+    for (const key3 of ["near", "away"]) {
+      let placed;
+      do {
+        placed = false;
+        for (const [i, team] of teams2.entries()) {
+          if (team.near + team.away >= demand[i]) continue;
+          const side = key3 === "near" ? team.side : team.side === "left" ? "right" : "left";
+          if (space[side] > 0) {
+            space[side]--;
+            team[key3]++;
+            placed = true;
+          }
+        }
+      } while (placed);
+    }
+    return teams2;
+  }
+
+  // src/team-monitor.ts
+  var numerals = ["75557", "26227", "71747", "71717", "55711", "74717", "74757", "71111", "75757", "75717", "02720"];
+  function badge(out, right, y, count) {
+    const text = "+" + Math.min(count, 999);
+    let x = right - 4 * text.length;
+    out.push([x - 1, y - 1, text.length * 4 + 1, 7, ink3]);
+    for (const ch of text) {
+      const rows2 = numerals[ch === "+" ? 10 : Number(ch)];
+      for (let row2 = 0; row2 < 5; row2++) for (let col = 0; col < 3; col++) {
+        if (Number(rows2[row2]) & 4 >> col) out.push([x + col, y + row2, 1, 1, mint2]);
+      }
+      x += 4;
+    }
+  }
+  function monitor4(picture6, shown, waiting3, headroom) {
+    if (!shown && !waiting3) return;
+    const base3 = picture6.room * HELPER_WIDTH;
+    const bezel = picture6.parts.find(([x2, , w2, h2, c]) => x2 - base3 >= 50 && c === GRAY2 && w2 >= 26 && h2 >= 24);
+    const glass = bezel && picture6.parts.find(([x2, y2, w2, h2, c]) => x2 > bezel[0] && x2 + w2 < bezel[0] + bezel[2] && y2 > bezel[1] && w2 >= 22 && h2 >= 18 && c !== GRAY2);
+    const out = [];
+    let x = 65, y = 2, w = 28, h = 20;
+    if (glass) {
+      x = glass[0] - base3;
+      y = glass[1];
+      w = glass[2];
+      h = glass[3];
+    } else if (shown) {
+      if (picture6.resting === "idle" || picture6.pose === "done" || picture6.pose === "ponder") {
+        x = 57;
+        y = 9;
+        w = 35;
+        h = 28;
+        out.push([72, 38, 5, 8, GRAY2], [65, 46, 19, 2, PALE3]);
+      } else {
+        y = Math.max(1 - headroom, -15);
+        h = 18;
+      }
+      out.push([x - 1, y - 1, w + 2, h + 3, GRAY2]);
+    }
+    if (shown) {
+      out.push([x, y, w, h, ink3]);
+      const k = Math.min(w / 38, (h - 1) / 27);
+      for (const [a, b, u, v, c] of shown) {
+        const top = y + h - (48 - b) * k;
+        const clipped = Math.max(y, top);
+        const bottom = Math.min(y + h, top + v * k);
+        if (bottom > clipped) out.push([x + (w - 38 * k) / 2 + a * k, clipped, u * k, bottom - clipped, c]);
+      }
+    }
+    if (waiting3) badge(out, x + w - 1, y + 1, waiting3);
+    return out;
+  }
+
+  // src/rotation.ts
+  var INTERVAL = 6e3;
+  function roster(d) {
+    if (d.crew) return d.crew;
+    const entry = (id, state) => ({
+      id,
+      round: 0,
+      state,
+      at: 0,
+      act: "think",
+      task: null,
+      computer: 0,
+      helpers: [],
+      born: 0
+    });
+    return [
+      ...d.helpers.map((id) => entry(id, "active")),
+      ...(d.finished ?? []).map((id) => entry(id, "finished")),
+      ...(d.cut ?? []).map(({ id, how }) => entry(id, how))
+    ];
+  }
+  var key = (m) => m.id + "/" + m.round;
+  var active = (p2) => p2.member.state === "active" && !p2.closed;
+  var duration = (kind) => gestures[kind].duration * 1e3 + 300;
+  var Rotation = class {
+    members = /* @__PURE__ */ new Map();
+    ended = /* @__PURE__ */ new Map();
+    queue = [];
+    slots = [];
+    due;
+    cursor = 0;
+    get count() {
+      return new Set([...this.members.values()].map((p2) => p2.member.id)).size;
+    }
+    get visible() {
+      return this.slots;
+    }
+    get pending() {
+      return Math.max(0, this.count - this.slots.length);
+    }
+    get hasResults() {
+      return [...this.members.values()].some((p2) => p2.outcome);
+    }
+    update(d, choices, receive = () => {
+    }, hidden3 = false) {
+      const incoming = roster(d);
+      const present = new Set(incoming.map(key));
+      for (const [k, p2] of this.members) {
+        if (!present.has(k)) {
+          if (!p2.outcome || hidden3) this.members.delete(k);
+          else p2.closed = true;
+        }
+      }
+      for (const m of incoming) {
+        const k = key(m);
+        let p2 = this.members.get(k);
+        const finish3 = m.state !== "active";
+        if (m.round <= (this.ended.get(m.id) ?? -1) && !p2) continue;
+        if (finish3) this.ended.set(m.id, m.round);
+        if (m.state === "stopped" || hidden3 && finish3) {
+          this.members.delete(k);
+          continue;
+        }
+        if (p2 && p2.member.state !== "active") continue;
+        if (!p2) {
+          const look = d.looks?.find((a) => a.id === m.id)?.look ?? (m.id + 4) % 5;
+          p2 = { member: m, look };
+          this.members.set(k, p2);
+          this.queue.push(p2);
+        }
+        p2.member = m;
+        p2.closed = finish3;
+        if (m.state === "failed") p2.outcome = "fire";
+        else if (m.planDelivered !== void 0 && !p2.offered && enabled(choices, "scroll")) {
+          if (hidden3) p2.offered = true;
+          else p2.outcome = "scroll";
+        } else if (finish3 && !p2.outcome && !p2.offered) p2.outcome = "handin";
+        if (p2.outcome && !enabled(choices, p2.outcome)) p2.outcome = void 0;
+        if (finish3 && !p2.outcome) this.members.delete(k);
+        else receive(p2);
+      }
+      while (this.ended.size > 128) this.ended.delete(this.ended.keys().next().value);
+      this.queue = this.queue.filter((p2) => this.has(p2));
+      if (!this.members.size) {
+        this.slots = [];
+        this.due = void 0;
+        this.cursor = 0;
+      }
+    }
+    has(p2) {
+      return this.members.get(key(p2.member)) === p2;
+    }
+    take() {
+      const shown = new Set(this.slots.filter((p2) => this.has(p2)).map((p2) => p2.member.id));
+      let first;
+      for (const p2 of this.queue) {
+        if (shown.has(p2.member.id)) continue;
+        if (!first || p2.outcome && (!first.outcome || p2.member.at < first.member.at)) first = p2;
+      }
+      if (first) this.queue.splice(this.queue.indexOf(first), 1);
+      return first;
+    }
+    frame(capacity, now) {
+      for (const p2 of this.slots) {
+        if (!this.has(p2) || !p2.outcome || p2.start === void 0 || now - p2.start < duration(p2.outcome)) continue;
+        if (p2.outcome === "scroll") p2.offered = true;
+        p2.outcome = p2.start = void 0;
+        if (!active(p2)) this.members.delete(key(p2.member));
+      }
+      for (let i = this.slots.length - 1; i >= 0; i--) {
+        if (this.has(this.slots[i])) continue;
+        const next2 = i < capacity ? this.take() : void 0;
+        if (next2) this.slots[i] = next2;
+        else {
+          const last2 = this.slots.pop();
+          if (i < this.slots.length) this.slots[i] = last2;
+        }
+      }
+      while (this.slots.length > capacity) {
+        const i = this.slots.findLastIndex((p2) => !p2.outcome);
+        const [leaving] = this.slots.splice(i, 1);
+        leaving.start = void 0;
+        this.queue.unshift(leaving);
+      }
+      while (this.slots.length < capacity && this.queue.length) {
+        const next2 = this.take();
+        if (!next2) break;
+        this.slots.push(next2);
+      }
+      if (!capacity || !this.queue.length) this.due = void 0;
+      else if (this.due === void 0) this.due = now + INTERVAL;
+      else if (now >= this.due) {
+        for (let n = 0; n < this.slots.length; n++) {
+          const i = (this.cursor + n) % this.slots.length;
+          const old = this.slots[i];
+          if (old.outcome) continue;
+          const next2 = this.take();
+          if (!next2) break;
+          this.slots[i] = next2;
+          this.queue.push(old);
+          this.cursor = (i + 1) % this.slots.length;
+          this.due = now + INTERVAL;
+          break;
+        }
+      }
+      for (const p2 of this.slots) if (p2.outcome) p2.start ??= now;
+      return this.visible;
+    }
+  };
+  function resultFrame(p2, now, still) {
+    const kind = p2.outcome;
+    if (!kind || p2.start === void 0) return;
+    return { kind, time: still ? gestures[kind].pose : Math.max(0, (now - p2.start - 200) / 1e3) };
+  }
+
+  // src/mini-props.ts
+  function loop4(x, y, color) {
+    sprite(x, y, [".###....###.", "#..##..#...#", "#....##....#", "#...#..##..#", ".###....###."], { "#": color });
+  }
+  function check(x, y) {
+    line2(x - 3, y, x - 1, y + 2, mint2, 1.5);
+    line2(x - 1, y + 2, x + 3, y - 3, mint2, 1.5);
+  }
+  function paper4(x, y, c = blue) {
+    box3(x, y, 10, 11, PAPER2);
+    box3(x + 1, y + 2, 6, 1.5, c);
+    box3(x + 1, y + 5, 8, 1, GRAY2);
+    box3(x + 1, y + 8, 5, 1, GRAY2);
+  }
+  function laptop2(t) {
+    box3(19, 32, 16, 13, GRAY2);
+    box3(20, 33, 14, 11, ink3);
+    for (let i = 0; i < 3; i++) {
+      const n = (i + Math.floor(t * 2)) % 3;
+      box3(21, 35 + 3 * i, 6 + 2 * n, 1.5, [mint2, PALE3, GOLD2][n]);
+    }
+    box3(16, 45, 20, 2, PALE3);
+    box3(16, 47, 20, 1, GRAY2);
+  }
+  function blueprint3(t, roll2) {
+    const u = roll2 ? p(t, 0.18, 1.65) : 0;
+    const w = 19 - round(14 * u), x = roll2 ? 17 + round(6 * u) - 6 * p(t, 1.68, 2.56) : 17;
+    const y = roll2 ? 30 - 4 * bump6(t, 1.5, 2.55) : 30;
+    box3(x, y, w, 16, sky);
+    box3(x + 1, y + 1, w - 2, 14, "#225783");
+    for (let i = 3; i < w - 1; i += 4) box3(x + i, y + 1, 0.5, 14, "#3679a6");
+    for (let i = 4; i < 15; i += 4) box3(x + 1, y + i, w - 2, 0.5, "#3679a6");
+    if (!roll2 || !u) {
+      const d = roll2 ? 1 : p(t, 0.1, 5.4);
+      const square = (a, b) => {
+        box3(a, b, 5, 5, PAPER2);
+        box3(a + 1, b + 1, 3, 3, blue);
+      };
+      if (d > 0.02) square(19, 32);
+      box3(24, 34, 6 * p(d, 0.14, 0.33), 1, cream);
+      box3(29, 34, 1, 5 * p(d, 0.33, 0.48), cream);
+      if (d > 0.48) {
+        line2(27, 37, 29, 39, cream, 1);
+        line2(31, 37, 29, 39, cream, 1);
+      }
+      if (d > 0.55) square(27, 39);
+      if (d > 0.68) box3(20, 41, 6 * p(d, 0.68, 0.87), 1, mint2);
+      if (!roll2) {
+        const a = 19 + round(10 * bump6(d, 0.04, 0.85)), b = 32 + round(10 * d);
+        line2(a, b, a + 3, b - 5, GOLD2, 2);
+        box3(a - 1, b, 2, 1.5, PAPER2);
+      }
+    }
+    box3(x + w - 2, y - 1, 3, 18, PALE3);
+    box3(x + w - 1, y, 1, 16, PAPER2);
+    if (u > 0.7) box3(x - 1, y + 6, w + 2, 3, GOLD2);
+    if (roll2) glint(x + 8, y, bump6(t, 1.52, 2.52));
+  }
+  function prop2(f, accent) {
+    const t = f.time, beat = round(sin(t * 7)), bob = round(2 * sin(t * 4));
+    switch (f.kind) {
+      case "terminal":
+      case "quiet":
+      case "wave":
+        return laptop2(f.kind === "quiet" ? 0 : t);
+      case "book": {
+        const turn = t * 1.7 % 1;
+        box3(17, 34, 19, 12, teal2);
+        for (const x of [18, 27]) {
+          box3(x, 32, 8, 12, PAPER2);
+          for (let i = 0; i < 3; i++) box3(x + 1, 34 + i * 3, 6 - i, 1, i === 0 ? accent : GRAY2);
+        }
+        const w = round(7 * cos(turn * PI2));
+        box3(26 + Math.min(0, w), 32 - 3 * arc8(turn), abs(w) + 1, 12, PALE3);
+        box3(26, 33, 1, 12, GRAY2);
+        return;
+      }
+      case "lens": {
+        paper4(24, 35);
+        const x = 25 + round(2 * sin(t * 3)), y = 34 + bob;
+        line2(x - 3, y + 4, x - 6, y + 7, rust, 2);
+        disc(x, y, 6, GOLD2);
+        disc(x, y, 5, ink3);
+        box3(x - 3, y, 6, 1.5, mint2);
+        box3(x - 2, y - 3, 3, 1, PAPER2);
+        return;
+      }
+      case "drawer": {
+        box3(22, 29, 13, 19, GRAY2);
+        for (let i = 0; i < 3; i++) {
+          const dx = round(5 * bump6(t, i * 0.68, i * 0.68 + 1));
+          box3(23 - dx, 30 + i * 6, 11 + dx, 5, pine);
+          box3(23 - dx, 30 + i * 6, 11, 5, dx ? GOLD2 : PALE3);
+          box3(27 - dx, 32 + i * 6, 4, 1, ink3);
+        }
+        return;
+      }
+      case "photo":
+        line2(25, 37, 21, 47, rust, 2);
+        line2(28, 37, 32, 47, rust, 2);
+        box3(18, 29 + bob, 18, 14, PAPER2);
+        box3(20, 31 + bob, 14, 10, sky);
+        box3(29, 32 + bob, 3, 3, GOLD2);
+        for (let i = 0; i < 12; i++) {
+          const h = 6 - Math.min(abs(4 - i), abs(9 - i) + 2);
+          box3(21 + i, 41 + bob - h, 1, h, teal2);
+        }
+        return glint(19, 28 + bob, bump6(t, 0.62, 1.64));
+      case "globe": {
+        box3(25, 40, 2, 6, GRAY2);
+        box3(20, 46, 13, 2, PALE3);
+        disc(26, 35, 8, blue);
+        for (let j = -5; j <= 5; j++) {
+          const x = round(4 * sin(3 * t + j * 0.19));
+          box3(25 + x, 35 + j, abs(j) < 3 ? 3 : 2, 1, teal2);
+        }
+        box3(19, 35, 14, 1, sky);
+        box3(22, 30, 3, 1, PAPER2);
+        return;
+      }
+      case "cursor": {
+        laptop2(t);
+        const x = 26 - round(6 * bump6(t, 0, 2.55)) + beat;
+        sprite(x, 34 - bob, ["#.......", "##......", "#w#.....", "#ww#....", "#www#...", "#wwww#..", "#wwwwww#", "#ww####.", "#w#w#...", "##.#w#..", "....##.."], { "#": INK2, w: PAPER2 });
+        return;
+      }
+      case "tailor": {
+        const u = t % 1;
+        box3(18, 32, 16, 13, teal2);
+        box3(20, 34, 12, 9, mint2);
+        for (let i = 0; i < 4; i++) box3(19 + i * 4, 38, 2, 1.5, ink3);
+        const x = 19 + 13 * u;
+        line2(x, 39, x + 2, 32 - 3 * arc8(u), PAPER2, 1.5);
+        return glint(x, 38, bump6(u, 0.45, 1), GOLD2);
+      }
+      case "bell": {
+        const y = 34 + bob;
+        box3(24, y - 3, 4, 3, rust);
+        panel(21, y, 10, 9, GOLD2, 2);
+        box3(19, y + 8, 14, 2, GOLD2);
+        box3(25 + beat, y + 10, 3, 2, rust);
+        box3(23, y + 2, 2, 3, cream);
+        for (const s of [-1, 1]) box3(25 + s * 8, y + 2 + beat, 2, 1.5, PAPER2);
+        return;
+      }
+      case "note":
+      case "bind": {
+        const u = p(t, 0.1, 1.5);
+        const x = f.kind === "bind" ? 22 : 19 + 3 * u;
+        const y = 35 - 4 * arc8(u);
+        if (f.kind === "bind") {
+          box3(20, 35, 15, 13, teal2);
+          box3(21, 33, 13, 13, PALE3);
+        }
+        paper4(x, y, f.kind === "bind" ? mint2 : GOLD2);
+        if (f.kind === "bind") box3(21, y, 2, 12, rust);
+        else box3(x + 3, y - 1, 4, 2, GOLD2);
+        return glint(x + 10, y, bump6(t, 1.1, 1.88));
+      }
+      case "blueprint":
+      case "scroll":
+        return blueprint3(t, f.kind === "scroll");
+      case "mcp": {
+        const failed = f.link === "failed", connected = f.link === "running";
+        const n = Math.min(f.count ?? 1, 4), color = failed ? red3 : connected ? GOLD2 : mint2;
+        box3(27, 29, 9, 18, GRAY2);
+        box3(28, 30, 7, 16, ink3);
+        for (let i = 0; i < n; i++) {
+          box3(29, 31 + 4 * i, 3, 2, color);
+          box3(33, 31 + 4 * i, 1, 2, PALE3);
+        }
+        const x = connected ? 18 + 8 * p(t, 0, 0.85) : 26 - 6 * p(t, 0, 0.83);
+        const y = 32 + (failed ? 5 * bump6(t, 0.1, 1.46) : 0);
+        line2(16, 42, 19, 44, sky);
+        line2(19, 44, x, y + 1, sky);
+        box3(x - 2, y - 2, 5, 5, color);
+        box3(x + 3, y - 1, 2, 3, PALE3);
+        if (connected) box3(20, 42 - 8 * (t % 1), 2, 2, PAPER2);
+        else if (!failed) check(21, 25);
+        return;
+      }
+      case "toaster": {
+        const y = 35 - (f.phase === "ready" ? 9 : 4) * bump6(t, 0.1, 2.1);
+        panel(22, y, 10, 9, GOLD2);
+        box3(24, y + 1, 6, 6, cream);
+        panel(18, 36, 17, 12, GRAY2);
+        box3(19, 37, 15, 9, ink3);
+        box3(21, 39, 3, 2, mint2);
+        box3(25, 43, 6, 1.5, PALE3);
+        return;
+      }
+      case "repair":
+        box3(17, 39, 5, 4, teal2);
+        box3(30, 39, 6, 4, teal2);
+        box3(21, 38, 4, 6, PALE3);
+        box3(27, 38, 4, 6, PALE3);
+        if (f.phase === "fixed") {
+          box3(24, 39, 4, 3, mint2);
+          check(27, 29);
+        } else {
+          line2(21 + beat, 36, 28, 28, GRAY2, 3);
+          box3(26, 26, 2, 4, PALE3);
+          box3(30, 28, 2, 4, PALE3);
+          glint(26, 40, 0.7 + 0.3 * beat);
+        }
+        return;
+      case "stack": {
+        const n = (f.count ?? 1) * 2;
+        for (let i = 0; i < n; i++) {
+          const v = f.phase === "fall" ? p(t, 0, 0.48) : 0;
+          const y = 45 - 3 * i * (1 - v) - 2 * bump6(t, i * 0.26, i * 0.26 + 0.43);
+          box3(18 + i % 2, y, 15, 3, GRAY2);
+          box3(19 + i % 2, y, 14, 2, i % 2 ? PAPER2 : cream);
+        }
+        return;
+      }
+      case "deal":
+      case "inbox": {
+        const n = Math.min(f.count ?? 2, 4);
+        for (let i = 0; i < n; i++) {
+          const u = p(t, 0.32 * i, 0.32 * i + 1.21);
+          const x = f.kind === "deal" ? mix13(14, 21, u) : mix13(22, 16, u);
+          letter3(x, 31 + i * 2 - 9 * arc8(u), [blue, mint2, GOLD2, accent][i]);
+        }
+        return;
+      }
+      case "handin": {
+        const u = p(t, 0.3, 1.39);
+        box3(21, 40, 15, 8, pine);
+        paper4(16 + 8 * u, 33 - 10 * arc8(u) + 4 * u, accent);
+        box3(20, 42, 16, 6, teal2);
+        box3(24, 44, 7, 1.5, mint2);
+        if (t > 1.28) check(28, 29);
+        return;
+      }
+      case "nest":
+        laptop2(t);
+        return passenger(26, 31 - 6 * bump6(t, 0.14, 1.48), accent);
+      case "watch": {
+        box3(24, 26, 5, 22, rust);
+        disc(26, 36, 8, GOLD2);
+        disc(26, 36, 6, cream);
+        line2(26, 36, 23, 34, pine);
+        line2(26, 36, 26 + 5 * sin(t * 5), 36 - 5 * cos(t * 5), INK2);
+        box3(25, 35, 2, 2, red3);
+        return;
+      }
+      case "fire": {
+        const u = p(t, 0.45, 2.12);
+        laptop2(0);
+        for (let i = 0; i < 4; i++) {
+          const h = (10 + abs(sin(t * 9 + i)) * 7) * (1 - u);
+          box3(21 + i * 3, 41 - h, 3, h, red3);
+          box3(22 + i * 3, 41 - h * 0.6, 2, h * 0.6, GOLD2);
+        }
+        box3(16, 38, 5, 9, red3);
+        box3(17, 36, 3, 2, GRAY2);
+        if (u > 0 && u < 1) for (let i = 0; i < 6; i++) {
+          const v = (t * 2 + i / 6) % 1;
+          box3(19 + 13 * v, 36 - 7 * arc8(v) + 4 * v, 2, 2, i % 2 ? sky : PAPER2);
+        }
+        return;
+      }
+      case "run":
+        loop4(26, 36 + beat, violet);
+        box3(16, 45, 20, 3, pine);
+        for (let i = 0; i < 4; i++) box3(17 + 5 * i + beat, 46, 2, 1, mint2);
+        return;
+      case "fan": {
+        box3(25, 34, 3, 12, GRAY2);
+        box3(21, 46, 11, 2, PALE3);
+        for (let i = 0; i < 3; i++) {
+          const a = 2 * PI2 * i / 3 + t * 8;
+          disc(26 + 5 * cos(a), 34 + 5 * sin(a), 3, sky);
+        }
+        disc(26, 34, 2, teal2);
+        box3(16, 34 + beat, 4, 1, PALE3);
+        return;
+      }
+      case "pillow":
+      case "nap":
+        if (f.kind === "pillow") loop4(23, 44, asleep);
+        sprite(24 + bob, 30 - beat, ["#####", "...#.", "..#..", ".#...", "#####"], { "#": PALE3 });
+        return;
+      case "sand": {
+        const n = round(5 * (f.progress ?? 0.5));
+        box3(20, 29, 14, 2, PALE3);
+        box3(20, 46, 14, 2, PALE3);
+        for (const i of [-1, 1]) {
+          line2(27 + i * 5, 31, 27, 38, sky, 1);
+          line2(27, 38, 27 + i * 5, 46, sky, 1);
+        }
+        box3(24, 32, 6, 5 - n, GOLD2);
+        box3(23, 46 - n, 8, n, GOLD2);
+        box3(27, 38 + 2 * beat, 1, 2, GOLD2);
+        return;
+      }
+      case "alarm":
+        disc(26 + bob, 38, 8, red3);
+        disc(26 + bob, 38, 6, cream);
+        line2(26 + bob, 38, 26 + bob, 34, INK2);
+        line2(26 + bob, 38, 29 + bob, 39, INK2);
+        for (const i of [-1, 1]) box3(24 + i * 6 + bob, 28 + i * beat, 5, 3, GOLD2);
+        return;
+      case "fold":
+      case "summary": {
+        const u = f.kind === "fold" ? t % 2 / 2 : p(t, 0, 2.3);
+        const n = round(9 * (1 - u));
+        for (let i = 0; i < 3; i++) {
+          box3(19 + i % 2, 43 - i * (2 + n * 0.52), 15, 3 + n * 0.5, i % 2 ? PALE3 : PAPER2);
+          box3(21, 44 - i * (2 + n * 0.52), 8, 1, GRAY2);
+        }
+        box3(17, 46, 19, 2, teal2);
+        box3(18, 34 - n, 17, 4, teal2);
+        box3(22, 30 - n, 9, 4, PALE3);
+        if (f.kind === "summary" && u === 1) check(26, 25);
+        return;
+      }
+      case "fixed":
+        laptop2(t);
+        return check(27, 27 + bob);
+      case "oops":
+      case "shield": {
+        laptop2(0);
+        const shield2 = f.kind === "shield", u = p(t, 0.08, 1.18), bounce = p(t, 1.18, 2.35);
+        const x = 30 - 17 * u + (shield2 ? 17 : 7) * bounce;
+        const y = 34 - 15 * arc8(u) - (shield2 ? 12 : 5) * arc8(bounce) + 6 * bounce;
+        if (shield2) {
+          box3(12, 33, 7, 5, PALE3);
+          box3(13, 34, 5, 2, ink3);
+        }
+        if (t < 2.5) sprite(x, y, ["xx.....xx", "xxx...xxx", ".xxx.xxx.", "..xxxxx..", "...xxx...", "..xxxxx..", ".xxx.xxx.", "xxx...xxx", "xx.....xx"], { x: red3 }, (u * 1.35 + bounce * 0.76) * 2 * PI2);
+        return;
+      }
+    }
+  }
+  function passenger(x, y, c) {
+    box3(x - 3, y - 5, 6, 4, CLAY2);
+    box3(x - 4, y - 3, 8, 1, CLAY2);
+    for (const i of [-2, 1]) {
+      box3(x + i, y - 4, 1, 1, INK2);
+      box3(x + i, y - 1, 1, 1, CLAY2);
+    }
+    box3(x - 2, y - 6, 4, 1, c);
+    box3(x - 1, y - 7, 2, 1, c);
+  }
+
+  // src/mini-art.ts
+  var hats = [GOLD2, GREEN2, BLUE2, RED2, "#ee8fb4", MINT2, "#a89af0", PALE3];
+  var hatColor = (id) => hats[id % hats.length];
+  function drawMini2(actor, frame3) {
+    const old = { ...paint2 };
+    const color = hatColor(actor.id);
+    const { kind, time: t } = frame3;
+    const tap = actor.still ? 0 : round(sin(t * 13 + actor.id));
+    const doze = actor.sleep && kind !== "wave";
+    const giving = kind === "handin" || kind === "scroll";
+    const running = kind === "run";
+    const blink3 = !actor.still && (t + actor.id * 0.24) % 3.4 < 0.12;
+    const wave5 = kind === "wave";
+    const top = doze ? 39 : 37 + (tap > 0 && !giving && !wave5 ? 1 : 0);
+    const tools = [];
+    const body3 = [];
+    try {
+      Object.assign(paint2, {
+        parts: tools,
+        origin: 0,
+        drop: 0,
+        into: 1,
+        window: void 0,
+        fit: void 0,
+        isCoarse: false,
+        isCoarsest: false,
+        wider: 0,
+        turned: 0,
+        lean: 0,
+        dip: 0,
+        shrug: 0,
+        isAside: false
+      });
+      within2(0, 0, 38, 48, () => {
+        prop2(frame3, actor.nested !== void 0 && kind === "nest" ? hatColor(actor.nested) : color);
+        if (actor.nested !== void 0 && kind === "terminal") passenger(26, 32, hatColor(actor.nested));
+      });
+      paint2.parts = body3;
+      within2(0, 0, 38, 48, () => {
+        const on = worn2(actor.look);
+        miniLegs2(2, running ? tap + 1 : 0);
+        const raised = wave5 ? 5 + tap : giving || kind === "alarm" ? 3 : 0;
+        const left = top + 4 - raised, right = top + (doze ? 4 : 3) - tap;
+        box3(1, left, 3, 2, CLAY2);
+        if (raised > 1) box3(2, left + 1, 2, raised, CLAY2);
+        box3(14, right, 3, 2, CLAY2);
+        on?.arm(2, left, false);
+        on?.arm(15, right, true);
+        on?.side(2, left + 2, top + 5, false);
+        on?.side(15, right + 2, top + 5, true);
+        box3(3, top, 12, 46 - top, CLAY2);
+        if (on) on.body(3, top, 46);
+        else ownHat2(3, top, color);
+        on?.face(6, top + 2);
+        for (const x of [6, 13]) {
+          if (blink3 || doze || kind === "oops" && abs(t - 1.18) < 0.18) box3(x - 1, top + 3, 2, 1, INK2);
+          else if (wave5 || giving && t > 1.3) {
+            box3(x - 1, top + 3, 3, 1, INK2);
+            box3(x, top + 2, 1, 1, INK2);
+          } else box3(x, top + 2, 1, 2, INK2);
+        }
+        if (actor.leader !== void 0) box3(4, 44, 3, 1.5, hatColor(actor.leader));
+        if (actor.halo && !running && kind !== "pillow") {
+          const high = Math.min(top - 3, ...body3.map((a) => a[1]));
+          loop4(9, high - 4 - (actor.still ? 0 : round(0.65 * sin(t * 3))), actor.sleep ? asleep : violet);
+        }
+      });
+    } finally {
+      Object.assign(paint2, old);
+    }
+    return { body: body3, tools };
+  }
+  var ease6 = (t) => t * t * (3 - 2 * t);
+  function lower(parts, distance) {
+    if (distance <= 0) return parts;
+    const dy = round(32 * ease6(Math.min(1, distance)));
+    const out = [];
+    for (const [x, y, w, h, c] of parts) {
+      if (y + dy < 48) out.push([x, y + dy, w, Math.min(h, 48 - y - dy), c]);
+    }
+    return out;
+  }
+  var MiniMotion = class {
+    last;
+    from;
+    frame(key3, kind, art2, step3, instant) {
+      const old = this.last;
+      if (instant || !old) this.from = void 0;
+      else if (old.key !== key3 || old.kind !== kind) this.from = { art: old.art, step: step3, swap: old.key !== key3 };
+      let shown = art2;
+      if (this.from) {
+        const { art: prev, step: start, swap } = this.from;
+        const u = (step3 - start) / (swap ? 6 : 4);
+        if (u >= 2) this.from = void 0;
+        else {
+          const near3 = u < 1 ? prev : art2;
+          const drop = u < 1 ? u : 2 - u;
+          shown = { body: swap ? lower(near3.body, drop) : art2.body, tools: lower(near3.tools, drop) };
+        }
+      }
+      this.last = { key: key3, kind, art: shown };
+      return [...shown.body, ...shown.tools];
+    }
+  };
+
+  // src/crew.ts
+  var Assistant = class {
+    gestures = new Gestures();
+    reactions = new Reactions();
+    waved = -Infinity;
+    lastStep = -Infinity;
+    start = 0;
+    last;
+    wave(step3) {
+      this.waved = step3;
+    }
+    update(m, step3, choices, hidden3) {
+      if (!this.last || m.act !== this.last.act || m.focus !== this.last.focus) this.start = step3;
+      const own = {
+        ...m,
+        planDelivered: void 0,
+        tiny: m.helpers.map((id) => ({ id, of: m.id }))
+      };
+      this.gestures.update(own, step3, choices, true);
+      this.reactions.update(m, step3);
+      this.last = m;
+      if (hidden3) this.forget();
+    }
+    forget() {
+      this.gestures.clear();
+      if (this.last?.act !== "compact") this.reactions.clear();
+      this.waved = -Infinity;
+    }
+    frame(p2, step3, now, still, choices, halo) {
+      if (this.lastStep >= 0 && step3 - this.lastStep > 1) this.forget();
+      this.lastStep = step3;
+      const m = p2.member;
+      const outcome2 = resultFrame(p2, now, still);
+      if (outcome2 && enabled(choices, outcome2.kind)) return outcome2;
+      if (!still && step3 - this.waved < 36) return { kind: "wave", time: (step3 - this.waved) / 30 };
+      const reaction = this.reactions.frame(step3, still);
+      const gesture = this.gestures.frame(step3, still, choices, halo, now);
+      if (reaction && !(gesture?.phase === "fall" && reaction.kind === "fold")) return reaction;
+      if (gesture && gesture.kind !== "candy" && !(p2.offered && (gesture.kind === "bind" || gesture.kind === "blueprint")))
+        return { ...gesture, kind: gesture.kind };
+      const t = (step3 - this.start) / 30;
+      const loop5 = (kind) => still ? gestures[kind].pose : t % gestures[kind].duration;
+      if (m.question && enabled(choices, "bell")) return { kind: "bell", time: loop5("bell") };
+      if (m.act === "sleep") return { kind: "nap", time: still ? 0 : t };
+      if (m.mcp?.state === "running" && enabled(choices, "mcp")) {
+        return { kind: "mcp", time: still ? 1.1 : t, link: "running", count: m.mcp.count };
+      }
+      if (m.focus && enabled(choices, m.focus) && m.focus !== "bind" && m.focus !== "note") {
+        return { kind: m.focus, time: loop5(m.focus) };
+      }
+      if (m.act === "stuck" && enabled(choices, "repair")) return { kind: "repair", time: loop5("repair") };
+      const quiet = ["pause", "spent", "lost", "idle"].includes(m.act);
+      return { kind: quiet ? "quiet" : "terminal", time: still ? 0 : t + m.id * 0.41 };
+    }
+  };
+  var Crew = class {
+    rotation = new Rotation();
+    players = /* @__PURE__ */ new WeakMap();
+    motions = [];
+    inScreen = false;
+    wasVisible = /* @__PURE__ */ new Set();
+    started = false;
+    hidden = false;
+    update(d, step3, choices, hidden3 = false) {
+      this.hidden = hidden3;
+      this.rotation.update(d, choices, (p2) => {
+        let player = this.players.get(p2);
+        if (!player) this.players.set(p2, player = new Assistant());
+        player.update(p2.member, step3, choices, hidden3 || this.started && !this.wasVisible.has(p2));
+      }, hidden3);
+      if (!this.rotation.count) {
+        this.motions = [];
+        this.inScreen = this.started = false;
+        this.wasVisible.clear();
+      }
+    }
+    wave(index, step3) {
+      const p2 = this.rotation.visible[index];
+      if (p2) this.players.get(p2)?.wave(step3);
+    }
+    paint(picture6, allocation, engine2, now, halo, headroom) {
+      const count = allocation.near + allocation.away;
+      this.inScreen = count === 0 && this.rotation.count > 0;
+      const list3 = this.rotation.frame(this.inScreen ? 1 : count, now);
+      this.started = true;
+      this.wasVisible = new Set(list3);
+      this.motions.length = list3.length;
+      const slots = list3.map((p2, i) => {
+        const m = p2.member;
+        const show3 = halo && !!m.persistent;
+        const player = this.players.get(p2);
+        const frame3 = player.frame(p2, engine2.steps, now, engine2.still, engine2.live.chosen, show3);
+        const art2 = drawMini2({
+          id: m.id,
+          look: engine2.live.wants.minis[p2.look] ?? {},
+          halo: show3,
+          sleep: m.act === "sleep",
+          nested: m.helpers[0],
+          leader: m.of,
+          still: engine2.still
+        }, frame3);
+        return (this.motions[i] ??= new MiniMotion()).frame(p2, frame3.kind, art2, engine2.steps, engine2.still || this.hidden);
+      });
+      const glass = monitor4(picture6, this.inScreen ? slots[0] : void 0, this.rotation.pending, headroom);
+      this.hidden = false;
+      return { ...picture6, team: { ...allocation, slots: this.inScreen ? [] : slots, monitor: glass } };
+    }
+    get onScreen() {
+      return this.inScreen;
+    }
+  };
+  var teams = /* @__PURE__ */ new WeakMap();
+  function teamOf2(actor) {
+    let crew = teams.get(actor);
+    if (!crew) teams.set(actor, crew = new Crew());
+    return crew;
+  }
+  function withTeams(pictures, engines, view, limit, halo, now = Date.now()) {
+    const crews = engines.map(teamOf2);
+    const demand = crews.map((c) => Math.min(c.rotation.count, limit));
+    if (!demand.some(Boolean)) return pictures;
+    const reserved = pictures.map((p2, i) => demand[i] ? { ...p2, span: WIDTH - 8 } : p2);
+    const seats2 = planTeams(reserved, demand, view);
+    const headroom = Math.max(0, view.height / view.zoom - HEIGHT);
+    return reserved.map((p2, i) => crews[i].paint(p2, seats2[i], engines[i], now, halo, headroom));
+  }
+  function drawn(p2) {
+    return p2.team ? p2.team.slots.length + Number(!p2.team.slots.length && !!p2.team.monitor) : p2.room;
+  }
 
   // src/zh.ts
   var zh = {
@@ -17576,6 +18639,7 @@
     "Always animate": "\u59CB\u7EC8\u64AD\u653E",
     "Hold still": "\u9759\u6B62",
     "Agent limit": "\u5C0F\u52A9\u624B\u4E0A\u9650",
+    "Fit available space": "\u6309\u53EF\u7528\u5BBD\u5EA6\u81EA\u52A8\u5B89\u6392",
     "Hide agents": "\u9690\u85CF\u5C0F\u52A9\u624B",
     "Reset motion": "\u91CD\u7F6E\u52A8\u4F5C",
     "Turning up": "\u51FA\u573A\u65B9\u5F0F",
@@ -19084,13 +20148,13 @@
     const helper = live2.helpers.find(({ place, isHidden }) => isHidden !== true && (isOnRight ? x < WIDTH2 + (place + 1) * HELPER_WIDTH2 : x >= his2 - (place + 1) * HELPER_WIDTH2));
     if (helper !== void 0) greetMini2(live2, helper);
   };
-  var ease6 = (p2) => (1 - Math.cos(Math.max(0, Math.min(1, p2)) * Math.PI)) / 2;
+  var ease7 = (p2) => (1 - Math.cos(Math.max(0, Math.min(1, p2)) * Math.PI)) / 2;
   var fading2 = (since) => Math.max(0, 1 - since / LET_GO2);
   var armOf2 = ({ frames = -1, lasts, isWaving, letGo }) => {
     if (letGo !== void 0) return letGo.arm * fading2(letGo.since);
     if (!isWaving || frames < 0) return 0;
     const swing = frames < RAISE2 ? 0 : Math.sin((frames - RAISE2) / SWING2 * Math.PI * 2);
-    return ease6(frames / RAISE2) * ease6((lasts - frames) / RAISE2) * (7 + 2 * swing);
+    return ease7(frames / RAISE2) * ease7((lasts - frames) / RAISE2) * (7 + 2 * swing);
   };
   var turnOf2 = ({ frames = -1, lasts, letGo }) => {
     if (letGo?.isAll === true) return letGo.turn * fading2(letGo.since);
@@ -19172,7 +20236,7 @@
     eyes2(mix14(left, to.left), mix14(y, to.y), isThere && letGo?.isAll !== true ? "happy" : "open", mix14(gap3, to.gap));
     return true;
   };
-  var drawMini2 = (hello, isStill) => {
+  var drawMini3 = (hello, isStill) => {
     const { frames = -1, letGo } = hello;
     const top = (paint2.parts.findLast(isMiniBody2)?.[1] ?? 0) - paint2.drop;
     const turn = isStill ? 0 : turnOf2(hello);
@@ -19220,7 +20284,7 @@
     clicked2.him = his2;
     clicked2.mini = (id) => {
       const mini2 = minis.get(id)?.hello;
-      return mini2 !== void 0 && drawMini2(mini2, isStill);
+      return mini2 !== void 0 && drawMini3(mini2, isStill);
     };
   };
 
@@ -19881,10 +20945,10 @@
   }
   var live = document.body.hasAttribute("data-live") && location.hostname === "127.0.0.1";
   var post = (value) => window.webkit?.messageHandlers.busy.postMessage(value);
-  var key = "busy-clawd-for-codex";
+  var key2 = "busy-clawd-for-codex";
   function readPrefs() {
     try {
-      return JSON.parse(window.busyPrefs ?? localStorage.getItem(key) ?? "{}") ?? {};
+      return JSON.parse(window.busyPrefs ?? localStorage.getItem(key2) ?? "{}") ?? {};
     } catch {
       return {};
     }
@@ -19899,6 +20963,7 @@
     everyone: art.everyoneFrom(raw.everyone ?? (native ? art.NOBODY : CREWS.classic)),
     stars: art.favouritesFrom(raw.stars),
     limit: Number.isInteger(raw.limit) && raw.limit >= 0 && raw.limit <= 5 ? raw.limit : 5,
+    autoFit: raw.autoFit ?? (raw.limit === void 0 || raw.limit === 5),
     parallel: raw.parallel !== false,
     halo: raw.halo !== false,
     choices: art.chosenFrom(raw.choices),
@@ -19935,6 +21000,7 @@
     actor.live.wants = current();
     actor.live.chosen = prefs.choices;
     actor.limit = prefs.limit;
+    actor.separateCrew = native && art === clawd;
     actor.still = prefs.motion === "still" || prefs.motion === "system" && reduced.matches;
   }
   function apply() {
@@ -19947,7 +21013,7 @@
     apply();
     const json = JSON.stringify(prefs);
     try {
-      localStorage.setItem(key, json);
+      localStorage.setItem(key2, json);
     } catch {
     }
     post({ prefs: json });
@@ -19980,29 +21046,31 @@
   var width = 0;
   function render(instant = false) {
     if (native) {
-      if (actors.some((a) => a.until)) actors = actors.filter((a) => !a.until || a.until > Date.now());
-      const pictures = actors.map(({ engine: engine2, unread }) => {
+      if (actors.some((a) => a.until || a.finishing)) actors = actors.filter((a) => (!a.until || a.until > Date.now()) && (!a.finishing || prefs.limit && teamOf2(a.engine).rotation.hasResults));
+      const engines = actors.map((a) => a.engine);
+      const frames = actors.map(({ engine: engine2, unread }) => {
         engine2.advance();
         if (art === clawd) {
-          let desk = motion.get(engine2);
-          if (!desk) motion.set(engine2, desk = new DeskMotion());
+          let desk2 = motion.get(engine2);
+          if (!desk2) motion.set(engine2, desk2 = new DeskMotion());
           const picture6 = clawdPicture(engine2, unread, prefs.halo, true);
-          return desk.frame(picture6, engine2.steps, instant || engine2.still || !!engine2.live.arriving || !!engine2.live.isChanging);
+          return desk2.frame(picture6, engine2.steps, instant || engine2.still || !!engine2.live.arriving || !!engine2.live.isChanging);
         }
         return { parts: engine2.draw(void 0, true), room: engine2.room, unread };
       });
+      const pictures = art === clawd ? withTeams(frames, engines, viewport, prefs.autoFit ? Infinity : prefs.limit, prefs.halo) : frames;
       const hash2 = JSON.stringify(pictures);
       if (last === hash2 && !rowMotion.moving) return;
       last = hash2;
       layout = rowMotion.frame(
         pictures,
-        actors.map((a) => a.engine),
+        engines,
         viewport,
         instant || art !== clawd || actors.some((a) => a.engine.still)
       );
       const scene3 = compose(pictures, viewport, layout);
       draw2(canvas, scene3.parts, viewport.width, viewport.height, 0, 0, 2);
-      const info = { hits: scene3.hits, helpers: pictures.reduce((n, p2) => n + p2.room, 0), mains: actors.length, halos: scene3.halos };
+      const info = { hits: scene3.hits, helpers: pictures.reduce((n, p2) => n + drawn(p2), 0), mains: actors.length, halos: scene3.halos };
       const signature = JSON.stringify(info);
       if (bounds !== signature) {
         bounds = signature;
@@ -20035,16 +21103,28 @@
       const actor = seats.get(state.seat) ?? (next2.size === 0 && (seats.size === 0 || seats.has(0) || state.seat === 0) ? engine : new Engine(current(), prefs.choices, false, art));
       next2.set(state.seat, actor);
       configure(actor);
+      if (actor.separateCrew) teamOf2(actor).update(state, actor.steps, prefs.choices, hidden3 || !prefs.limit);
       actor.update(state);
       if (native && hidden3) {
         actor.gestures.clear();
         if (state.act !== "compact") actor.reactions.clear();
-        const expected = Math.min(actor.limit, state.helpers.length);
+        const expected = actor.separateCrew ? 0 : Math.min(actor.limit, state.helpers.length);
         for (let i = 0; i < 150 && actor.room !== expected; i++) actor.advance();
       }
       return { engine: actor, unread: state.unread === true };
     });
     engine = actors[0].engine;
+    if (native && art === clawd && prefs.parallel && !hidden3 && prefs.limit) {
+      for (const [index, a] of old.entries()) {
+        const crew = teamOf2(a.engine);
+        if (!crew.rotation.hasResults || actors.some((b) => b.engine === a.engine)) continue;
+        if (!a.finishing) {
+          crew.update(idle, a.engine.steps, prefs.choices);
+          a.engine.update(idle);
+        }
+        actors.splice(index, 0, { engine: a.engine, unread: false, finishing: true });
+      }
+    }
     if (native && art === clawd && prefs.parallel && !hidden3 && enabled(prefs.choices, "candy")) {
       const now = Date.now();
       const exits = new Set(readSeats?.map((seat) => seats.get(seat)));
@@ -20095,7 +21175,13 @@
         (e.clientX - r3.left - r3.width / 2) / ratio + viewport.width / 2,
         (e.clientY - r3.bottom) / ratio + viewport.height
       );
-      if (at5) actors[at5.desk].engine.click(at5.x, at5.y, true);
+      if (at5) {
+        const actor = actors[at5.desk].engine;
+        const crew = actor.separateCrew && prefs.limit ? teamOf2(actor) : void 0;
+        if (crew && at5.x < 0) crew.wave(Math.ceil(-at5.x / HELPER_WIDTH) - 1, actor.steps);
+        else if (crew?.onScreen && at5.x >= 54) crew.wave(0, actor.steps);
+        else actor.click(at5.x, at5.y, true);
+      }
       return;
     }
     const scale = Math.min(r3.width / engine.width, r3.height / (HEIGHT + (art === clawd ? 16 : 0)));
@@ -20154,9 +21240,9 @@
     return el;
   }
   var row = () => add(parent, "div", "", "row");
-  function button(to, text, click, active) {
+  function button(to, text, click, active2) {
     const b = add(to, "button", text);
-    if (active !== void 0) b.setAttribute("aria-pressed", String(active));
+    if (active2 !== void 0) b.setAttribute("aria-pressed", String(active2));
     b.onclick = click;
     return b;
   }
@@ -20175,15 +21261,15 @@
   }
   function wear(everyone) {
     prefs.everyone = art.everyoneFrom(everyone);
-    const active = art.wearsAt(prefs.table, Date.now()).span;
-    if (active) plan({ is: "dressed", byHand: { id: active.entry.id, day: active.day, everyone: prefs.everyone } });
+    const active2 = art.wearsAt(prefs.table, Date.now()).span;
+    if (active2) plan({ is: "dressed", byHand: { id: active2.entry.id, day: active2.day, everyone: prefs.everyone } });
     else {
       save();
       panel2(true);
     }
   }
-  function tile(to, title, look, click, active) {
-    const b = button(to, "", click, active);
+  function tile(to, title, look, click, active2) {
+    const b = button(to, "", click, active2);
     b.className = "tile";
     const c = add(b, "canvas");
     draw2(c, art.frame("idle", 0, 0, void 0, void 0, 0, void 0, false, { outfit: look }), 54, 36, -9, -12);
@@ -20208,7 +21294,7 @@
       isTicked: isTicked3,
       toggle
     } = art;
-    const scroll = parent.scrollTop;
+    const scroll2 = parent.scrollTop;
     const nav = document.querySelector("nav");
     nav.replaceChildren();
     for (const t of tabs) button(nav, t, () => {
@@ -20235,10 +21321,10 @@
         save();
         panel2(true);
       }, saved).disabled = isSameEveryone3(all3, NOBODY3);
-      const grid = add(parent, "div", "", "grid");
+      const grid2 = add(parent, "div", "", "grid");
       for (const id of ["", ...Object.keys(WARDROBE3[slot])]) {
         const next2 = { ...look, [slot]: id || void 0 };
-        tile(grid, id ? WARDROBE3[slot][id].name : "None", next2, () => {
+        tile(grid2, id ? WARDROBE3[slot][id].name : "None", next2, () => {
           const team = everyoneFrom3(all3);
           if (who) Object.assign(team.minis, { [who - 1]: next2 });
           else team.him = next2;
@@ -20247,10 +21333,10 @@
       }
     } else if (tab === "Crews" || tab === "Favorites") {
       const fav = tab === "Favorites";
-      add(parent, "p", fav ? "Save a crew in Wardrobe to keep its six outfits here." : art === clawd ? "\u4E3A Clawd \u548C\u4E94\u4F4D\u5C0F\u52A9\u624B\u9009\u62E9\u4E00\u5957\u88C5\u626E\u3002" : "Choose a look for Codex and all five agents.");
-      const grid = add(parent, "div", "", "grid");
-      const teams = fav ? prefs.stars.map((s, i) => ({ ...s, name: "Crew " + (i + 1) })) : [{ ...NOBODY3, name: "Original" }, ...Object.values(CREWS3)];
-      for (const team of teams) tile(grid, team.name, team.him, () => wear(team), isSameEveryone3(team, all3));
+      add(parent, "p", fav ? "Save a crew in Wardrobe to keep its six outfits here." : art === clawd ? "\u4E3A Clawd \u9009\u4E00\u5957\u88C5\u626E\uFF0C\u518D\u7ED9\u5C0F\u52A9\u624B\u642D\u914D\u4E94\u5957\u53EF\u91CD\u590D\u4F7F\u7528\u7684\u9020\u578B\u3002" : "Choose a look for Codex and all five agents.");
+      const grid2 = add(parent, "div", "", "grid");
+      const teams2 = fav ? prefs.stars.map((s, i) => ({ ...s, name: "Crew " + (i + 1) })) : [{ ...NOBODY3, name: "Original" }, ...Object.values(CREWS3)];
+      for (const team of teams2) tile(grid2, team.name, team.him, () => wear(team), isSameEveryone3(team, all3));
       if (fav && prefs.stars.some((s) => isSameEveryone3(s, all3))) button(parent, "Remove selected crew", () => {
         prefs.stars = prefs.stars.filter((s) => !isSameEveryone3(s, all3));
         save();
@@ -20281,13 +21367,17 @@
         prefs.motion = modes[i];
         save();
       });
-      select(top, "Agent limit", ["Hide agents", "1 agent", "2 agents", "3 agents", "4 agents", "5 agents"], prefs.limit, (i) => {
-        prefs.limit = i;
+      const limits = ["Hide agents", "1 agent", "2 agents", "3 agents", "4 agents", "5 agents"];
+      if (native && art === clawd) limits.push("Fit available space");
+      select(top, "Agent limit", limits, limits.length > 6 && prefs.autoFit ? 6 : prefs.limit, (i) => {
+        prefs.autoFit = i === 6;
+        prefs.limit = Math.min(i, 5);
         save();
       });
       button(top, "Reset motion", () => {
         prefs.choices = {};
         prefs.limit = 5;
+        prefs.autoFit = true;
         prefs.motion = "system";
         save();
         panel2();
@@ -20309,7 +21399,7 @@
           save();
           render();
         };
-        add(haloLabel, "span", "\u4E3A Persistent \u4E3B Clawd \u663E\u793A\u83AB\u6BD4\u4E4C\u65AF\u5149\u73AF");
+        add(haloLabel, "span", "\u4E3A Persistent \u4E3B\u89D2\u548C\u5C0F\u52A9\u624B\u663E\u793A\u83AB\u6BD4\u4E4C\u65AF\u5149\u73AF");
       }
       for (const kind of [
         ARRIVE3,
@@ -20326,19 +21416,19 @@
         add(fold2, "summary", kind.title);
         const list3 = add(fold2, "div", "", "choices");
         for (const turn of kind.turns) {
-          const label2 = add(list3, "label"), check = add(label2, "input");
-          check.type = "checkbox";
-          check.checked = isTicked3(kind, turn, prefs.choices);
+          const label2 = add(list3, "label"), check2 = add(label2, "input");
+          check2.type = "checkbox";
+          check2.checked = isTicked3(kind, turn, prefs.choices);
           add(label2, "span", turn.name);
-          check.onchange = () => {
+          check2.onchange = () => {
             prefs.choices = toggle(kind, turn, prefs.choices);
-            check.checked = isTicked3(kind, turn, prefs.choices);
+            check2.checked = isTicked3(kind, turn, prefs.choices);
             save();
           };
         }
       }
     }
-    parent.scrollTop = keep ? scroll : 0;
+    parent.scrollTop = keep ? scroll2 : 0;
   }
   if (!native) panel2();
 })();

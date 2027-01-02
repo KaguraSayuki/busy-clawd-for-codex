@@ -5,7 +5,7 @@ import type { Chosen } from './art/repertoire'
 function scene(name:string, duration:number, pose:number, when:string) {
   return {name,duration,pose,when}
 }
-export const gestures = {
+const desk = {
   bell:scene('等你拍板',2.2,.75,'发来选择题或需要你补充信息'),
   book:scene('翻书速读',2.6,1.15,'读取文件'),
   lens:scene('大侦探',2.85,1.56,'在本地搜索内容'),
@@ -33,24 +33,40 @@ export const gestures = {
   fan:scene('永动机过热',3.35,1.73,'Persistent 持续工作时的趣味动作'),
   candy:scene('摘红点',.8,.47,'收到同一轮回复的已读回执'),
 }
-export type Gesture = keyof typeof gestures
+// The blueprint and scroll are the native Plan variants of progress and
+// final writing. Keep the same two preference keys and flipbook entries.
+export type Gesture = keyof typeof desk
+export const gestures = {
+  ...desk,
+  blueprint:scene('绘制蓝图',7.2,2.62,'在原生计划模式中构思'),
+  scroll:scene('递交蓝图',2.6,2.08,'正式提交本轮方案'),
+}
+type Pose = keyof typeof gestures
 export type GestureFrame = {
-  kind: Gesture
+  kind: Pose
   time: number
   phase?: 'ready' | 'fixed' | 'fall'
+  // Last visible point on the paper when a live drawing becomes a scroll.
+  draftAt?: number
   count?: number
   link?: McpSignal['state']
   // Playback fraction of a confirmed timed wait, not progress of a job.
   progress?: number
 }
-export const actions = Object.keys(gestures) as Gesture[]
+export const actions = Object.keys(desk) as Gesture[]
 export const gestureChoices = {
   id:'desk', title:'Clawd 的桌边动作', when:'', mayBeNone:true,
-  turns:actions.map(id=>({id,name:gestures[id].name}))
+  turns:actions.map(id=>{
+    const variant=id==='note'?gestures.blueprint:id==='bind'?gestures.scroll:undefined
+    return {id,name:gestures[id].name+(variant?' / '+variant.name:'')}
+  })
 }
-export const enabled = (choices:Chosen,id:Gesture) => choices['desk/'+id] ?? choices['desk/*'] ?? true
+export const enabled = (choices:Chosen,id:Pose) => {
+  const key=id==='blueprint'?'note':id==='scroll'?'bind':id
+  return choices['desk/'+key] ?? choices['desk/*'] ?? true
+}
 const FPS=30
-const clipFrames=(id:Gesture)=>Math.ceil(gestures[id].duration*FPS)
+const clipFrames=(id:Pose)=>Math.ceil(gestures[id].duration*FPS)
 type Clip = Omit<GestureFrame,'time'> & {start:number}
 
 // One director per seat. Bursts coalesce to a single follow-up rather than
@@ -70,14 +86,28 @@ export class Gestures {
   private pile=false
   private waitStart=0
   private cable?:{start:number;resultAt?:number}
+  private drawn=0
+  private penDown?:number
+  private seenDelivery=-1
+  private delivery?:'pending'|'shown'
 
   binding(step:number, choices:Chosen){
-    return this.current?.kind==='bind' && step-this.current.start<clipFrames('bind') && enabled(choices,'bind')
+    const clip=this.current
+    return !!clip && (clip.kind==='bind'||clip.kind==='scroll') &&
+      step-clip.start<clipFrames(clip.kind) && enabled(choices,clip.kind)
+  }
+
+  private liftPen(step:number){
+    if(this.penDown===undefined)return
+    this.drawn+=Math.max(0,step-this.penDown)
+    this.penDown=undefined
   }
 
   clear(){
     this.current=this.next=undefined
     this.cable=undefined
+    this.penDown=undefined
+    if(this.delivery==='pending')this.delivery=undefined
     this.added=[]
     this.letters=[]
     this.pile=false
@@ -86,16 +116,18 @@ export class Gestures {
     this.clear()
     this.current={kind:'candy',start:step}
   }
-  update(d:Doing, step:number, choices:Chosen) {
+  update(d:Doing, step:number, choices:Chosen,followWork=false) {
     let prev=this.last
     this.last=d
-    if (!prev || prev.computer!==d.computer) {
+    if (!prev || prev.computer!==d.computer || prev.round!==d.round) {
       this.clear()
+      this.drawn=0
+      this.delivery=undefined
       this.turn=this.quiet=this.lastFan=this.lastRun=step
       this.seenMail=0
       prev=undefined
     }
-    const play=(kind:Gesture, extra:Partial<Pick<Clip,'count'|'phase'>>={},force=false)=>{
+    const play=(kind:Pose, extra:Pick<Clip,'count'|'phase'|'draftAt'>={},force=false)=>{
       if (!enabled(choices,kind)) return
       const clip={kind,start:step,...extra}
       if (force || !this.current || step-this.current.start>=clipFrames(this.current.kind)) {
@@ -106,6 +138,41 @@ export class Gestures {
     if (d.act!==prev?.act || d.mcp?.id!==prev?.mcp?.id) this.quiet=step
     if (d.act==='sleep' && (prev?.act!=='sleep' || prev.timer?.from!==d.timer?.from)) this.sleeping=step
     if (d.waiting && !prev?.waiting) this.waitStart=step
+    const thinking=d.act==='think'||d.act==='ponder'
+    const free=!d.question && !d.waiting && d.shell!=='running' && d.mcp?.state!=='running'
+    // The final item may precede done, arrive with it, or share the desk
+    // with busy helpers. Only the main's own delivery can start this clip.
+    const canOffer=free && (d.act==='done'||d.act==='reply'||thinking||
+      (d.act==='team' && d.helpers.length>0))
+    if(d.planDelivered!==undefined && d.planDelivered>this.seenDelivery){
+      this.seenDelivery=d.planDelivered
+      // A foreground tool may still own the desk. Defer only when we
+      // can tie the event to a specific native Plan round.
+      if(!this.delivery && d.plan!==false && (canOffer || (d.plan && d.round!==undefined)))
+        this.delivery='pending'
+    }
+    if(this.delivery==='pending' && canOffer){
+      this.delivery='shown'
+      const draftAt=this.penDown===undefined?undefined:(this.drawn/FPS)%gestures.blueprint.duration
+      this.clear()
+      play('scroll',{draftAt})
+      return
+    }
+    if(!thinking || !free || !d.plan)this.liftPen(step)
+    if(this.current?.kind==='scroll'){
+      if(canOffer && step-this.current.start<clipFrames('scroll'))return
+      this.clear()
+    }
+    // A second tool can start before the first clip has played out. Once
+    // the watcher moves on, never pull an obsolete prop out of the queue.
+    if((followWork || d.plan) && prev){
+      const stale=(clip?:Clip)=>!!clip && (
+        (clip.kind===prev.focus && d.focus!==prev.focus) ||
+        (clip.kind==='bell' && !d.question) ||
+        (clip.kind==='toaster' && !clip.phase && d.shell!=='running'))
+      if(stale(this.current))this.current=undefined
+      if(stale(this.next))this.next=undefined
+    }
     if (d.act==='compact') {
       if (!d.isCompacted && prev?.act==='compact' && this.current?.phase==='fall') return
       this.clear()
@@ -115,7 +182,7 @@ export class Gestures {
     if (d.act==='done') {
       if (prev?.act!=='done' && this.current?.kind!=='bind') {
         this.clear()
-        if (d.focus==='bind') play('bind')
+        if (d.focus==='bind' && !this.delivery) play('bind')
       }
       return
     }
@@ -185,25 +252,32 @@ export class Gestures {
       this.letters=[]
     }
     if(d.stack!==prev?.stack) this.pile=!!d.stack
-    if(d.focus && d.focus!==prev?.focus && !d.question) play(d.focus,{},d.focus==='bind')
+    if(d.focus && d.focus!==prev?.focus && !d.question && !(this.delivery && d.focus==='bind'))
+      play(d.focus,{},d.focus==='bind')
   }
 
   frame(step:number,still:boolean,choices:Chosen,halo:boolean,now=Date.now()):GestureFrame|undefined {
     const d=this.last
     if (!d) return
+    this.liftPen(step)
     let clip=this.current
-    if (clip && (step-clip.start>=clipFrames(clip.kind) || !enabled(choices,clip.kind))) {
+    const thinking=d.act==='think' || d.act==='ponder'
+    const drafting=thinking && d.plan && !this.delivery && enabled(choices,'blueprint')
+    const interrupt=clip && ((!halo && clip.kind==='run') ||
+      (drafting && ['run','fan','stack'].includes(clip.kind) && clip.phase!=='fall'))
+    if (clip && (interrupt || step-clip.start>=clipFrames(clip.kind) || !enabled(choices,clip.kind))) {
       clip=this.current=this.next && step-this.next.start<4*FPS && enabled(choices,this.next.kind)
         ? {...this.next,start:step}:undefined
       this.next=undefined
     }
-    const pose=(kind:Gesture,age:number,extra:Partial<GestureFrame>={}):GestureFrame|undefined=>{
+    const pose=(kind:Pose,age:number,extra:Partial<GestureFrame>={}):GestureFrame|undefined=>{
       if(!enabled(choices,kind))return
       return {kind,time:still ? gestures[kind].pose : (age/FPS)%gestures[kind].duration,...extra}
     }
     if (clip){
       if (clip.phase==='fall' && step-clip.start>=15) return
-      return pose(clip.kind,step-clip.start,{phase:clip.phase,count:clip.count})
+      const {kind,start,...extra}=clip
+      return pose(kind,step-start,extra)
     }
     if(d.act==='sleep' && d.timer && d.persistent) {
       const ms=d.timer.until-d.timer.from
@@ -226,7 +300,12 @@ export class Gestures {
     // A live wait is a pose, never a clip queued for after its result.
     if (d.waiting) return pose('watch',step-this.waitStart)
     if (d.shell==='running') return
-    const thinking=d.act==='think' || d.act==='ponder'
+    // A sustained pose has no place in the clip queue. Stop the drawing
+    // clock while a real tool, a question or a foreground gesture owns it.
+    if(drafting && d.mcp?.state!=='running'){
+      if(!still)this.penDown=step
+      return pose('blueprint',this.drawn)
+    }
     if (!still && d.persistent) {
       if (halo && thinking && step-this.quiet>=12*FPS && step-this.lastRun>=12*FPS &&
           enabled(choices,'run')) {

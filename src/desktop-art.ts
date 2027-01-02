@@ -8,8 +8,8 @@ import type { Engine } from './engine'
 import { haloFrame } from './halo'
 import type { Picture } from './stage'
 
-// Keep the ordinary animation running under a reaction. The helpers, their
-// outfits, arrivals and departures are still drawn by the original engine.
+// Keep the ordinary animation running under a reaction. Native assistants
+// have independent seats painted after the main desk's motion is resolved.
 export function clawdPicture(engine: Engine, unread = false, halo = true, planted = false): Picture {
   const {live, room, steps, still} = engine
   const parts = engine.draw(undefined,true,planted)

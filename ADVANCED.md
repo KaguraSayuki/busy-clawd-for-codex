@@ -2,9 +2,17 @@
 
 Clawd is a little orange crab that sits on the top edge of the Codex composer on macOS and Windows. Open two local conversations and each gets its own companion. Helpers bring their own laptops, and a red dot stays with a finished conversation until you read it.
 
-[Download the desktop ZIP](https://github.com/KaguraSayuki/busy-clawd-for-codex/releases/latest/download/busy-clawd-for-codex-desktop.zip) · [26 new gestures](#desk) · [Install](#install) · [Update](#update-remove-or-develop) · [中文说明](README.md)
+[Download the desktop ZIP](https://github.com/KaguraSayuki/busy-clawd-for-codex/releases/latest/download/busy-clawd-for-codex-desktop.zip) · [26 desk gestures](#desk) · [Install](#install) · [Update](#update-remove-or-develop) · [中文说明](README.md)
 
 ![Clawd and three helpers following a simulated Codex turn](docs/response.gif)
+
+## v2.2.0 · Helpers follow their own Clawd
+
+Helpers fill the seats beside their lead before moving across the timer. In this simulated run, ten helpers share six seats. The monitor shows `+4` for those waiting. Every six seconds, one seat changes hands. A helper that finishes or fails in the queue gets priority at the next change.
+
+![A queued helper returns with a result in a narrow layout](docs/actions/crew-replay.gif)
+
+[Three layouts](docs/actions/crew-layout.png) · [25 helper gestures](docs/actions/helper-actions.gif) · [Drawing a blueprint, using tools and handing in a plan](docs/actions/plan-and-tools.gif)
 
 <a name="install"></a>
 ## Install the desktop companion
@@ -38,7 +46,7 @@ For a standalone pet without hooks, [download Clawd](https://raw.githubuserconte
 The plugin includes [four asynchronous hooks](plugins/busy-clawd-for-codex/hooks/hooks.json). SessionStart and UserPromptSubmit discard their input and start or reuse one watcher per plugin data directory. PreCompact and PostCompact signal that watcher when a manual or automatic compaction starts or ends. Neither launches another window. There is no login item, shell configuration or scheduled job.
 
 - **Nothing appeared?** Open **Settings → Hooks** or `/hooks`. Check that the two startup entries are enabled and trusted. After a CLI install, you may need to reopen the desktop app. Send a message in a fresh local chat. Command hooks need a supported local client and a workspace that permits them.
-- **Only one companion?** The native pet picker and gallery install only a single pet. To see the crew, install the plugin, review the hooks and ask Codex to use subagents. Under **Motion**, check the agent limit and reduced motion. The crew follows work recorded on this machine, including local persistent chats. Look for little laptops on either side of the central progress indicator. A helper with a recent open tool call stays visible across parent turns. When it finishes, it leaves even if the main chat keeps working.
+- **Only one companion?** The native pet picker and gallery install only a single pet. To see the crew, install the plugin, review the hooks and ask Codex to use subagents. Under **Motion**, check the agent limit and reduced motion. The crew follows work recorded on this machine, including local persistent chats. Look for little laptops on either side of the central progress indicator. A helper with a recent open tool call stays visible across parent turns. A queued helper that finishes or fails gets priority at the next rotation.
 - **Mac** uses a bundled, ad hoc signed universal WebKit host built from [Swift source](native/BusyClawdForCodex.swift). It is not Apple-notarized. If macOS blocks launch, leave the security settings in place. The plugin stays hidden if the host cannot start. Set `BUSY_CLAWD_FOR_CODEX_DISPLAY=browser` in the launching environment to opt into the local browser view.
 - **Windows** requires Node.js 22.12+ and npm for the overlay. Extract the [desktop ZIP](https://github.com/KaguraSayuki/busy-clawd-for-codex/releases/latest/download/busy-clawd-for-codex-desktop.zip) and double-click **Busy Clawd for Codex.cmd**. The launcher also works from a Git checkout. It installs the locked Electron and Koffi dependencies on first use, then starts the bundled worker. For automatic startup run `npm run setup` in the installed plugin’s `runtime/windows` directory. Without those dependencies the hooks open the local browser. Set `BUSY_CLAWD_FOR_CODEX_DISPLAY=browser` to force browser mode. The overlay uses Windows UI Automation to measure the composer and keeps the baseline aligned at fractional display scales. It builds the helper with the system .NET Framework compiler on first use. Use the tray icon for settings or to quit.
 - **Linux** uses the local browser with Node.js 20+ and a graphical session with `xdg-open`.
@@ -68,7 +76,7 @@ The terminal uses the original cloud. Try `--crew classic`, `--crew workshop` or
 ## What the animations mean
 
 <a name="desk"></a>
-### 26 desk gestures in v2.1.0
+### 26 desk gestures
 
 Right-click Clawd on Mac or Windows and open **Settings → Motion → Clawd 的桌边动作** (设置 → 动作 → Clawd 的桌边动作). Each gesture has its own switch. As tasks change, Clawd puts down one prop and reaches for the next. To slow things down, extract the [desktop ZIP](https://github.com/KaguraSayuki/busy-clawd-for-codex/releases/latest/download/busy-clawd-for-codex-desktop.zip) and open `clawd-workbench.html`. This offline viewer has Chinese controls for slow motion, frame stepping and the halo.
 
@@ -219,7 +227,11 @@ With the halo enabled, a Persistent timer of at least five seconds turns the hal
 </tr>
 </table>
 
-Up to five helpers can sit beside each main character. Bars grow with time and fill when a helper finishes. They do not measure percentage complete.
+On Mac and Windows, helpers sit next to their own Clawd first. Once that side fills up, the team expands across the timer. With a 737-point input, 180 points reserved in the middle and 1.5× zoom, a working Clawd has space for two helpers on the right and four on the left. With ten helpers, `+4` shows how many are waiting. The bars track elapsed work time and fill on completion.
+
+Each team rotates one seat every six seconds. Helpers who finished or failed while waiting show their result once, in order, before the ordinary queue resumes. If the main desks fill the row, each monitor cycles through its own team until a seat opens up.
+
+Each helper follows its own local activity, including Persistent sleep, and supports 25 of the 26 desk gestures. Only the main conversation has a read receipt for the red dot. Unclassified commands use the terminal. In native Plan mode, each Clawd sketches a blueprint while thinking, switches to real tools during calls and rolls the paper up once on formal delivery. Invoking a planning skill or updating a checklist alone cannot trigger delivery. The progress note and report binding switches also control drawing and rolling respectively.
 
 Letters appear when the client records an incoming agent notification. A helper can finish without sending one. When a command returns a trackable background process ID, the small terminal appears beside Clawd while standing. Concurrent jobs share it and only earn a check if they all succeed. New activity can interrupt a short animation.
 
@@ -289,9 +301,9 @@ These examples use synthetic events and the same drawing code as the companion. 
 
 - The main character sits along the top edge of the input stack. It hides outside the active Codex window. Windows uses UI Automation by default. On Mac grant Busy Clawd for Codex Accessibility in System Settings to follow dynamic input bounds. Without an exposed control, choose a split or stacked layout estimate from the menu.
 - **Click** Clawd or a helper to say hello.
-- **Right-click** or use the Mac menu bar or Windows tray icon to open settings, control input tracking, choose 1×, 1.5×, 2×, 3× or 4×, or quit. Your choice is saved. The crew scales down temporarily when space beside a timer is limited.
-- **Wardrobe** includes 59 hats, 55 outfits and 38 extras for Clawd. Dress each agent individually or try one of 23 crews. Save up to 24 favorites and schedule outfit changes by time and day group.
-- **Motion** controls the helper limit, reduced motion, nine entrances, 26 idle activities and more.
+- **Right-click** or use the Mac menu bar or Windows tray icon to open settings, control input tracking, choose 1×, 1.5×, 2×, 3× or 4×, or quit. Clawd keeps the selected zoom until the main desks themselves run out of room.
+- **Wardrobe** includes 59 hats, 55 outfits and 38 extras for Clawd. Customize the main and five reusable helper looks or try one of 23 crews. Save up to 24 favorites and schedule outfit changes by time and day group.
+- **Motion → Agent limit** defaults to **Fit available space** for desktop Clawd. You can hide the helpers or set a ceiling of one to five per conversation. Older settings from zero to four carry over. The old default of five becomes automatic unless you select five again.
 
 ![The macOS wardrobe with Clawd selected](docs/wardrobe.png)
 
@@ -327,7 +339,7 @@ Logs are a best-effort signal. The watcher reads up to 512 KiB at a time, consid
 Quit the old crew from the menu bar or tray. Check `codex plugin marketplace list` to identify the source of `clawd-pets`.
 
 - **GitHub, default branch**. Run `codex plugin marketplace upgrade clawd-pets` followed by `codex plugin add busy-clawd-for-codex@clawd-pets`.
-- **Pinned release**. Upgrading a pinned source keeps its tag. To switch, verify the source first, then run `codex plugin marketplace remove clawd-pets`, `codex plugin marketplace add KaguraSayuki/busy-clawd-for-codex --ref v2.1.0` and `codex plugin add busy-clawd-for-codex@clawd-pets`.
+- **Pinned release**. Upgrading a pinned source keeps its tag. To switch, verify the source first, then run `codex plugin marketplace remove clawd-pets`, `codex plugin marketplace add KaguraSayuki/busy-clawd-for-codex --ref v2.2.0` and `codex plugin add busy-clawd-for-codex@clawd-pets`.
 - **Local ZIP marketplace**. Keep the original marketplace folder. Replace its `plugins/busy-clawd-for-codex` with the full folder from the new ZIP and run `codex plugin add busy-clawd-for-codex@clawd-pets` again.
 
 After a plugin upgrade on Windows, run `npm run setup` in the new installed copy’s `runtime/windows` folder. Review any changed hooks and start a fresh local chat. On Mac, check the new helper’s positioning permission if prompted.
@@ -337,7 +349,8 @@ To remove the plugin, quit the crew and run `codex plugin remove busy-clawd-for-
 ### Development
 
 - Update a development clone with `git pull --ff-only`, then `npm ci` and restart the companion.
-- Run `npm run build`, `npm run check` and `npm test` for bundling, type checking and tests. Commit the regenerated plugin runtime alongside source changes. Rebuild the universal host on macOS with `sh scripts/build-mac.sh`. Run `node scripts/plugin-check.mjs` on a Mac and `node --import tsx scripts/live-check.mjs` with Chrome to check automatic startup and the live browser view. `npm run assets` regenerates the sprite atlases, pet ZIP files and animated examples. Use `npm run assets:desk` to rebuild just the 26 GIFs. `node scripts/workbench/build.mjs` creates the offline viewer at `dist/clawd-workbench.html`. `node scripts/browser-check.mjs` checks the built preview in a local Chrome installation. Use `node scripts/page-check.mjs` to check the installer and `npm run banner` to render the README cover and social card. With FFmpeg installed, `npm run demos` exports the three scripted 36.6-second GIFs and silent MP4s to `dist/demos/`. These optional demos use the original cloud artwork.
+- [GitHub Actions](https://github.com/KaguraSayuki/busy-clawd-for-codex/actions/workflows/ci.yml) checks pushes and pull requests to `main`. It runs the browser and archive checks on Linux, the bundled WebKit overlay and four hooks on macOS, and the hidden Electron renderer and worker on Windows. These checks use synthetic data and never publish a release.
+- Run `npm run build`, `npm run check` and `npm test` for bundling, type checking and tests. Commit the regenerated plugin runtime alongside source changes. Rebuild the universal host on macOS with `sh scripts/build-mac.sh`. Run `node scripts/plugin-check.mjs` on a Mac and `node --import tsx scripts/live-check.mjs` with Chrome to check automatic startup and the live browser view. `npm run assets` regenerates the sprite atlases, pet ZIP files and animated examples. Use `npm run assets:desk` to rebuild just the 26 GIFs. `node scripts/workbench/build.mjs` creates the offline viewer at `dist/clawd-workbench.html`. After building the plugin and viewer, run `python3 scripts/package-release.py` on macOS or Linux to create and check both release ZIPs in `dist/`. `node scripts/browser-check.mjs` checks the built preview in a local Chrome installation. Use `node scripts/page-check.mjs` to check the installer and `npm run banner` to render the README cover and social card. With FFmpeg installed, `npm run demos` exports the three scripted 36.6-second GIFs and silent MP4s to `dist/demos/`. These optional demos use the original cloud artwork.
 
 | Area | Source |
 | --- | --- |

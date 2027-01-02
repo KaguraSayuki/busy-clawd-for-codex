@@ -3,11 +3,12 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/KaguraSayuki/busy-clawd-for-codex/actions/workflows/ci.yml"><img src="https://github.com/KaguraSayuki/busy-clawd-for-codex/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a><br>
   <strong>每个对话一只小螃蟹。忙完了，就带着红点等你回来。</strong>
 </p>
 
 <p align="center">
-  <a href="https://github.com/KaguraSayuki/busy-clawd-for-codex/releases/latest">下载正式版</a> · <a href="#install">安装桌面版</a> · <a href="#desk">26 种新动作</a> · <a href="#classic">常规动作</a> · <a href="#pets">下载独立宠物</a> · <a href="DESKTOP.zh-CN.md">中文设置指南</a> · <a href="ADVANCED.md">English guide</a>
+  <a href="https://github.com/KaguraSayuki/busy-clawd-for-codex/releases/latest">下载正式版</a> · <a href="#install">安装桌面版</a> · <a href="#desk">26 种桌边动作</a> · <a href="#classic">常规动作</a> · <a href="#pets">下载独立宠物</a> · <a href="DESKTOP.zh-CN.md">中文设置指南</a> · <a href="ADVANCED.md">English guide</a>
 </p>
 
 装上 **Busy Clawd for Codex**，Clawd 就会坐在 Mac 或 Windows 的 Codex 输入框上沿。一个对话在读代码，另一个在跑测试，两只 Clawd 就各忙各的。叫来子代理时，小助手也会搬着电脑加入。等你读完所有回复，桌边就留下一只待机的 Clawd。
@@ -16,11 +17,19 @@
 
 **想换个角色？** 右键点桌宠，打开 **设置 → 衣柜 → 角色**，可以在 **Clawd、经典蓝云、晚霞橙云** 之间随时切换。主角和小助手还能分别换装。[看看衣柜](docs/wardrobe.png)
 
+## v2.2.0 · 小助手跟着主角坐
+
+小助手先在主角身边落座，坐满了才去计时框另一边。下面这组有 10 只助手、6 个工位。显示器上的 `+4` 表示还有 4 只在排队。每组每 6 秒换一位，等候期间交稿或失败的助手下一轮优先出场。
+
+![模拟一组助手在窄输入框上排队，等候中的助手交稿后在下一轮优先入座](docs/actions/crew-replay.gif)
+
+[对照三种队形](docs/actions/crew-layout.png) · [看小助手的 25 种动作](docs/actions/helper-actions.gif) · [看原生计划模式下画蓝图、用工具和递交方案](docs/actions/plan-and-tools.gif)
+
 <a name="actions"></a>
 ## 看懂 Clawd 的动作
 
 <a name="desk"></a>
-### 26 种桌边动作 · v2.1.0
+### 26 种桌边动作
 
 在 Mac 或 Windows 上右键点 Clawd，打开 **设置 → 动作 → Clawd 的桌边动作**，就能逐项开关。切换任务时，小螃蟹会放下手里的道具再接下一件。想仔细看，解压[桌面版 ZIP](https://github.com/KaguraSayuki/busy-clawd-for-codex/releases/latest/download/busy-clawd-for-codex-desktop.zip)，直接打开 `clawd-workbench.html`，可以慢放、逐帧看和切换光环。
 
@@ -172,7 +181,9 @@ MCP 工具有专属动作时，Clawd 会优先翻书、举放大镜或玩鼠标�
 </tr>
 </table>
 
-每组最多展示五只小助手，计时框两边都能坐。彩条随助手工作时间增长，助手完成时填满，不能用来估算任务完成百分比。
+**桌面版 Clawd** 默认让小助手紧挨自己的主角。靠主角的一侧坐满后，才坐到计时框另一侧。两侧都满时，主角屏幕上的 `+N` 表示还有 N 只在排队。每组每 6 秒轮换一个工位，排队时已经交稿或失败的助手优先出场。如果主角占满了整行，各组就在自己的显示器里轮播。彩条反映工作时长，助手完成时填满，不能用来估算完成百分比。
+
+每只助手按自己的本地记录表演，支持上面 26 种桌边动作中的 25 种。摘红点留给有已读回执的主角。只知道助手在执行命令时，它会敲键盘。主角和助手在原生计划模式下构思时画蓝图，调用工具时换道具，收到正式方案完成记录才卷图递交。详见[桌面设置](DESKTOP.zh-CN.md)。
 
 信封要等客户端记录子代理来信才会出现。助手完成工作时，不一定会发来信件。命令转到后台并返回可追踪的进程编号后，Clawd 站起来时会在旁边打开小终端。同一批后台命令共用一台小终端，全部成功才打勾。
 

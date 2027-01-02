@@ -1,7 +1,7 @@
 import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, readdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve, toNamespacedPath } from 'node:path'
-import type { Act, Cut, Desk, Doing, Focus, Mail, OwnWork, Reaction, Shell, Spent } from './types'
+import type { Act, Activity, Cut, Desk, Doing, Focus, Mail, Member, OwnWork, Reaction, Shell, Spent } from './types'
 import { CommandResults, outcome } from './command-results'
 import { McpCalls } from './mcp'
 import type { compactReader } from './compaction'
@@ -27,6 +27,7 @@ const MAX_ACTIVE = 48
 // doing real work stays visible longer, even while its parent is quiet.
 const SPAWN_GRACE = 30_000
 const HELPER_FRESH = 120_000
+const RESULT_MS = 2500
 const FINISH_MS = 4400
 // Allow for the foreground pose, getting up, then raising the small screen.
 const SHELL_RESULT_MS = 5500
@@ -38,6 +39,15 @@ const fields = (value: unknown): Fields => value && typeof value === 'object' ? 
 const str = (value: unknown) => typeof value === 'string' ? value : ''
 const parse = (line: string): Fields => {
   try { return fields(JSON.parse(line)) } catch { return {} }
+}
+
+// Only native turn metadata selects the mode. Skill names, messages, tool
+// arguments and update_plan checklists are not mode or delivery signals.
+function planMode(p: Fields): boolean | undefined {
+  const mode = p.collaboration_mode ?? p.collaborationMode
+  const kind = str(p.collaboration_mode_kind ?? p.collaborationModeKind ??
+    fields(mode).mode ?? fields(mode).kind ?? mode).toLowerCase()
+  return kind ? kind === 'plan' : undefined
 }
 
 function tool(name: string, namespace?: unknown): OwnWork | 'team' {
@@ -92,7 +102,37 @@ function yieldedJobs(output: unknown): string[] {
   return jobs
 }
 
-type Agent = { active: boolean; at: number; cut?: Cut; finished?: boolean }
+type Agent = { state?: Member['state']; at: number; started?: number; restarted?: boolean }
+type Report = Agent & {source?: Track}
+
+// V1 wraps a state in a tagged object, V2 can also use a status field.
+// Never read a completion's value: it can contain the entire answer.
+function statusName(value: unknown) {
+  const tag = fields(value).status ?? value
+  return (str(tag) || Object.keys(fields(tag))[0] || '').toLowerCase().replace(/[_-]/g,'')
+}
+
+function agentState(status: string): Member['state'] | undefined {
+  if (/^(started|spawned|running|pendinginit|resumed|inprogress)$/.test(status)) return 'active'
+  if (/^(completed|finished|succeeded)$/.test(status)) return 'finished'
+  if (/^(failed|errored|error)$/.test(status)) return 'failed'
+  if (/^(shutdown|aborted|abort|closed|stopped|cancelled|canceled|interrupted)$/.test(status)) return 'stopped'
+}
+
+function reportAgent(agents: Map<string, Agent>, id: string, value: unknown, at: number, resume = false) {
+  const status = statusName(value)
+  const state = agentState(status)
+  if (!id || !state) return
+  const old = agents.get(id)
+  if (old && old.at > at) return
+  if (old && old.state !== 'active' && (old.state === state || state === 'stopped')) return
+  if (!old && agents.size >= 64) agents.delete(agents.keys().next().value ?? '')
+  // A previous run may have ended only in the child's own rollout.
+  const start = state === 'active' && (old?.state !== 'active' || resume || status === 'resumed')
+  const restarted = start ? !!old || resume || status === 'resumed' : old?.restarted
+  agents.set(id, {state, at, started:start ? at : old?.started, restarted})
+}
+
 type Track = {
   id: string; parent: string; cwd: string; offset: number; size: number; inode: number; mtime: number; latest: number
   activity: number; turn: number; prompted?: number; nested: boolean
@@ -115,6 +155,11 @@ type Track = {
   shellUntil?: number
   question?: string
   turnID?: string
+  turnHint?: 'context' | 'submitted'
+  retiredTurns?: string[]
+  round: number
+  plan?: boolean
+  delivery?: { id: number; at: number; shown?: boolean }
   persistent?: boolean
   sleep?: {id:string; from:number; until:number}
   agents: Map<string, Agent>
@@ -156,11 +201,34 @@ function compact(t: Track, done: boolean, at: number, now: number, nextEvent: ()
   if (done) react(t,'summary',false,at,now,nextEvent)
 }
 
+// A missing start can leave a new submission without an ID. Keep a small
+// local history so a late item or completion cannot bind it to an old turn.
+function bindTurn(t: Track, turn: string) {
+  if (t.turnID && t.turnID !== turn) t.retiredTurns = [t.turnID, ...(t.retiredTurns?.slice(0,15) ?? [])]
+  t.turnID = turn
+  delete t.turnHint
+}
+
 // Track the work at the desk separately from the current pose. Most commands
 // start and finish within one disk flush, so leave the screen visible briefly.
-function consume(t: Track, record: Fields, now: number, nextEvent: () => number) {
+function consume(t: Track, record: Fields, now: number, nextEvent: () => number, nextRound: () => number) {
   const p = fields(record.payload)
   const kind = str(p.type)
+  const message = record.type === 'event_msg'
+  const item = message && (kind === 'item_started' || kind === 'item_completed') ? fields(p.item) : undefined
+  const turn = str(p.turn_id) || str(item?.turn_id)
+  if (turn && t.retiredTurns?.includes(turn)) return
+  if (item?.turn_id && item.turn_id !== turn) return
+  const user = message && (kind === 'user_message' || item?.type === 'UserMessage')
+  const implicit = user && ((!t.active && !!t.activity) || (!!t.turnHint && !!turn && turn !== t.turnID))
+  const starts = implicit || (message && (kind === 'task_started' || kind === 'turn_started'))
+  const completes = message && (kind === 'task_complete' || kind === 'turn_complete')
+  // A context-only ID can predate an untagged user submission. Allow
+  // its ordinary completion to correct that hint, never a plan or a
+  // turn with an explicit start ID.
+  if (!starts && turn && t.turnID && turn !== t.turnID) {
+    if (!completes || !t.active || t.turnHint !== 'submitted' || t.plan || t.delivery) return
+  }
   const stamp = Date.parse(str(record.timestamp))
   const time = Number.isFinite(stamp) ? Math.min(stamp, now) : t.mtime
   const sleep = record.type === 'response_item' && Number.isFinite(stamp) && stamp<=now
@@ -171,27 +239,35 @@ function consume(t: Track, record: Fields, now: number, nextEvent: () => number)
   if (t.sleep && (woke ||
     (record.type === 'response_item' && ['function_call','custom_tool_call','message','reasoning'].includes(kind)) ||
     (record.type === 'event_msg' && ['task_started','turn_started','user_message','task_complete',
-      'turn_complete','turn_aborted','error','agent_message','agent_reasoning'].includes(kind))
+      'turn_complete','turn_aborted','task_aborted','turn_failed','task_failed','error','agent_message','agent_reasoning'].includes(kind))
   )) delete t.sleep
+  // A long clock wait can outlive the normal tail window. Its own mode
+  // can still be present in the tail, even for a child with no DB entry.
+  if (starts && now - time > STALE) {
+    bindTurn(t,turn)
+    delete t.persistent
+    t.plan = implicit ? undefined : planMode(p)
+    return
+  }
+  if (record.type === 'turn_context') {
+    if (!t.turnID && turn) {
+      t.turnID = turn
+      t.turnHint = 'context'
+    }
+    if (typeof p.effort === 'string') t.persistent = p.effort === 'persistent'
+    if (!t.turn || t.active) t.plan = planMode(p) ?? t.plan
+    return
+  }
   // A file timestamp alone is insufficient evidence of a running turn.
   if (now - time > STALE && !sleep) return
   if (woke) {
     t.activity=time
     if (now-time<2000) t.wake=nextEvent()
   }
-  // Effort belongs to a single turn. Metadata by itself is never activity.
-  if (record.type === 'turn_context') {
-    const turn = str(p.turn_id)
-    if (turn && t.turnID && turn !== t.turnID) return
-    t.turnID ||= turn
-    if (typeof p.effort === 'string') {
-      t.persistent = p.effort === 'persistent'
-    }
-    return
-  }
   // The initial 512 KiB tail of a large session may begin well after both
   // task_started and turn_context. Desktop item records repeat the turn id.
-  if (record.type === 'event_msg' && !t.turnID) t.turnID = str(p.turn_id)
+  if (!starts && message && turn) bindTurn(t,turn)
+  if (user && !turn && t.turnHint) t.turnHint = 'submitted'
   t.latest = Math.max(t.latest, time)
   const clearCalls = () => {
     t.openCalls.clear()
@@ -217,7 +293,12 @@ function consume(t: Track, record: Fields, now: number, nextEvent: () => number)
     t.act = act
     t.until = duration ? time + duration : 0
     t.active = !['idle', 'pause', 'done', 'lost', 'spent'].includes(act)
-    if (!t.active) clearCalls()
+    if (!t.active) {
+      clearCalls()
+      delete t.plan
+      // The final item and turn_complete can arrive in one disk flush.
+      if (act !== 'done' || (!t.parent && t.delivery?.shown)) delete t.delivery
+    }
     if (t.active) {
       delete t.cut
       delete t.spent
@@ -241,7 +322,6 @@ function consume(t: Track, record: Fields, now: number, nextEvent: () => number)
   const useTool = (name: string, namespace?: unknown, done=false) =>
     work(tool(name,namespace),done,focusFor(name,namespace))
   const mcp = (id:string,name:string,server:unknown,done=false,item:Fields={}) => {
-    if(p.turn_id && t.turnID && p.turn_id!==t.turnID)return
     if(done && id)t.openCalls.delete(id)
     if(done && ((!t.active && t.act!=='idle') || (t.act==='compact' && !t.compacted)))return
     // A desktop or file tool keeps its more specific animation. The
@@ -294,13 +374,7 @@ function consume(t: Track, record: Fields, now: number, nextEvent: () => number)
     }
     return true
   }
-  const agent = (id: string, status: string) => {
-    status = status.toLowerCase()
-    if (!id || status === 'interacted') return
-    const cut = /fail|errored/.test(status) ? 'failed' : /shutdown|abort|closed|stopped/.test(status) ? 'stopped' : undefined
-    if (t.agents.size >= 64) t.agents.delete(t.agents.keys().next().value ?? '')
-    t.agents.set(id, { active: /^(started|running|pending_init|pendinginit|resumed|in_progress)$/.test(status), at: time, ...(cut && { cut }), ...(status==='completed' && {finished:true}) })
-  }
+  const agent = (id: string, status: unknown, resume = false) => reportAgent(t.agents, id, status, time, resume)
   const send = (way: Mail['way'], target?: string) => {
     if (now - time < 2500) t.mail = [...t.mail.slice(-3), { id: nextEvent(), way, ...(target && { target }) }]
   }
@@ -374,12 +448,26 @@ function consume(t: Track, record: Fields, now: number, nextEvent: () => number)
     return
   }
   if (record.type !== 'event_msg') return
-  switch (kind) {
+  if (implicit) t.prompted = time
+  switch (implicit ? 'task_started' : kind) {
     case 'task_started':
     case 'turn_started':
-      if (!t.turnID || t.turnID !== p.turn_id) delete t.persistent
+      if (t.turn && turn && turn === t.turnID) {
+        if (t.active && !implicit) {
+          bindTurn(t,turn)
+          t.plan = planMode(p) ?? t.plan
+        }
+        break
+      }
+      if (implicit || t.turn || (t.turnID && turn !== t.turnID)) {
+        t.round = nextRound()
+        delete t.persistent
+        delete t.plan
+      }
+      t.plan = implicit ? undefined : planMode(p) ?? t.plan
+      delete t.delivery
       t.turn = time
-      t.turnID = str(p.turn_id)
+      bindTurn(t,turn)
       t.task = null
       delete t.stack
       t.computer = (t.computer + 1) % 5
@@ -388,8 +476,8 @@ function consume(t: Track, record: Fields, now: number, nextEvent: () => number)
       // A prompt supersedes provisional spawns, but an explicit close still
       // overrides an older, unfinished tool record in the child's file.
       for (const [id, agent] of t.agents) {
-        if (agent.active) t.agents.delete(id)
-        else delete agent.cut
+        if (agent.state === 'active') t.agents.delete(id)
+        else delete agent.state
       }
       delete t.compacted
       show('ponder')
@@ -398,15 +486,24 @@ function consume(t: Track, record: Fields, now: number, nextEvent: () => number)
     case 'agent_message': work('reply',false,phaseOf(p.phase)); break
     case 'agent_reasoning': reasoning(); break
     case 'task_complete':
-    case 'turn_complete':
-      t.turnID = str(p.turn_id) || t.turnID
-      if (!t.spent && !t.cut) show('done', FINISH_MS)
+    case 'turn_complete': {
+      if (t.spent || t.cut || t.act === 'done') break
+      const state = p.status == null ? 'finished' : agentState(statusName(p.status))
+      if (state === 'failed' || state === 'stopped') {
+        t.cut = state
+        show(state === 'failed' ? 'lost' : 'pause', 15_000)
+      } else if (state === 'finished') show('done', FINISH_MS)
+      else show('idle')
       break
+    }
+    case 'task_aborted':
     case 'turn_aborted':
       t.cut = 'stopped'
       show('pause', 15_000)
       break
     case 'stream_error': t.retrying = true; show('stuck', 15_000); break
+    case 'task_failed':
+    case 'turn_failed':
     case 'error': {
       const error = p.codex_error_info
       if (/usage_limit|rate_limit|usageLimit|rateLimit/.test(str(error) || Object.keys(fields(error))[0] || '')) {
@@ -449,17 +546,26 @@ function consume(t: Track, record: Fields, now: number, nextEvent: () => number)
       mcp(str(p.call_id)||str(p.id),str(invocation.tool ?? p.tool),invocation.server ?? p.server,kind==='mcp_tool_call_end',p)
       break
     }
-    case 'collab_agent_spawn_end': agent(str(p.new_agent_id), str(p.status) || 'started'); break
+    case 'collab_agent_spawn_end': agent(str(p.new_agent_id), p.status ?? 'started'); break
+    case 'collab_resume_end': agent(str(p.receiver_thread_id), p.status ?? 'resumed', true); break
     case 'collab_close_end': agent(str(p.receiver_thread_id), 'closed'); break
     case 'collab_waiting_begin': wait(str(p.call_id)||'collab',false); work('team'); break
     case 'collab_waiting_end':
       wait(str(p.call_id)||'collab',true)
-      for (const [id, status] of Object.entries(fields(p.statuses))) agent(id, str(status) || Object.keys(fields(status))[0] || '')
+      for (const [id, status] of Object.entries(fields(p.statuses))) agent(id, status)
       break
     case 'item_started':
     case 'item_completed': {
       const item = fields(p.item)
       const done = kind === 'item_completed'
+      if (str(item.type).toLowerCase() === 'plan') {
+        if (done && t.plan !== false && !t.delivery && (t.active || !t.turn && t.act === 'idle')) {
+          t.plan = true
+          t.delivery = {id: nextEvent(), at: time}
+          work('reply', true)
+        }
+        break
+      }
       switch (item.type) {
         case 'UserMessage':
           delete t.question
@@ -476,37 +582,38 @@ function consume(t: Track, record: Fields, now: number, nextEvent: () => number)
           // Desktop emits the status of the call separately from the receivers.
           // A completed spawn may still have a pending_init child. A completed
           // receiver can include its whole reply, so consume only the state key.
-          const tool = str(item.tool)
+          const tool = str(item.tool).replace(/([a-z])([A-Z])/g,'$1_$2').toLowerCase()
           if (waitingTool(tool) || tool==='wait') wait(str(item.call_id) || str(item.id) || 'collab',done)
-          const states = fields(item.agents_states)
+          const states = fields(item.agents_states ?? item.agentsStates)
           const receivers = new Set(Object.keys(states))
-          if (Array.isArray(item.receiver_thread_ids)) {
-            for (const value of item.receiver_thread_ids) if (str(value)) receivers.add(str(value))
+          const ids = item.receiver_thread_ids ?? item.receiverThreadIds
+          if (Array.isArray(ids)) {
+            for (const value of ids) if (str(value)) receivers.add(str(value))
           }
-          if (Array.isArray(item.receiver_agents)) {
-            for (const entry of item.receiver_agents) {
-              const id = str(fields(entry).thread_id)
+          const targets = item.receiver_agents ?? item.receiverAgents
+          if (Array.isArray(targets)) {
+            for (const entry of targets) {
+              const id = str(fields(entry).thread_id ?? fields(entry).threadId)
               if (id) receivers.add(id)
             }
           }
-          const ok = done && !['failed', 'cancelled', 'aborted'].includes(str(item.status))
+          const ok = done && (!item.status || ['completed','succeeded'].includes(statusName(item.status)))
           for (const id of receivers) {
-            const value = states[id]
-            const status = str(value) || str(fields(value).status) || Object.keys(fields(value))[0]
+            const status = states[id]
             if (ok && tool === 'close_agent') agent(id, 'closed')
-            else if (status) agent(id, status)
-            else if (ok && (tool === 'spawn_agent' || tool === 'resume_agent')) agent(id, 'started')
+            else if (status) agent(id, status, ok && tool === 'resume_agent')
+            else if (ok && (tool === 'spawn_agent' || tool === 'resume_agent')) agent(id, 'started', tool === 'resume_agent')
             if (ok && (tool === 'send_input' || tool === 'send_message')) send('out', id)
           }
           if (t.active) work('team', done)
           break
         }
         case 'SubAgentActivity': {
-          const id = str(item.agent_thread_id)
-          const status = str(item.kind)
+          const id = str(item.agent_thread_id ?? item.agentThreadId)
+          const status = statusName(item.kind ?? item.status)
           if (status === 'interacted') send('out', id)
           else agent(id, status)
-          if (t.active || t.agents.get(id)?.active) work('team', true)
+          if (t.active || t.agents.get(id)?.state === 'active') work('team', true)
           break
         }
         case 'CommandExecution': {
@@ -573,7 +680,7 @@ function fresh(t: Track, now: number, limit: number) {
   return t.active && now - t.activity <= (pending(t) ? limit : HELPER_FRESH)
 }
 
-function update(path: string, previous: Track | undefined, now: number, nextEvent: () => number, limit: number) {
+function update(path: string, previous: Track | undefined, now: number, nextEvent: () => number, nextRound: () => number, limit: number) {
   const info = lstatSync(path, { throwIfNoEntry: false })
   if (!info?.isFile()) return
   const old = now - rolloutTime(info) > STALE
@@ -608,7 +715,7 @@ function update(path: string, previous: Track | undefined, now: number, nextEven
       const parent = str(spawn.parent_thread_id) || str(m.parent_thread_id)
       const id = str(m.id) || str(m.session_id)
       if (!id) return
-      t = { id, parent, nested: Number(spawn.depth) > 1, turn: 0, activity: 0, cwd: str(m.cwd), offset: end + 1, size, inode, mtime, latest: 0, active: false, act: 'idle',
+      t = { id, parent, nested: Number(spawn.depth) > 1, round: nextRound(), turn: 0, activity: 0, cwd: str(m.cwd), offset: end + 1, size, inode, mtime, latest: 0, active: false, act: 'idle',
         task: null, computer: 0, until: 0, openCalls: new Map(), agents: new Map(), mail: [] }
     }
     t.mtime = mtime
@@ -620,7 +727,7 @@ function update(path: string, previous: Track | undefined, now: number, nextEven
     // including when a multibyte UTF-8 character spans two writes.
     let pos = offset > t.offset ? buf.indexOf(10) + 1 : 0
     for (let end; (end = buf.indexOf(10, pos)) !== -1; pos = end + 1) {
-      consume(t, parse(buf.toString('utf8', pos, end)), now, nextEvent)
+      consume(t, parse(buf.toString('utf8', pos, end)), now, nextEvent, nextRound)
       t.offset = offset + end + 1
     }
     if (recover && !t.sleep) return
@@ -628,15 +735,17 @@ function update(path: string, previous: Track | undefined, now: number, nextEven
   } finally { closeSync(fd) }
 }
 
-type Root = Pick<Track, 'id' | 'cwd' | 'latest' | 'mtime' | 'turn' | 'prompted' | 'activity' | 'agents' | 'mail' | 'active' | 'act' |
-  'until' | 'task' | 'question' | 'computer' | 'compacted' | 'reactions' | 'jobs' | 'shell' | 'spent' | 'turnID' | 'persistent' | 'sleep' | 'focus' | 'stack' | 'waits' | 'wake' | 'recovered' | 'mcp'>
+type Root = Pick<Track, 'id' | 'cwd' | 'latest' | 'mtime' | 'turn' | 'prompted' | 'activity' | 'mail' | 'active' | 'act' | 'plan' | 'delivery' |
+  'until' | 'task' | 'question' | 'computer' | 'compacted' | 'reactions' | 'jobs' | 'shell' | 'spent' | 'turnID' | 'persistent' | 'sleep' | 'focus' | 'stack' | 'waits' | 'wake' | 'recovered' | 'mcp'> & {round?:number}
 
 // Resolve a close or failure before ranking sessions. Otherwise a finished agent
 // can keep its parent selected when another chat still has real work to show.
-function crew(root: Root, children: Track[], now: number, limit: number) {
-  const agents = new Map(root.agents)
+function crew(root: Root, children: Track[], reports: Map<string, Agent> | undefined, now: number, limit: number) {
+  // Keep the source track inside the watcher. Only the activity projection
+  // below is allowed to cross the bridge.
+  const agents = new Map<string, Report>(reports)
   for (const [id, agent] of agents) {
-    if (agent.active && now - agent.at > SPAWN_GRACE) agents.delete(id)
+    if (agent.state === 'active' && now - agent.at > SPAWN_GRACE) agents.delete(id)
   }
   let lastWork = 0
   for (const child of children) {
@@ -644,23 +753,52 @@ function crew(root: Root, children: Track[], now: number, limit: number) {
     // still inside a tool. A task start, token update or old spawn is weaker
     // evidence and must not keep an abandoned helper alive across that boundary.
     const priorTurn = root.act === 'done' ? child.activity <= root.activity : child.activity < root.turn
-    if (!child.activity || (priorTurn && !pending(child))) continue
-    const event = agents.get(child.id)
-    if (event && !event.active && event.at >= child.activity) continue
+    const terminal = child.act === 'done' ? 'finished' : child.cut
+    const recentResult = terminal && child.activity >= root.turn && now - child.activity < RESULT_MS
+    if (!child.activity || (priorTurn && !pending(child) && !recentResult)) continue
+    // A provisional resume can expire before the new child log appears.
+    // Its timestamp still rules out the previous turn's tool or result.
+    const event = reports?.get(child.id)
+    if (event?.started && event.started > child.activity && (terminal || event.restarted)) continue
+    // Keep the timestamp of an observed result. A later wait echo or
+    // cleanup must not open another 2.5 s window for the same outcome.
+    const echo = terminal && (event?.state === 'stopped' || event?.state === terminal)
+    if (event && event.state !== 'active' && event.at >= child.activity && !echo) {
+      agents.set(child.id, {...event, source:child})
+      continue
+    }
     const active = fresh(child, now, limit)
-    agents.set(child.id, { active, at: child.activity, ...(child.cut && { cut: child.cut }), ...(child.act==='done' && !child.cut && {finished:true}) })
+    agents.set(child.id, {state:active ? 'active' : terminal, at:child.activity, source:child, started:event?.started})
     if (active) lastWork = Math.max(lastWork, child.activity)
   }
   const live = root.active || ((root.act === 'idle' || root.act === 'done') && !!lastWork)
-  const rank = !live ? 0 : lastWork ? 3 : [...agents.values()].some(agent => agent.active) ? 2 : 1
+  const rank = !live ? 0 : lastWork ? 3 : [...agents.values()].some(agent => agent.state === 'active') ? 2 : 1
   return { root, agents, rank, latest: Math.max(root.latest, lastWork) }
+}
+
+function inferredRoot(id:string, cwd:string, active:boolean): Root {
+  return {id, cwd, latest:0, mtime:0, turn:0, activity:0, mail:[],
+    active, act:active ? 'team' : 'idle', until:0, task:null, computer:0}
 }
 
 function select(all: Track[], options: WatchOptions, now: number, current: string, limit: number) {
   const children = new Map<string, Track[]>()
   const roots: Root[] = []
-  const known = new Set(all.map(t => t.id))
+  const parents = new Map(all.map(t => [t.id,t.parent]))
+  const known = new Set(parents.keys())
+  const reports = new Map<string, Map<string, Agent>>()
   for (const t of all) {
+    // A team-wide wait can also name grandchildren. Route each result
+    // to its recorded direct parent before assigning any local IDs.
+    for (const [id, agent] of t.agents) {
+      const owner = parents.get(id) ?? t.id
+      if (!owner || owner === id) continue
+      known.add(id)
+      let group = reports.get(owner)
+      if (!group) reports.set(owner, group = new Map())
+      const old = group.get(id)
+      if (!old || agent.at > old.at || (agent.at === old.at && old.state === 'active')) group.set(id, agent)
+    }
     if (options.session ? t.id === options.session : !t.parent) roots.push(t)
     if (!t.parent) continue
     const group = children.get(t.parent) ?? []
@@ -671,14 +809,14 @@ function select(all: Track[], options: WatchOptions, now: number, current: strin
   // Reconstruct only its desk from a fresh direct child, never its transcript.
   for (const [id, group] of children) {
     if (known.has(id) || (options.session && options.session !== id)) continue
-    const child = group.find(c => !c.nested && fresh(c, now, limit))
-    if (!child) continue
-    roots.push({ id, cwd: child.cwd, latest: 0, mtime: 0, turn: 0, activity: 0, agents: new Map(), mail: [],
-      active: true, act: 'team', until: 0, task: null, computer: 0 })
+    const live = group.find(c => !c.nested && fresh(c, now, limit))
+    const child = live ?? group.find(c => !c.nested && (c.act === 'done' || c.cut) && now - c.activity < RESULT_MS)
+    if (child) roots.push(inferredRoot(id, child.cwd, !!live))
   }
+  const teamFor = (root: Root) => crew(root, children.get(root.id) ?? [], reports.get(root.id), now, limit)
   const ranked = roots
     .filter(t => !options.cwd || (t.cwd && workingDirectory(t.cwd) === workingDirectory(options.cwd)))
-    .map(t => crew(t, children.get(t.id) ?? [], now, limit))
+    .map(teamFor)
     .sort((a, b) => Number(b.rank > 0) - Number(a.rank > 0) ||
       // A new user request should outrank background updates from another crew.
       (a.rank > 0 ? (b.root.prompted ?? 0) - (a.root.prompted ?? 0) : 0) ||
@@ -686,7 +824,7 @@ function select(all: Track[], options: WatchOptions, now: number, current: strin
       // Keep a live crew together while two parents and their helpers alternate writes.
       (a.rank === 3 ? Number(b.root.id === current) - Number(a.root.id === current) : 0) ||
       b.latest - a.latest || b.root.mtime - a.root.mtime)
-  return { ranked, children }
+  return { ranked, children, teamFor }
 }
 
 const idle = (): Doing => ({ act: 'idle', task: null, computer: 0, helpers: [], born: 0 })
@@ -697,7 +835,8 @@ export function watch(options: WatchOptions, emit: (doing: Doing) => void): () =
   const limit = Math.max(HELPER_FRESH, Math.min(60 * 60_000, options.pendingMs ?? HELPER_FRESH))
   let pinned = ''
   const tracks = new Map<string, Track>()
-  const ids = new Map<string, number>()
+  type Identity = { id: number; round?: number; source?: number; ended?: boolean; started?: number }
+  const ids = new Map<string, Identity>()
   const seats = new Map<string, {seat: number; fromWork: boolean}>()
   // A missing row may be archived, filtered or hidden. Only a positive
   // receipt for the *same* publication can animate a read.
@@ -705,12 +844,33 @@ export function watch(options: WatchOptions, emit: (doing: Doing) => void): () =
   let nextSeat = 0
   let born = 0, sequence = 0, lastScan = 0, previous = '', current = ''
   const nextEvent = () => ++sequence
-  const number = (key: string) => {
-    if (!ids.has(key)) {
+  let roundSequence = 0
+  const nextRound = () => ++roundSequence
+  const identity = (key: string) => {
+    let local = ids.get(key)
+    if (!local) {
       if (ids.size >= 512) ids.delete(ids.keys().next().value ?? '')
-      ids.set(key, ++born)
+      ids.set(key, local = {id:++born})
     }
-    return ids.get(key)!
+    return local
+  }
+  const number = (key: string) => identity(key).id
+  // A provisional spawn and the first matching child log are one run.
+  // A different child turn or a restart after an end gets a new round
+  // without changing the actor's ID or depending on the parent's turn.
+  const memberRound = (key: string, agent: Report) => {
+    const local = identity(key)
+    const source = agent.source?.round
+    if (!local.round || (source && local.source && local.source !== source) ||
+        (agent.state === 'active' && local.ended) ||
+        (!source && agent.started && (local.started || local.ended) && agent.started !== local.started)) {
+      local.round = nextRound()
+      local.source = undefined
+    }
+    if (source) local.source = source
+    if (agent.started) local.started = agent.started
+    local.ended = agent.state !== 'active'
+    return local.round
   }
   const poll = () => {
     const now = Date.now()
@@ -739,14 +899,17 @@ export function watch(options: WatchOptions, emit: (doing: Doing) => void): () =
       root?.persistent ?? options.persistent?.(id, turn || String(root?.turn ?? 0), now)
     for (const path of paths) {
       try {
-        const t = update(path, tracks.get(path), now, nextEvent, limit)
+        const t = update(path, tracks.get(path), now, nextEvent, nextRound, limit)
         if (!t) { tracks.delete(path); continue }
         t.mcp?.expire(now,limit,!previous)
+        // Remember that the item existed, even when it was already history
+        // at startup. Its duplicate must not turn into a new delivery.
+        if (t.delivery && !previous) t.delivery.at = 0
         if (t.reactions) {
           if (!previous) delete t.reactions
           else t.reactions = t.reactions.filter(event => now - event.at < SHELL_RESULT_MS)
         }
-        if (signal && t.turnID && !t.parent) {
+        if (signal && t.turnID) {
           const mark = signal(t.id,t.turnID)
           if (mark && t.active && mark.at >= t.turn) compact(t,mark.phase === 'post',mark.at,now,nextEvent)
         }
@@ -772,10 +935,14 @@ export function watch(options: WatchOptions, emit: (doing: Doing) => void): () =
     }
     const all = [...tracks.values()].filter(t => now - t.latest <= STALE || (pending(t) && fresh(t, now, limit)))
     pinned = options.pinCurrent?.() ? (pinned || current) : ''
-    const { ranked, children } = select(all, options, now, current, limit)
+    const { ranked, children, teamFor } = select(all, options, now, current, limit)
     const selected = pinned ? ranked.find(c => c.root.id === pinned) : ranked[0]
     current = selected?.root.id ?? ''
-    const activity = ({root, agents, rank}: ReturnType<typeof crew>): Doing => {
+    type Team = ReturnType<typeof crew>
+    type Links = Pick<Activity, 'helpers' | 'finished' | 'cut' | 'tiny'>
+    // The same whitelist projects a main and each child. No transcript,
+    // source track, command handle or raw thread/turn ID leaves this scope.
+    const snapshot = ({root, rank}: Team, links: Links): Activity => {
       let act = root.act
       if (root.until && now >= root.until) act = root.active ? 'think' : 'idle'
       // Don't replay a finished response on first opening the companion.
@@ -784,25 +951,18 @@ export function watch(options: WatchOptions, emit: (doing: Doing) => void): () =
         act = 'idle'
       }
       if (!previous) root.mail = []
-      const helpers: number[] = [], finished: number[] = []
-      const tiny: { id: number; of: number }[] = []
-      const cut: { id: number; how: Cut }[] = []
-      for (const [key, agent] of agents) {
-        if (agent.finished && now-agent.at < 2500) finished.push(number(key))
-        if (!agent.active && !agent.cut) continue
-        const id = number(key)
-        if (agent.cut) cut.push({ id, how: agent.cut })
-        if (!agent.active || rank < 2) continue
-        helpers.push(id)
-        for (const child of children.get(key) ?? []) {
-          if (fresh(child, now, limit) && child.activity >= root.turn) tiny.push({ id: number(child.id), of: id })
-        }
-      }
-      if (helpers.length && (act === 'think' || act === 'ponder' || act === 'idle' || act === 'done')) act = 'team'
+      if (links.helpers.length && !root.plan &&
+          (act === 'think' || act === 'ponder' || act === 'idle' || act === 'done')) act = 'team'
       const notes = root.mail.map(({ id, way, target }) => ({ id, way, ...(target && { to: number(target) }) }))
       const isPersistent = (rank || act !== 'idle') && persistent(root.id, root)
       if (isPersistent && root.sleep && now < root.sleep.until) act='sleep'
+      const delivery = root.delivery
+      const delivered = delivery && now - delivery.at < RESULT_MS && (root.active || !delivery.shown)
+      if (delivered) delivery.shown = true
       return { act, task: act === 'idle' || act === 'sleep' ? null : root.task, computer: root.computer, born,
+        ...(root.round && {round:root.round}),
+        ...(root.active && root.plan && {plan:true}),
+        ...(delivered && {planDelivered:delivery.id}),
         ...(isPersistent && {persistent:true}),
         ...(act==='sleep' && root.sleep && {timer:{from:root.sleep.from,until:root.sleep.until}}),
         ...(isPersistent && root.wake && {wake:root.wake}),
@@ -811,11 +971,55 @@ export function watch(options: WatchOptions, emit: (doing: Doing) => void): () =
         ...(root.active && root.mcp?.signal && {mcp:root.mcp.signal}),
         ...(root.focus && (act===root.act) && {focus:root.focus}),
         ...(root.stack && root.active && {stack:root.stack}),
-        ...(finished.length && {finished}),
-        helpers: helpers.sort((a, b) => a - b), cut, tiny, mail: notes, isCompacted: root.compacted,
+        ...links, mail: notes, isCompacted: root.compacted,
         ...(root.reactions?.length && {reactions:root.reactions.map(({id,kind,mini}) => ({id,kind,mini}))}),
         shell: root.jobs ? 'running' : root.shell, spent: act === 'spent' ? root.spent : undefined,
         ...(root.question && {question:true}) }
+    }
+    const activity = (team: Team): Doing => {
+      const members: Member[] = []
+      const seen = new Set([team.root.id])
+      // Keep a flat roster, but attach only immediate reports to each
+      // actor. A child can finish in the same poll as its own children.
+      const collect = (group: Team, of?: number): Links => {
+        const helpers: number[] = [], finished: number[] = []
+        const tiny: { id: number; of: number }[] = []
+        const cut: { id: number; how: Cut }[] = []
+        for (const [key, agent] of group.agents) {
+          if (seen.has(key)) continue
+          const state = agent.state
+          if (!state || (state === 'active' ? group.rank < 2 : now - agent.at >= RESULT_MS)) continue
+          seen.add(key)
+          const id = number(key), round = memberRound(key, agent)
+          if (state === 'active') helpers.push(id)
+          else if (state === 'finished') finished.push(id)
+          else cut.push({id, how:state})
+          const child = agent.source ?? (children.has(key) ? inferredRoot(key, group.root.cwd, state === 'active') : undefined)
+          const sub = child && teamFor(child)
+          const links = sub ? collect(sub, id) : {helpers:[]}
+          let own: Activity
+          if (state === 'active') {
+            for (const nested of links.helpers) tiny.push({id:nested, of:id})
+            own = sub ? snapshot(sub, links) : {...idle(), act:'ponder', born}
+          } else {
+            // A parent may close a child while the last child record still
+            // shows an open tool. Never replay that tool as a final pose.
+            // Preserve a queued plan's identity through the short terminal
+            // window. A later completion is not a second, ordinary hand-in.
+            const delivery = state === 'finished' && child?.delivery
+            own = { ...links, task:null, computer:child?.computer ?? 0, born,
+              act:state === 'finished' ? 'done' : state === 'failed' ? 'lost' : 'pause',
+              ...(child?.persistent && {persistent:true}),
+              ...(state === 'finished' && child?.act === 'done' && child.focus === 'bind' && {focus:'bind'}),
+              ...(delivery && delivery.at && {planDelivered:delivery.id}) }
+          }
+          members.push({...own, id, round, ...(of !== undefined && {of}), state, at:agent.at})
+        }
+        return {helpers:helpers.sort((a,b) => a-b), ...(finished.length && {finished}), cut, tiny}
+      }
+      const main = snapshot(team, collect(team))
+      if (members.length) main.crew = members.sort((a,b) => a.id-b.id)
+      return main
     }
     const doing = selected ? activity(selected) : idle()
     if (options.parallel?.()) {
@@ -832,8 +1036,9 @@ export function watch(options: WatchOptions, emit: (doing: Doing) => void): () =
         // Keep the last pose on a desk we actually saw working, independently
         // of how quickly a read receipt arrives. Never replay restored replies.
         // The longest optional usage-limit scene needs time to set the table.
-        const ending = !root.active && seats.get(root.id)?.fromWork && root.until > now &&
-          now - root.activity < (root.act === 'spent' ? 12_000 : FINISH_MS)
+        const ending = !root.active && seats.get(root.id)?.fromWork && (
+          (root.until > now && now - root.activity < (root.act === 'spent' ? 12_000 : FINISH_MS)) ||
+          [...group.agents.values()].some(a => a.state && a.state !== 'active' && now - a.at < RESULT_MS))
         if (rank || ending) {
           add(root.id, group === selected ? doing : activity(group), !rank && !!receipt?.unread, true)
         }
