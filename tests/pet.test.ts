@@ -160,7 +160,7 @@ test('both guides show the same desk gestures, live scenes and all nine native a
   const moves=['idle','right','left','wave','jump','blocked','waiting','work','review']
   const pets=moves.map(move=>'docs/actions/pet-'+move+'.gif')
   assert.deepEqual(paths.filter(p=>p.includes('/pet-')),pets)
-  const scenes=['ponder','command','read','edit','web','think','reply','compact','done',
+  const scenes=['visit-dispatch','visit-nap','visit-peek','visit-nuzzle','visit-rescue','visit-depart','ponder','command','read','edit','web','think','reply','compact','done',
     'oops','shield','fixed','parallel','halo','timer','unread','idle','sleep','team','nested','bars','plane','call',
     'letter','failed','stopped','background','pause','stuck','lost','slump','nightcap','bar',
     'arrival','click','crew']

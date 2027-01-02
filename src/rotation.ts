@@ -44,7 +44,11 @@ export class Rotation {
   get hasResults(){return [...this.members.values()].some(p=>p.outcome)}
 
   update(d:Activity,choices:Chosen,receive:(p:Participant)=>void=()=>{},hidden=false){
-    const incoming=roster(d)
+    const visitors:Member[]=(d.guests??[]).map(({id,provider,act})=>({
+      id,guest:provider,state:'active',act,task:act==='ponder'||act==='think'?null:act,
+      computer:id%5,helpers:[],born:0,at:0,round:id
+    }))
+    const incoming=[...visitors,...roster(d)]
     const present=new Set(incoming.map(key))
     for(const [k,p] of this.members){
       if(!present.has(k)){
@@ -66,7 +70,7 @@ export class Rotation {
       }
       if(p && p.member.state!=='active')continue
       if(!p){
-        const look=d.looks?.find(a=>a.id===m.id)?.look ?? (m.id+4)%5
+        const look=m.guest ? Math.max(0,visitors.indexOf(m))%5 : d.looks?.find(a=>a.id===m.id)?.look ?? (m.id+4)%5
         p={member:m,look}
         this.members.set(k,p)
         this.queue.push(p)

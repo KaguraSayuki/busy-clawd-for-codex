@@ -56,6 +56,7 @@ const prefs={
   autoFit:raw.autoFit??(raw.limit===undefined || raw.limit===5),
   parallel:raw.parallel!==false,
   halo:raw.halo!==false,
+  visitors:raw.visitors!==false,
   choices:art.chosenFrom(raw.choices), table:art.timetableFrom(raw.table),
   motion:['always','still'].includes(raw.motion)?raw.motion:'system'
 }
@@ -89,6 +90,7 @@ function configure(actor:Engine){
   actor.live.wants=current()
   actor.live.chosen=prefs.choices
   actor.limit=prefs.limit
+  actor.visitors=prefs.visitors
   actor.separateCrew=native && art===clawd
   actor.still=prefs.motion==='still'||(prefs.motion==='system'&&reduced.matches)
 }
@@ -173,12 +175,13 @@ function sync(d:Doing,hidden=false){
         ? engine : new Engine(current(),prefs.choices,false,art))
     next.set(state.seat,actor)
     configure(actor)
-    if(actor.separateCrew)teamOf(actor).update(state,actor.steps,prefs.choices,hidden || !prefs.limit)
+    if(actor.separateCrew)teamOf(actor).update(prefs.visitors?state:{...state,guests:undefined},actor.steps,prefs.choices,hidden || !prefs.limit)
     actor.update(state)
     // WebKit can suspend timers in a hidden Space. Settle crew changes here
     // so returning to Codex never replays an old group of departing helpers.
     if(native && hidden){
       actor.gestures.clear()
+      actor.encounters.clear()
       if(state.act!=='compact')actor.reactions.clear()
       const expected=actor.separateCrew?0:Math.min(actor.limit,state.helpers.length)
       for(let i=0;i<150&&actor.room!==expected;i++)actor.advance()
@@ -412,6 +415,14 @@ function panel(keep=false){
       toggleHalo.checked=prefs.halo
       toggleHalo.onchange=()=>{prefs.halo=toggleHalo.checked;save();render()}
       add(haloLabel,'span','为 Persistent 主角和小助手显示莫比乌斯光环')
+      if(art===clawd){
+        const label=add(parent,'label'), box=add(label,'input')
+        box.id='visitors'
+        box.type='checkbox'
+        box.checked=prefs.visitors
+        box.onchange=()=>{prefs.visitors=box.checked;save();if(latest)sync(latest)}
+        add(label,'span','显示外援小桌和任务交接动作')
+      }
     }
     for(const kind of [ARRIVE,COMPUTER,CHEER,SILLY,IDLE,MESSAGE,LETTER,SPENT,
       ...(art===clawd?[gestureChoices]:[])] as Kind[]){

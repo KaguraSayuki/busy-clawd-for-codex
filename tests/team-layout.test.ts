@@ -1,3 +1,4 @@
+import { CLAY } from '../vendor/busy-clawd/hooks/pixels'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { Activity, Member } from '../src/types'
@@ -234,4 +235,72 @@ test('cancellation, stale records, missing polls and a hidden host do not announ
   assert.equal(c.rotation.count,0)
   c.update(work([member(4,{state:'finished'})]),3,{})
   assert.equal(c.rotation.count,0)
+})
+
+const visitor=(id:number)=>({provider:'dsh' as const,id:1_000_000+id,act:'command' as const})
+function host(n:number,agents=0){
+  const e=desk([])
+  const d={...work(batch(agents)),guests:Array.from({length:n},(_,i)=>visitor(i))}
+  teamOf(e).update(d,e.steps,{})
+  e.update(d)
+  return e
+}
+
+test('external work occupies the first adjacent 5/8 desk, fitting down before shrinking a main',()=>{
+  const e=host(1,1)
+  for(let i=0;i<95;i++){e.advance();show([e],i*33)}
+  const scene=show([e],3500)
+  verify(scene,view)
+  const places=scene.layout.places
+  assert.deepEqual(places.map(p=>p.units),[88,55,38])
+  assert.equal(scene.layout.scale,1.5)
+  assert.ok(scene.pictures[0].team?.slots[0].some(p=>p[4]==='#659fff'))
+  for(const [i,p] of places.entries()){
+    if(!p.helper)continue
+    for(const fraction of [.02,.51,.98]){
+      const hit=locate(scene.layout,p.x+fraction*p.units*1.5,view.height-3)
+      assert.equal(Math.ceil(-hit!.x/38),i)
+    }
+  }
+  const zoomed={...view,zoom:2,height:128}
+  const compact=show([e],3800,zoomed)
+  verify(compact,zoomed)
+  assert.equal(compact.layout.scale,2)
+  assert.ok(compact.layout.places[1].units<55 && compact.layout.places[1].units>=38)
+})
+
+test('guests and helpers share the cap, rotation, monitor and both sides of a timer at every zoom',()=>{
+  const engines=[host(4,4),host(2,3),host(1),host(3,2)]
+  let at=0
+  for(const zoom of [1,1.5,2])for(const width of [310,494,570,737,1024,1440])for(const gap of [0,48,180]){
+    const v={width,height:128,gap,zoom}
+    for(const mains of [1,2,4]){
+      const cast=engines.slice(0,mains)
+      for(const e of cast)e.advance()
+      const scene=show(cast,at+=6100,v,4)
+      verify(scene,v)
+      assert.equal(scene.pictures.length,mains)
+      for(const p of scene.pictures){
+        assert.ok(drawn(p)>0 && drawn(p)<=4)
+        if(!p.team?.slots.length)assert.ok(p.team?.monitor?.length)
+      }
+      assert.equal(show(cast,at,v,0).pictures.some(p=>p.team),false)
+    }
+  }
+})
+
+test('one guest is borrowed during peek and returns to the same desk',()=>{
+  const e=host(1)
+  const v=visitor(0)
+  e.update({...idle,act:'think',guests:[v],encounters:[{kind:'peek',id:10,provider:'dsh',guest:v.id}]})
+  for(let i=0;i<135;i++){
+    e.advance()
+    const scene=show([e],i*33)
+    const guest=scene.pictures[0].team!.slots[0]
+    if(i===40) {
+      assert.equal(scene.pictures[0].pose,'peek')
+      assert.equal(guest.some(p=>p[4]===CLAY),false)
+    }
+    if(i===134)assert.ok(guest.some(p=>p[4]===CLAY))
+  }
 })

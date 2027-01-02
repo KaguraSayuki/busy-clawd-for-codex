@@ -97,6 +97,481 @@ var CommandResults = class {
   }
 };
 
+// src/guests.ts
+import { createHash as createHash2 } from "node:crypto";
+
+// src/providers.ts
+function commandList(s) {
+  s = s.replace(/\r\n?/g, "\n");
+  const commands = [];
+  let args = [], word, quote = "";
+  let ambiguous = false, redirect = false, heredoc = "", stdin = false, pipe = false;
+  const stops = [];
+  const flush = () => {
+    if (word === void 0) return;
+    if (heredoc) stops.push({ delimiter: word, stripTabs: heredoc === "<<-" });
+    else if (!redirect) args.push(word);
+    word = void 0;
+    redirect = false;
+    heredoc = "";
+  };
+  const finish = () => {
+    flush();
+    if (args.length) commands.push(args);
+    args = [];
+  };
+  const redir = /(?:&>>?|>>?|<<-?|<)(?:&(?:\d+|-))?/y;
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i], n = s[i + 1];
+    if (quote !== "'" && (c === "`" || c === "$" && n === "(")) return;
+    if (quote && c === quote) {
+      if (quote === "'" && n === "'") {
+        word += "'";
+        i++;
+      } else quote = "";
+    } else if (quote !== "'" && (c === "\\" && n && (quote ? /["\n]/ : /[\s"'|&;<>#]/).test(n))) {
+      if (!n) return;
+      if (n !== "\n") word = (word ?? "") + n;
+      i++;
+    } else if (quote) {
+      word += c;
+    } else if (c === '"' || c === "'") {
+      word ??= "";
+      quote = c;
+    } else if (word === void 0 && c === "@" && (n === '"' || n === "'") && s[i + 2] === "\n") {
+      const end = s.indexOf("\n" + n + "@", i + 2);
+      if (end < 0) return;
+      word = "\0";
+      i = end + 2;
+    } else if (word === void 0 && c === "<" && n === "#") {
+      const end = s.indexOf("#>", i + 2);
+      if (end < 0) return;
+      i = end + 1;
+    } else if (word === void 0 && c === "#") {
+      while (i + 1 < s.length && s[i + 1] !== "\n") i++;
+    } else if (c === ">" || c === "<" || c === "&" && n === ">") {
+      if (word && /^(\d+|\*)$/.test(word)) word = void 0;
+      flush();
+      redir.lastIndex = i;
+      const op = redir.exec(s)[0];
+      i = redir.lastIndex - 1;
+      if (op.startsWith("<")) stdin = true;
+      redirect = !/&(\d+|-)$/.test(op);
+      heredoc = op.startsWith("<<") ? op : "";
+    } else if ("\n;|&".includes(c)) {
+      flush();
+      if (redirect) return;
+      if ((c === "&" || c === "|") && c === n) {
+        ambiguous = true;
+        i++;
+      } else if (c === "&" && args.length) ambiguous = true;
+      else if (c === "|") pipe = true;
+      else if (args.length && s.slice(i + 1).trim() && !stops.length) ambiguous = true;
+      finish();
+      if (c === "\n") {
+        for (const stop of stops) {
+          do {
+            const start = i + 1, end = s.indexOf("\n", start);
+            i = end < 0 ? s.length : end;
+            const line = s.slice(start, i);
+            if ((stop.stripTabs ? line.replace(/^\t+/, "") : line) === stop.delimiter) break;
+            if (end < 0) return;
+          } while (true);
+        }
+        stops.length = 0;
+      }
+    } else if (/\s/.test(c)) flush();
+    else word = (word ?? "") + c;
+  }
+  finish();
+  if (!quote && !redirect && !stops.length) return { commands, ambiguous, stdin: stdin || pipe };
+}
+function invocation(argv, stdin) {
+  let i = 0;
+  const assignments = () => {
+    while (/^[A-Za-z_]\w*=/.test(argv[i] ?? "")) i++;
+  };
+  assignments();
+  if (/^(?:call|&)$/i.test(argv[i])) i++;
+  if (argv[i] === "env" || argv[i] === "/usr/bin/env") {
+    i++;
+    while (argv[i]?.startsWith("-")) {
+      const option = argv[i++];
+      if (option === "--") break;
+      if (["-u", "--unset", "-C", "--chdir"].includes(option)) i++;
+      else if (!/^(?:-i|--ignore-environment|-|--(?:unset|chdir)=.+|-[uC].+)$/.test(option)) return;
+    }
+    assignments();
+  }
+  const exe = (argv[i++] ?? "").replace(/\\/g, "/").toLowerCase();
+  if (/^[\w+.-]+:\/\//.test(exe) || /[\n$%]/.test(exe)) return;
+  const bin = exe.split("/").pop().replace(/\.(?:cmd|exe|bat|ps1)$/, "");
+  const args = argv.slice(i);
+  const stop = args.indexOf("--");
+  const flags = stop < 0 ? args : args.slice(0, stop);
+  if (flags.some((v) => /^(?:-h|-V|-v|--help|--version|--dump-config|--list-models|--list-plugins|--list-sessions|--list-tools)$/.test(v))) return;
+  const json = flags.includes("--json");
+  if (bin === "dsh") {
+    let j = args[0] === "headless" || args[0] === "--profile=headless" ? 1 : args[0] === "--profile" && args[1] === "headless" ? 2 : 0;
+    if (!j) return;
+    let task = stdin;
+    for (; j < args.length; j++) {
+      const a = args[j];
+      if (a === "--") {
+        task ||= args.slice(j + 1).some((s) => !!s.trim());
+        break;
+      }
+      if (a === "--json") continue;
+      if (/^--(?:session-id|permission-mode|add-dir|approval-policy)(?:=.+)?$/.test(a)) {
+        if (!a.includes("=") && (!args[++j]?.trim() || args[j].startsWith("--"))) return;
+      } else if (a.startsWith("-") && a !== "-") return;
+      else if (a.trim()) task = true;
+    }
+    if (task) return { provider: "dsh", json };
+    return;
+  }
+  if (bin === "codex" || bin === "opencode") {
+    for (let j = 0; j < args.length; j++) {
+      const a = args[j];
+      if (/^(?:-m|--model|-c|--config|-C|--cd|-p|--profile|-s|--sandbox|-a|--ask-for-approval|-i|--image|--add-dir|--enable|--disable|--local-provider|--log-level|--agent)$/.test(a)) {
+        j++;
+        continue;
+      }
+      if (/^(?:--[\w-]+=.+|--(?:search|oss|full-auto|no-alt-screen|no-daemon|strict-config|yolo|print-logs|dangerously-bypass-approvals-and-sandbox)|-[mcCpsai].+)$/.test(a)) continue;
+      if (args[j + 1] === "help") return;
+      if (bin === "opencode") return a === "run" ? { provider: "opencode", json } : void 0;
+      if (["exec", "e", "review", "resume"].includes(a)) return { provider: "codex", json };
+      return;
+    }
+    return;
+  }
+  const provider = bin === "cursor-agent" ? "cursor" : bin === "agent" && /\/\.grok\//.test(exe) ? "grok" : bin === "agent" && /\/\.cursor\//.test(exe) ? "cursor" : bin;
+  if (!["agy", "claude", "gemini", "grok", "cursor", "copilot", "agent"].includes(provider)) return;
+  const prompt = provider === "claude" || provider === "cursor" ? /^(?:-p|--print)(?:=.+)?$/ : provider === "gemini" || provider === "copilot" ? /^(?:-p|--prompt)(?:=.+)?$/ : /^(?:-p|--prompt|--print)(?:=.+)?$/;
+  for (let j = 0; j < flags.length; j++) {
+    const a = flags[j];
+    if (prompt.test(a)) return { provider, json };
+    if (/^(?:-m|--model|--permission-mode|--output-format|--input-format|--cwd|--workspace|--agent|--mode|--profile|--add-dir|--resume|--config|-C|-o)$/.test(a)) {
+      j++;
+      continue;
+    }
+    if (!a.startsWith("-")) return;
+  }
+}
+function commandBody(command) {
+  if (Array.isArray(command)) {
+    if (!command.length || command.length > 512 || !command.every((s) => typeof s === "string" && s.length <= 65536)) return;
+    const shell = command[0].split(/[\\/]/).pop().toLowerCase().replace(/\.exe$/, "");
+    const flag = command.at(-2);
+    if (/^(zsh|sh|bash|fish|dash)$/.test(shell) && /^-[il]*c$/.test(flag) || /^(pwsh|powershell)$/.test(shell) && /^-(command|c)$/i.test(flag) || shell === "cmd" && /^\/c$/i.test(flag)) command = command.at(-1);
+    else return command;
+  }
+  if (typeof command !== "string" || !command || command.length > 65536) return;
+  return command;
+}
+function externalCommand(input) {
+  const command = commandBody(input);
+  if (!command) return;
+  if (Array.isArray(command)) return invocation(command, false);
+  const parsed2 = commandList(command);
+  if (!parsed2 || parsed2.ambiguous || !parsed2.commands.length) return;
+  const last = parsed2.commands.pop();
+  if (parsed2.commands.some((a) => invocation(a, true))) return;
+  return invocation(last, parsed2.stdin);
+}
+function literalCall(input) {
+  if (typeof input !== "string" || input.length > 65536) return;
+  const m = /^\s*(?:\/\/ @exec: [^\n]*\n\s*)?(?:(?:const|var|let)\s+(\w+)\s*=\s*|(text)\(\s*)?await\s+tools\.(exec_command|write_stdin|mcp__antigravity__antigravity_(?:start|result|cancel))\(\s*\{/.exec(input);
+  if (!m) return;
+  let rest = input.slice(m[0].length).trimStart();
+  const args = /* @__PURE__ */ Object.create(null);
+  const token = /^(?:["']?(\w+)["']?\s*:\s*)("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`|\d+|true|false|null)\s*/;
+  while (!rest.startsWith("}")) {
+    const part = token.exec(rest);
+    if (!part || part[1] in args) return;
+    const value = part[2], quote = value[0];
+    if (quote === "`" && value.includes("${")) return;
+    try {
+      args[part[1]] = quote === "'" || quote === "`" ? JSON.parse('"' + value.slice(1, -1).replace(/\\['`]/g, (s) => s[1]).replace(/"/g, '\\"').replace(/\n/g, "\\n") + '"') : JSON.parse(value);
+    } catch {
+      return;
+    }
+    rest = rest.slice(part[0].length);
+    if (rest.startsWith(",")) rest = rest.slice(1).trimStart();
+    else if (!rest.startsWith("}")) return;
+  }
+  const end = rest.replace(/\s+/g, "").replace(/;+$/, "");
+  if (end !== (m[2] ? "}))" : "})") && !(m[1] && end === "});text(" + m[1] + ")")) return;
+  return { name: m[3], args };
+}
+
+// src/guests.ts
+var fields = (v) => v && typeof v === "object" && !Array.isArray(v) ? v : {};
+var str = (v) => typeof v === "string" ? v : "";
+function parsed(raw) {
+  if (typeof raw !== "string") return fields(raw);
+  if (raw.length <= 131072) try {
+    return fields(JSON.parse(raw));
+  } catch {
+  }
+  return {};
+}
+var pidOf = (v) => /^\d{1,16}$/.test(String(v)) ? String(v) : "";
+var taskOf = (v) => /^[\w.:-]{1,128}$/.test(str(v)) ? str(v) : "";
+var MAX = 64;
+var PEEK_GAP = 25e3;
+var argList = (v) => Array.isArray(v) ? v.slice(0, 16) : [v];
+var body = (v) => ["text", "input_text", "output_text"].includes(str(fields(v).type)) ? fields(v).text : v;
+var toolName = (name, server) => {
+  const local = name.replace(/^mcp__antigravity__/, "");
+  return /^(?:mcp__)?antigravity$/.test(str(server)) || name.startsWith("mcp__antigravity__") ? /^antigravity_(start|result|cancel)$/.exec(local)?.[1] : void 0;
+};
+function bridgeResult(item) {
+  const outer = fields(item.result);
+  const res = fields(outer.Ok ?? outer.ok ?? item.result ?? item);
+  if (item.error != null || outer.Err != null || outer.err != null || /failed|cancel|error/.test(str(item.status)) || [item, outer, res].some((o) => o.isError === true || o.is_error === true)) return;
+  const data2 = res.structuredContent ?? res.structured_content ?? res.content ?? item.output ?? res;
+  for (const block of argList(data2)) {
+    const { status: status2, task_id } = parsed(body(block));
+    const task = taskOf(task_id);
+    if (task && typeof status2 === "string") return { task, status: status2.toLowerCase() };
+  }
+}
+function stream(job, value) {
+  if (!job.json || job.provider !== "dsh" && job.provider !== "codex" || typeof value !== "string") return;
+  for (const line of value.slice(-65536).split("\n").slice(-128)) {
+    if (!line.startsWith("{")) continue;
+    const record = parsed(line);
+    if (job.provider === "codex") {
+      if (record.type === "thread.started" && !job.thread) job.thread = taskOf(record.thread_id);
+      continue;
+    }
+    switch (record.type) {
+      case "status":
+        if (record.phase === "turn_start" || record.phase === "step_start") job.act = "think";
+        break;
+      case "thinking":
+        job.act = "think";
+        break;
+      case "text":
+      case "final":
+        job.act = "reply";
+        break;
+      case "tool_call": {
+        const name = str(record.tool).toLowerCase();
+        job.act = /web|browser/.test(name) ? "web" : /patch|edit|write/.test(name) ? "code" : /read|grep|list|search|find/.test(name) ? "read" : "command";
+        break;
+      }
+      case "tool_result":
+        job.act = "think";
+        break;
+    }
+  }
+}
+var Guests = class {
+  constructor(next) {
+    this.next = next;
+  }
+  next;
+  active = /* @__PURE__ */ new Map();
+  calls = /* @__PURE__ */ new Map();
+  polls = /* @__PURE__ */ new Map();
+  remote = /* @__PURE__ */ new Map();
+  retired = /* @__PURE__ */ new Set();
+  peeks = /* @__PURE__ */ new Map();
+  events = [];
+  get pending() {
+    return this.active.size > 0;
+  }
+  get detached() {
+    return [...this.active.values()].some((v) => v.remote);
+  }
+  get last() {
+    return this.events.at(-1)?.at;
+  }
+  get latest() {
+    return Math.max(0, ...[...this.active.values()].map((v) => v.seen));
+  }
+  get codex() {
+    return [...this.active.values()].filter((v) => v.provider === "codex");
+  }
+  snapshot() {
+    const guests = [...this.active.values()].map(({ id, provider, act }) => ({ id, provider, act }));
+    const encounters = this.events.map(({ at, ...event }) => event);
+    return { ...guests.length && { guests }, ...encounters.length && { encounters } };
+  }
+  emit(kind, at, v) {
+    if (v && kind !== "peek") this.events = this.events.filter((e) => e.guest !== v.id);
+    this.events = [...this.events.slice(-7), { id: this.next(), kind, at, ...v && { guest: v.id, provider: v.provider } }];
+  }
+  find(pid) {
+    return pid ? [...this.active.values()].find((v) => v.pid === pid) : void 0;
+  }
+  remember(id) {
+    if (!id) return;
+    if (this.retired.size >= 128) this.retired.delete(this.retired.values().next().value);
+    this.retired.add(id);
+  }
+  drop(v) {
+    this.active.delete(v.id);
+    for (const [id, value] of this.calls) if (value === v) {
+      this.calls.delete(id);
+      this.remember(id);
+    }
+    this.events = this.events.filter((e) => e.guest !== v.id);
+  }
+  retire(v, at, result) {
+    this.drop(v);
+    if (result) this.emit(result === "completed" ? "nuzzle" : result === "failed" ? "rescue" : "depart", at, v);
+  }
+  start(call, pid, match, at, remote = false) {
+    if (this.active.size >= MAX || this.retired.has(call)) return;
+    let v = this.calls.get(call) ?? this.find(pid);
+    if (!v) {
+      v = { ...match, id: 1e6 + this.next(), since: at, seen: at, act: "command", pid, remote };
+      this.active.set(v.id, v);
+      this.emit("dispatch", at, v);
+    }
+    if (pid) v.pid = pid;
+    if (call && this.calls.size < 128) this.calls.set(call, v);
+    return v;
+  }
+  peek(key2, at) {
+    if (at - (this.peeks.get(key2) ?? -Infinity) < PEEK_GAP) return;
+    if (this.peeks.size >= MAX) this.peeks.delete(this.peeks.keys().next().value);
+    this.peeks.set(key2, at);
+    this.emit("peek", at, this.find(key2));
+  }
+  handle(call) {
+    return this.calls.get(call)?.pid;
+  }
+  begin(call, command, process2, at, wrapper = false) {
+    const match = externalCommand(command);
+    const pid = pidOf(process2);
+    if (!match || !call && !pid || this.retired.has(call)) return;
+    const text = commandBody(command);
+    const key2 = typeof text === "string" ? createHash2("sha256").update(text).digest("hex") : void 0;
+    if (!wrapper && key2 && !this.calls.has(call) && !this.find(pid)) {
+      const candidates = [...this.active.values()].filter((v2) => !v2.pid && v2.wrapper === key2);
+      if (candidates.length === 1) {
+        const v2 = candidates[0];
+        delete v2.wrapper;
+        if (pid) v2.pid = pid;
+        if (call && this.calls.size < 128) this.calls.set(call, v2);
+        return v2;
+      }
+    }
+    const v = this.start(call, pid, match, at);
+    if (v && wrapper) v.wrapper = key2;
+    return v;
+  }
+  // An observed command exit may be the only record on desktop.
+  finish(call, pid, item, at, result) {
+    if (call && this.retired.has(call)) return;
+    const v = this.find(pid) ?? this.calls.get(call) ?? this.begin(call, item.command, pid, at);
+    if (!v) return;
+    this.remember(call);
+    this.retire(v, at, result === "completed" && item.exit_code !== 0 ? void 0 : result);
+    return true;
+  }
+  bridge(call, name, server, args, at, result) {
+    const tool2 = toolName(name, server);
+    if (!tool2 || call && this.retired.has(call)) return;
+    const task = taskOf(parsed(args).task_id);
+    if (!result) {
+      if (call && (this.remote.has(call) || this.remote.size < MAX))
+        this.remote.set(call, { tool: tool2, task: task || this.remote.get(call)?.task });
+      return;
+    }
+    this.accept(call, this.remote.get(call) ?? { tool: tool2, task }, result, at);
+  }
+  accept(call, request, item, at) {
+    const answer = bridgeResult(item);
+    if (!answer || request.task && request.task !== answer.task) return;
+    const pid = "agy:" + answer.task;
+    const job = this.find(pid);
+    if (request.tool === "start") {
+      if (!job && answer.status === "running") this.start("", pid, { provider: "agy", json: false }, at, true);
+    } else if (job && request.task === answer.task) {
+      switch (answer.status) {
+        case "running":
+          job.seen = at;
+          if (request.tool === "result") this.peek(pid, at);
+          break;
+        case "completed":
+          this.retire(job, at, "completed");
+          break;
+        case "cancelled":
+        case "canceled":
+          this.retire(job, at, "stopped");
+          break;
+        case "failed":
+        case "timed_out":
+          this.retire(job, at, "failed");
+          break;
+        default:
+          return;
+      }
+    }
+    this.remote.delete(call);
+    this.remember(call);
+  }
+  input(call, name, p, at, jobs) {
+    if (!call || this.retired.has(call)) return;
+    const nested = name === "exec" ? literalCall(p.input) : void 0;
+    const actual = nested?.name ?? name;
+    const args = nested?.args ?? parsed(p.arguments);
+    if (actual === "exec_command") this.begin(call, args.cmd, void 0, at, true);
+    else if (actual === "write_stdin") {
+      const id = pidOf(args.session_id);
+      if (!jobs?.has(id) || this.polls.size >= MAX) return;
+      this.polls.set(call, id);
+      if (args.chars === "" || args.chars == null) this.peek(id, at);
+    } else if (actual.startsWith("mcp__") || str(p.namespace).startsWith("mcp__"))
+      this.bridge(call, actual, p.namespace, args, at);
+  }
+  output(call, output, jobs, at) {
+    const remote = this.remote.get(call);
+    if (remote) {
+      this.accept(call, remote, { output }, at);
+      return;
+    }
+    const poll = this.polls.get(call);
+    this.polls.delete(call);
+    const v = poll ? this.find(poll) : this.calls.get(call);
+    if (!v) return;
+    if (jobs.length === 1 && (!poll || jobs[0] === poll)) {
+      v.pid = jobs[0];
+      v.seen = at;
+    }
+    const blocks = argList(output);
+    for (const block of blocks) {
+      const result = parsed(body(block));
+      if (typeof result.wall_time_seconds !== "number" || typeof result.output !== "string") continue;
+      if (result.session_id != null && pidOf(result.session_id) !== v.pid) continue;
+      stream(v, result.output);
+      if (!jobs.length && blocks.length === 1 && result.session_id == null && result.session == null && Number.isSafeInteger(result.exit_code)) {
+        return { id: call, process_id: v.pid, exit_code: result.exit_code, status: result.status };
+      }
+    }
+    if (!v.pid) this.drop(v);
+  }
+  expire(now, limit, cold, live) {
+    for (const v of this.active.values()) {
+      if (!v.remote && v.pid && live?.has(v.pid)) v.seen = live.get(v.pid);
+      if (now - v.seen > limit) this.drop(v);
+    }
+    this.events = cold ? [] : this.events.filter((e) => now - e.at < (e.kind === "rescue" ? 6400 : 5500));
+  }
+  boundary(jobs, nextTurn) {
+    for (const v of this.active.values()) if (!v.remote && !(v.pid && jobs?.has(v.pid))) this.drop(v);
+    this.polls.clear();
+    this.remote.clear();
+    if (nextTurn) this.events = [];
+    else this.events = this.events.filter((e) => e.kind !== "dispatch" && e.kind !== "peek");
+  }
+};
+
 // src/mcp.ts
 var object = (v) => v && typeof v === "object" ? v : {};
 var MAX_CALLS = 128;
@@ -218,22 +693,22 @@ var HELPER_FRESH = 12e4;
 var RESULT_MS2 = 2500;
 var FINISH_MS = 4400;
 var SHELL_RESULT_MS = 5500;
-var fields = (value) => value && typeof value === "object" ? value : {};
-var str = (value) => typeof value === "string" ? value : "";
+var fields2 = (value) => value && typeof value === "object" ? value : {};
+var str2 = (value) => typeof value === "string" ? value : "";
 var parse = (line) => {
   try {
-    return fields(JSON.parse(line));
+    return fields2(JSON.parse(line));
   } catch {
     return {};
   }
 };
 function planMode(p) {
   const mode2 = p.collaboration_mode ?? p.collaborationMode;
-  const kind = str(p.collaboration_mode_kind ?? p.collaborationModeKind ?? fields(mode2).mode ?? fields(mode2).kind ?? mode2).toLowerCase();
+  const kind = str2(p.collaboration_mode_kind ?? p.collaborationModeKind ?? fields2(mode2).mode ?? fields2(mode2).kind ?? mode2).toLowerCase();
   return kind ? kind === "plan" : void 0;
 }
 function tool(name, namespace) {
-  if (/cua_repl/.test(str(namespace)) || /web[_.]+(search|run|fetch)|browser|image_query|literature_search|cua_repl/.test(name)) return "web";
+  if (/cua_repl/.test(str2(namespace)) || /web[_.]+(search|run|fetch)|browser|image_query|literature_search|cua_repl/.test(name)) return "web";
   if (name === "send_message_to_user_async") return "reply";
   if (/agent|send_message|send_input/.test(name)) return "team";
   if (/apply_patch|edit_file|write_file|create_file|FileChange/.test(name)) return "code";
@@ -241,7 +716,7 @@ function tool(name, namespace) {
   return "command";
 }
 function focusFor(name, namespace) {
-  if (/cua_repl/.test(str(namespace)) || /cua_repl|browser/.test(name)) return "cursor";
+  if (/cua_repl/.test(str2(namespace)) || /cua_repl|browser/.test(name)) return "cursor";
   if (/web[_.]+(search|run|fetch)|image_query|literature_search/.test(name)) return "globe";
   if (/apply_patch|edit_file|write_file|create_file|FileChange/.test(name)) return "tailor";
   if (/view_image|ImageView/.test(name)) return "photo";
@@ -253,14 +728,14 @@ function focusFor(name, namespace) {
 var phaseOf = (phase) => phase === "commentary" ? "note" : phase === "final_answer" ? "bind" : void 0;
 var waitingTool = (name) => /^(?:.*__)?wait_agent(s)?$/.test(name);
 function subagentNotice(p) {
-  const kinds = fields(p.internal_chat_message_metadata_passthrough).content_item_kinds;
+  const kinds = fields2(p.internal_chat_message_metadata_passthrough).content_item_kinds;
   return Array.isArray(kinds) && kinds.includes("multi_agent.subagent_notification");
 }
 function yieldedJobs(output) {
   const jobs = [];
   const parts = Array.isArray(output) ? output.slice(-16) : [output];
   for (const part of parts) {
-    const text = typeof part === "string" ? part : fields(part).type === "input_text" ? str(fields(part).text) : "";
+    const text = typeof part === "string" ? part : fields2(part).type === "input_text" ? str2(fields2(part).text) : "";
     if (!text || text.length > 16384 || !text.trimStart().startsWith("{")) continue;
     const result = parse(text);
     const id = result.session_id ?? result.session;
@@ -272,8 +747,8 @@ function yieldedJobs(output) {
   return jobs;
 }
 function statusName(value) {
-  const tag = fields(value).status ?? value;
-  return (str(tag) || Object.keys(fields(tag))[0] || "").toLowerCase().replace(/[_-]/g, "");
+  const tag = fields2(value).status ?? value;
+  return (str2(tag) || Object.keys(fields2(tag))[0] || "").toLowerCase().replace(/[_-]/g, "");
 }
 function agentState(status2) {
   if (/^(started|spawned|running|pendinginit|resumed|inprogress)$/.test(status2)) return "active";
@@ -295,8 +770,8 @@ function reportAgent(agents, id, value, at, resume = false) {
 }
 function clockSleep(p, at, now) {
   if (p.type !== "function_call" || p.namespace !== "clock" || p.name !== "sleep") return;
-  const id = str(p.call_id);
-  const duration = parse(str(p.arguments)).duration_ms;
+  const id = str2(p.call_id);
+  const duration = parse(str2(p.arguments)).duration_ms;
   if (id && typeof duration === "number" && Number.isInteger(duration) && duration >= 5e3 && duration <= MAX_SLEEP && at + duration > now) {
     return { id, from: at, until: at + duration };
   }
@@ -326,21 +801,23 @@ function bindTurn(t, turn) {
   delete t.turnHint;
 }
 function consume(t, record, now, nextEvent, nextRound) {
-  const p = fields(record.payload);
-  const kind = str(p.type);
+  const p = fields2(record.payload);
+  const kind = str2(p.type);
   const message = record.type === "event_msg";
-  const item = message && (kind === "item_started" || kind === "item_completed") ? fields(p.item) : void 0;
-  const turn = str(p.turn_id) || str(item?.turn_id);
-  if (turn && t.retiredTurns?.includes(turn)) return;
+  const item = message && (kind === "item_started" || kind === "item_completed") ? fields2(p.item) : void 0;
+  const turn = str2(p.turn_id) || str2(item?.turn_id);
+  const exit = item?.type === "CommandExecution" && kind === "item_completed" ? item : message && kind === "exec_command_end" ? p : void 0;
+  const carried = !!exit && !!t.jobs?.has(String(exit.process_id)) && !!turn && turn !== t.turnID;
+  if (!carried && turn && t.retiredTurns?.includes(turn)) return;
   if (item?.turn_id && item.turn_id !== turn) return;
   const user = message && (kind === "user_message" || item?.type === "UserMessage");
   const implicit = user && (!t.active && !!t.activity || !!t.turnHint && !!turn && turn !== t.turnID);
   const starts = implicit || message && (kind === "task_started" || kind === "turn_started");
   const completes = message && (kind === "task_complete" || kind === "turn_complete");
-  if (!starts && turn && t.turnID && turn !== t.turnID) {
+  if (!carried && !starts && turn && t.turnID && turn !== t.turnID) {
     if (!completes || !t.active || t.turnHint !== "submitted" || t.plan || t.delivery) return;
   }
-  const stamp = Date.parse(str(record.timestamp));
+  const stamp = Date.parse(str2(record.timestamp));
   const time = Number.isFinite(stamp) ? Math.min(stamp, now) : t.mtime;
   const sleep = record.type === "response_item" && Number.isFinite(stamp) && stamp <= now ? clockSleep(p, time, now) : void 0;
   const woke = t.sleep && record.type === "response_item" && kind === "function_call_output" && p.call_id === t.sleep.id;
@@ -378,10 +855,11 @@ function consume(t, record, now, nextEvent, nextRound) {
     t.activity = time;
     if (now - time < 2e3) t.wake = nextEvent();
   }
-  if (!starts && message && turn) bindTurn(t, turn);
+  if (!carried && !starts && message && turn) bindTurn(t, turn);
   if (user && !turn && t.turnHint) t.turnHint = "submitted";
   t.latest = Math.max(t.latest, time);
-  const clearCalls = () => {
+  const visitors = () => t.guests ??= new Guests(nextEvent);
+  const clearCalls = (boundary) => {
     t.openCalls.clear();
     delete t.mcp;
     delete t.waits;
@@ -390,10 +868,16 @@ function consume(t, record, now, nextEvent, nextRound) {
     delete t.wake;
     delete t.question;
     delete t.foreground;
-    delete t.jobs;
-    delete t.closedJobs;
+    if (boundary === "abort") {
+      delete t.jobs;
+      delete t.guests;
+      delete t.closedJobs;
+    } else {
+      t.guests?.boundary(t.jobs, boundary === "next");
+      if (boundary === "next") delete t.closedJobs;
+    }
     delete t.results;
-    delete t.reactions;
+    if (boundary !== "complete" || !t.guests?.last) delete t.reactions;
     delete t.compactAt;
     delete t.shell;
     delete t.shellUntil;
@@ -406,7 +890,7 @@ function consume(t, record, now, nextEvent, nextRound) {
     t.until = duration ? time + duration : 0;
     t.active = !["idle", "pause", "done", "lost", "spent"].includes(act);
     if (!t.active) {
-      clearCalls();
+      clearCalls(act === "done" ? "complete" : "abort");
       delete t.plan;
       if (act !== "done" || !t.parent && t.delivery?.shown) delete t.delivery;
     }
@@ -433,6 +917,10 @@ function consume(t, record, now, nextEvent, nextRound) {
   const useTool = (name, namespace, done = false) => work(tool(name, namespace), done, focusFor(name, namespace));
   const mcp = (id, name, server, done = false, item2 = {}) => {
     if (done && id) t.openCalls.delete(id);
+    if (name.includes("antigravity_") && (t.active || t.guests?.detached)) {
+      const args = fields2(item2.invocation).arguments ?? item2.arguments;
+      visitors().bridge(id, name, server, args, time, done ? item2 : void 0);
+    }
     if (done && (!t.active && t.act !== "idle" || t.act === "compact" && !t.compacted)) return;
     const calls = t.mcp ??= new McpCalls();
     const act = tool(name, server);
@@ -443,17 +931,20 @@ function consume(t, record, now, nextEvent, nextRound) {
   const wait = (id, done) => {
     if (!id) return;
     if (done) t.waits?.delete(id);
-    else if ((t.waits?.size ?? 0) < 64) (t.waits ??= /* @__PURE__ */ new Set()).add(id);
+    else if ((t.waits?.size ?? 0) < 64) {
+      (t.waits ??= /* @__PURE__ */ new Set()).add(id);
+      if ([...t.agents.values()].some((a) => a.state === "active")) visitors().peek("team", time);
+    }
   };
   const reasoning = () => {
     if (t.until > time && (t.act === "compact" || t.act === t.task)) return;
     show(t.task ? "think" : "ponder");
   };
   const finishCommand = (item2) => {
-    const pid = typeof item2.process_id === "number" ? String(item2.process_id) : str(item2.process_id);
-    const call = str(item2.id) || str(item2.call_id);
+    const call = str2(item2.id) || str2(item2.call_id);
+    const pid = typeof item2.process_id === "number" ? String(item2.process_id) : str2(item2.process_id) || t.guests?.handle(call) || "";
     const handle = /^\d{1,16}$/.test(pid) ? pid : call ? "call:" + call : "";
-    if (!t.active && t.act !== "idle") return true;
+    if (!t.active && t.act !== "idle" && !(t.act === "done" && t.jobs?.has(pid))) return true;
     if (handle) {
       t.closedJobs ??= /* @__PURE__ */ new Map();
       if ((t.closedJobs.get(handle) ?? 0) > time) return true;
@@ -462,11 +953,12 @@ function consume(t, record, now, nextEvent, nextRound) {
     }
     const mini = !!t.jobs?.delete(pid);
     const result = outcome(item2);
+    const visit = visitors().finish(call, pid, item2, time, result);
     t.results ??= new CommandResults();
     const kind2 = t.results.finish(item2, result, time, mini, !t.jobs?.size);
     if (!mini) {
       delete t.foreground;
-      if (kind2) react(t, kind2, false, time, now, nextEvent);
+      if (kind2 && !(visit && kind2 === "fixed")) react(t, kind2, false, time, now, nextEvent);
       return false;
     }
     t.activity = time;
@@ -474,7 +966,7 @@ function consume(t, record, now, nextEvent, nextRound) {
     if (!t.jobs?.size) {
       delete t.jobs;
       t.shellUntil = time + SHELL_RESULT_MS;
-      if (kind2 && (kind2 !== "fixed" || t.shell === "completed")) react(t, kind2, true, time, now, nextEvent);
+      if (kind2 && (kind2 !== "fixed" || !visit && t.shell === "completed")) react(t, kind2, true, time, now, nextEvent);
     }
     return true;
   };
@@ -498,7 +990,7 @@ function consume(t, record, now, nextEvent, nextRound) {
             }
             break;
           }
-          if (t.question && Array.isArray(p.content) && p.content.some((part) => str(fields(part).text).startsWith("<send_user_message_question_reply>"))) delete t.question;
+          if (t.question && Array.isArray(p.content) && p.content.some((part) => str2(fields2(part).text).startsWith("<send_user_message_question_reply>"))) delete t.question;
           if (!t.active) show("ponder");
         }
         break;
@@ -513,30 +1005,34 @@ function consume(t, record, now, nextEvent, nextRound) {
         break;
       case "function_call":
       case "custom_tool_call": {
-        const id = str(p.call_id);
-        const name = str(p.name);
+        const id = str2(p.call_id);
+        const name = str2(p.name);
+        if (["exec", "exec_command", "write_stdin"].includes(name) || name.includes("antigravity_")) visitors().input(id, name, p, time, t.jobs);
         if (id && t.openCalls.size < 128) t.openCalls.set(id, ["exec", "wait", "exec_command", "write_stdin"].includes(name));
-        if (str(p.namespace).startsWith("mcp__") || name.startsWith("mcp__")) {
-          mcp(id, name, p.namespace);
+        if (str2(p.namespace).startsWith("mcp__") || name.startsWith("mcp__")) {
+          mcp(id, name, p.namespace, false, p);
           break;
         }
         if (name === "request_user_input_async") t.question = "async";
         else if (name === "request_user_input" && id) t.question = id;
-        const nested = name === "exec" ? /\btools\.([\w]+)/.exec(str(p.input))?.[1] : void 0;
+        const nested = name === "exec" ? /\btools\.([\w]+)/.exec(str2(p.input))?.[1] : void 0;
         if (waitingTool(nested ?? name)) wait(id, false);
         useTool(nested ?? name, p.namespace);
         break;
       }
       case "function_call_output":
       case "custom_tool_call_output": {
-        const id = str(p.call_id);
+        const id = str2(p.call_id);
         wait(id, true);
         t.mcp?.output(id);
         if (t.question && t.question !== "async" && t.question === id) delete t.question;
         const exec = t.openCalls.get(id);
         if (t.openCalls.delete(id) && t.active) t.activity = time;
+        if (exec === false && t.active) t.guests?.output(id, p.output, [], time);
         if (exec && t.active) {
           const jobs = yieldedJobs(p.output).filter((job) => (t.closedJobs?.get(job) ?? 0) <= time);
+          const result = t.guests?.output(id, p.output, jobs, time);
+          if (result) finishCommand(result);
           if (jobs.length) {
             if (!t.jobs) {
               t.jobs = /* @__PURE__ */ new Map();
@@ -580,7 +1076,7 @@ function consume(t, record, now, nextEvent, nextRound) {
       delete t.stack;
       t.computer = (t.computer + 1) % 5;
       t.mail = [];
-      clearCalls();
+      clearCalls("next");
       for (const [id, agent2] of t.agents) {
         if (agent2.state === "active") t.agents.delete(id);
         else delete agent2.state;
@@ -623,7 +1119,7 @@ function consume(t, record, now, nextEvent, nextRound) {
     case "turn_failed":
     case "error": {
       const error = p.codex_error_info;
-      if (/usage_limit|rate_limit|usageLimit|rateLimit/.test(str(error) || Object.keys(fields(error))[0] || "")) {
+      if (/usage_limit|rate_limit|usageLimit|rateLimit/.test(str2(error) || Object.keys(fields2(error))[0] || "")) {
         t.spent = { how: "slump", from: time, isAtDesk: !!t.task };
         show("spent", STALE);
       } else {
@@ -633,14 +1129,14 @@ function consume(t, record, now, nextEvent, nextRound) {
       break;
     }
     case "token_count": {
-      const info = fields(p.info);
-      const used = fields(info.last_token_usage).total_tokens, window = info.model_context_window;
+      const info = fields2(p.info);
+      const used = fields2(info.last_token_usage).total_tokens, window = info.model_context_window;
       if (typeof used === "number" && Number.isSafeInteger(used) && used >= 0 && typeof window === "number" && Number.isSafeInteger(window) && window > 0) {
         const ratio = used / window;
         t.stack = ratio >= 0.9 ? 3 : ratio >= 0.75 ? 2 : ratio >= 0.5 ? 1 : void 0;
       }
-      const limits = fields(p.rate_limits);
-      const until = Math.max(...[limits.primary, limits.secondary].map(fields).filter((w) => w.used_percent === 100 && typeof w.resets_at === "number").map((w) => Number(w.resets_at) * 1e3));
+      const limits = fields2(p.rate_limits);
+      const until = Math.max(...[limits.primary, limits.secondary].map(fields2).filter((w) => w.used_percent === 100 && typeof w.resets_at === "number").map((w) => Number(w.resets_at) * 1e3));
       if (until > now && Number.isFinite(until)) {
         t.spent = { how: "slump", from: time, until, isAtDesk: !!t.task };
         show("spent", until - time);
@@ -648,6 +1144,7 @@ function consume(t, record, now, nextEvent, nextRound) {
       break;
     }
     case "exec_command_begin":
+      visitors().begin(str2(p.call_id) || str2(p.id), p.command, p.process_id, time);
       t.foreground = true;
       work("command");
       break;
@@ -668,32 +1165,32 @@ function consume(t, record, now, nextEvent, nextRound) {
       break;
     case "mcp_tool_call_begin":
     case "mcp_tool_call_end": {
-      const invocation = fields(p.invocation);
-      mcp(str(p.call_id) || str(p.id), str(invocation.tool ?? p.tool), invocation.server ?? p.server, kind === "mcp_tool_call_end", p);
+      const invocation2 = fields2(p.invocation);
+      mcp(str2(p.call_id) || str2(p.id), str2(invocation2.tool ?? p.tool), invocation2.server ?? p.server, kind === "mcp_tool_call_end", p);
       break;
     }
     case "collab_agent_spawn_end":
-      agent(str(p.new_agent_id), p.status ?? "started");
+      agent(str2(p.new_agent_id), p.status ?? "started");
       break;
     case "collab_resume_end":
-      agent(str(p.receiver_thread_id), p.status ?? "resumed", true);
+      agent(str2(p.receiver_thread_id), p.status ?? "resumed", true);
       break;
     case "collab_close_end":
-      agent(str(p.receiver_thread_id), "closed");
+      agent(str2(p.receiver_thread_id), "closed");
       break;
     case "collab_waiting_begin":
-      wait(str(p.call_id) || "collab", false);
+      wait(str2(p.call_id) || "collab", false);
       work("team");
       break;
     case "collab_waiting_end":
-      wait(str(p.call_id) || "collab", true);
-      for (const [id, status2] of Object.entries(fields(p.statuses))) agent(id, status2);
+      wait(str2(p.call_id) || "collab", true);
+      for (const [id, status2] of Object.entries(fields2(p.statuses))) agent(id, status2);
       break;
     case "item_started":
     case "item_completed": {
-      const item2 = fields(p.item);
+      const item2 = fields2(p.item);
       const done = kind === "item_completed";
-      if (str(item2.type).toLowerCase() === "plan") {
+      if (str2(item2.type).toLowerCase() === "plan") {
         if (done && t.plan !== false && !t.delivery && (t.active || !t.turn && t.act === "idle")) {
           t.plan = true;
           t.delivery = { id: nextEvent(), at: time };
@@ -711,21 +1208,21 @@ function consume(t, record, now, nextEvent, nextRound) {
           if (t.active) reasoning();
           break;
         case "Extension":
-          if (str(item2.kind).startsWith("web.")) work("web", done, "globe");
+          if (str2(item2.kind).startsWith("web.")) work("web", done, "globe");
           break;
         case "CollabAgentToolCall": {
-          const tool2 = str(item2.tool).replace(/([a-z])([A-Z])/g, "$1_$2").toLowerCase();
-          if (waitingTool(tool2) || tool2 === "wait") wait(str(item2.call_id) || str(item2.id) || "collab", done);
-          const states = fields(item2.agents_states ?? item2.agentsStates);
+          const tool2 = str2(item2.tool).replace(/([a-z])([A-Z])/g, "$1_$2").toLowerCase();
+          if (waitingTool(tool2) || tool2 === "wait") wait(str2(item2.call_id) || str2(item2.id) || "collab", done);
+          const states = fields2(item2.agents_states ?? item2.agentsStates);
           const receivers = new Set(Object.keys(states));
           const ids = item2.receiver_thread_ids ?? item2.receiverThreadIds;
           if (Array.isArray(ids)) {
-            for (const value of ids) if (str(value)) receivers.add(str(value));
+            for (const value of ids) if (str2(value)) receivers.add(str2(value));
           }
           const targets = item2.receiver_agents ?? item2.receiverAgents;
           if (Array.isArray(targets)) {
             for (const entry of targets) {
-              const id = str(fields(entry).thread_id ?? fields(entry).threadId);
+              const id = str2(fields2(entry).thread_id ?? fields2(entry).threadId);
               if (id) receivers.add(id);
             }
           }
@@ -741,7 +1238,7 @@ function consume(t, record, now, nextEvent, nextRound) {
           break;
         }
         case "SubAgentActivity": {
-          const id = str(item2.agent_thread_id ?? item2.agentThreadId);
+          const id = str2(item2.agent_thread_id ?? item2.agentThreadId);
           const status2 = statusName(item2.kind ?? item2.status);
           if (status2 === "interacted") send("out", id);
           else agent(id, status2);
@@ -750,11 +1247,12 @@ function consume(t, record, now, nextEvent, nextRound) {
         }
         case "CommandExecution": {
           const parts = Array.isArray(item2.parsed_cmd) ? item2.parsed_cmd : [];
-          const read = parts.length > 0 && parts.every((c) => ["read", "search", "list_files"].includes(str(fields(c).type)));
+          const read = parts.length > 0 && parts.every((c) => ["read", "search", "list_files"].includes(str2(fields2(c).type)));
           if (!done || item2.status === "in_progress" || item2.status === "inProgress") {
+            visitors().begin(str2(item2.id) || str2(item2.call_id), item2.command, item2.process_id, time);
             t.foreground = true;
           } else if (finishCommand(item2)) break;
-          const focus = parts.some((c) => fields(c).type === "search") ? "lens" : parts.some((c) => fields(c).type === "list_files") ? "drawer" : "book";
+          const focus = parts.some((c) => fields2(c).type === "search") ? "lens" : parts.some((c) => fields2(c).type === "list_files") ? "drawer" : "book";
           work(read ? "read" : "command", done, read ? focus : void 0);
           break;
         }
@@ -769,8 +1267,8 @@ function consume(t, record, now, nextEvent, nextRound) {
           break;
         case "McpToolCall":
           mcp(
-            str(item2.id) || str(item2.call_id),
-            str(item2.tool),
+            str2(item2.id) || str2(item2.call_id),
+            str2(item2.tool),
             item2.server,
             done && item2.status !== "in_progress" && item2.status !== "inProgress",
             item2
@@ -808,10 +1306,11 @@ function discover(dir, since, depth = 0, out = []) {
   return out;
 }
 function pending(t) {
-  return t.active && (!!t.sleep || !!t.mcp?.pending || t.openCalls.size > 0 || !!t.foreground || !!t.jobs);
+  return !!t.jobs || !!t.guests?.detached || t.active && (!!t.sleep || !!t.mcp?.pending || t.openCalls.size > 0 || !!t.foreground || !!t.guests?.pending);
 }
 function fresh(t, now, limit) {
   if (t.sleep) return t.active && now < t.sleep.until;
+  if (t.jobs && now - Math.max(...t.jobs.values()) <= limit || t.guests?.detached && now - t.guests.latest <= limit) return true;
   return t.active && now - t.activity <= (pending(t) ? limit : HELPER_FRESH);
 }
 function update(path, previous, now, nextEvent, nextRound, limit) {
@@ -838,21 +1337,23 @@ function update(path, previous, now, nextEvent, nextRound, limit) {
       if (end < 0) return;
       const meta = parse(first.toString("utf8", 0, end));
       if (meta.type !== "session_meta") return;
-      const m = fields(meta.payload);
-      const source = fields(m.source).subagent;
-      const spawn3 = fields(fields(source).thread_spawn);
+      const m = fields2(meta.payload);
+      const source = fields2(m.source).subagent;
+      const spawn3 = fields2(fields2(source).thread_spawn);
       if (m.thread_source === "guardian_review" || source && !spawn3.parent_thread_id) return;
-      const parent = str(spawn3.parent_thread_id) || str(m.parent_thread_id);
-      const id = str(m.id) || str(m.session_id);
+      const parent = str2(spawn3.parent_thread_id) || str2(m.parent_thread_id);
+      const id = str2(m.id) || str2(m.session_id);
       if (!id) return;
+      const cli = !parent && (m.source === "exec" || m.source === "cli") && !/desktop|vscode/i.test(str2(m.originator));
       t = {
         id,
         parent,
+        cli,
         nested: Number(spawn3.depth) > 1,
         round: nextRound(),
         turn: 0,
         activity: 0,
-        cwd: str(m.cwd),
+        cwd: str2(m.cwd),
         offset: end + 1,
         size,
         inode,
@@ -906,7 +1407,7 @@ function crew(root, children, reports, now, limit) {
     agents.set(child.id, { state: active ? "active" : terminal, at: child.activity, source: child, started: event?.started });
     if (active) lastWork = Math.max(lastWork, child.activity);
   }
-  const live = root.active || (root.act === "idle" || root.act === "done") && !!lastWork;
+  const live = root.active || !!root.jobs || !!root.guests?.detached || (root.act === "idle" || root.act === "done") && !!lastWork;
   const rank = !live ? 0 : lastWork ? 3 : [...agents.values()].some((agent) => agent.state === "active") ? 2 : 1;
   return { root, agents, rank, latest: Math.max(root.latest, lastWork) };
 }
@@ -925,6 +1426,30 @@ function inferredRoot(id, cwd, active) {
     task: null,
     computer: 0
   };
+}
+function linkGuests(all, session) {
+  const claims = /* @__PURE__ */ new Map();
+  for (const host of all) for (const v of host.guests?.codex ?? []) {
+    if (v.thread && v.thread !== host.id) claims.set(v.thread, (claims.get(v.thread) ?? 0) + 1);
+  }
+  const linked = /* @__PURE__ */ new Set();
+  for (const host of all) for (const v of host.guests?.codex ?? []) {
+    if (!v.thread || claims.get(v.thread) !== 1 || v.thread === session) continue;
+    const child = all.find((t) => t.id === v.thread && t !== host && t.cli);
+    if (!child) continue;
+    linked.add(child);
+    switch (child.act) {
+      case "command":
+      case "read":
+      case "code":
+      case "reply":
+      case "web":
+      case "ponder":
+      case "think":
+        v.act = child.act;
+    }
+  }
+  return linked.size ? all.filter((t) => !linked.has(t)) : all;
 }
 function select(all, options, now, current, limit) {
   const children = /* @__PURE__ */ new Map();
@@ -1047,6 +1572,7 @@ function watch(options, emit) {
             delete t.shell;
           }
         }
+        t.guests?.expire(now, limit, !previous, t.jobs);
         if (t.shellUntil && now >= t.shellUntil) {
           delete t.shell;
           delete t.shellUntil;
@@ -1065,7 +1591,7 @@ function watch(options, emit) {
     }
     const all = [...tracks.values()].filter((t) => now - t.latest <= STALE || pending(t) && fresh(t, now, limit));
     pinned = options.pinCurrent?.() ? pinned || current : "";
-    const { ranked, children, teamFor } = select(all, options, now, current, limit);
+    const { ranked, children, teamFor } = select(linkGuests(all, options.session), options, now, current, limit);
     const selected = pinned ? ranked.find((c) => c.root.id === pinned) : ranked[0];
     current = selected?.root.id ?? "";
     const snapshot = ({ root, rank }, links) => {
@@ -1078,7 +1604,9 @@ function watch(options, emit) {
       if (!previous) root.mail = [];
       if (links.helpers.length && !root.plan && (act === "think" || act === "ponder" || act === "idle" || act === "done")) act = "team";
       const notes = root.mail.map(({ id, way, target }) => ({ id, way, ...target && { to: number(target) } }));
-      const isPersistent = (rank || act !== "idle") && persistent(root.id, root);
+      const nap = root.act === "done" && (!!root.jobs || !!root.guests?.detached) && !links.helpers.length && !root.question;
+      if (nap) act = "sleep";
+      const isPersistent = !nap && (rank || act !== "idle") && persistent(root.id, root);
       if (isPersistent && root.sleep && now < root.sleep.until) act = "sleep";
       const delivery = root.delivery;
       const delivered = delivery && now - delivery.at < RESULT_MS2 && (root.active || !delivery.shown);
@@ -1089,6 +1617,8 @@ function watch(options, emit) {
         computer: root.computer,
         born,
         ...root.round && { round: root.round },
+        ...root.guests?.snapshot(),
+        ...nap && { nap: true },
         ...root.active && root.plan && { plan: true },
         ...delivered && { planDelivered: delivery.id },
         ...isPersistent && { persistent: true },
@@ -1103,7 +1633,7 @@ function watch(options, emit) {
         mail: notes,
         isCompacted: root.compacted,
         ...root.reactions?.length && { reactions: root.reactions.map(({ id, kind, mini }) => ({ id, kind, mini })) },
-        shell: root.jobs ? "running" : root.shell,
+        shell: root.jobs || root.guests?.detached ? "running" : root.shell,
         spent: act === "spent" ? root.spent : void 0,
         ...root.question && { question: true }
       };
@@ -1164,9 +1694,9 @@ function watch(options, emit) {
       for (const group of ranked) {
         const { root, rank } = group;
         const receipt = receipts?.get(root.id);
-        const ending = !root.active && seats.get(root.id)?.fromWork && (root.until > now && now - root.activity < (root.act === "spent" ? 12e3 : FINISH_MS) || [...group.agents.values()].some((a) => a.state && a.state !== "active" && now - a.at < RESULT_MS2));
+        const ending = !root.active && seats.get(root.id)?.fromWork && (root.shell != null || !!root.guests?.last || root.until > now && now - root.activity < (root.act === "spent" ? 12e3 : FINISH_MS) || [...group.agents.values()].some((a) => a.state && a.state !== "active" && now - a.at < RESULT_MS2));
         if (rank || ending) {
-          add(root.id, group === selected ? doing : activity(group), !rank && !!receipt?.unread, true);
+          add(root.id, group === selected ? doing : activity(group), !root.active && !!receipt?.unread, true);
         }
       }
       for (const [id, receipt] of receipts ?? []) {
@@ -1204,10 +1734,10 @@ function watch(options, emit) {
 }
 
 // src/compaction.ts
-import { createHash as createHash2 } from "node:crypto";
+import { createHash as createHash3 } from "node:crypto";
 import { readdirSync as readdirSync2, unlinkSync, writeFileSync } from "node:fs";
 import { join as join3 } from "node:path";
-var key = (session, turn) => createHash2("sha256").update(JSON.stringify([session, turn])).digest("hex");
+var key = (session, turn) => createHash3("sha256").update(JSON.stringify([session, turn])).digest("hex");
 function markCompact(data2, mode2, input, now = Date.now()) {
   try {
     const { hook_event_name, session_id, turn_id, trigger } = JSON.parse(input);

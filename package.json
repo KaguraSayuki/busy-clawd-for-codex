@@ -1,6 +1,6 @@
 {
   "name": "busy-clawd-for-codex",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "description": "Busy Clawd for Codex brings a pixel companion to each local Mac or Windows chat, with standalone pets and a terminal view.",
   "license": "MIT",
   "type": "module",
@@ -27,6 +27,7 @@
   },
   "files": [
     "dist/*.mjs",
+    "plugins/busy-clawd-for-codex/ANTIGRAVITY-LICENSE.txt",
     "native",
     "plugins/busy-clawd-for-codex/runtime/windows/*.cjs",
     "plugins/busy-clawd-for-codex/runtime/windows/*.cs",

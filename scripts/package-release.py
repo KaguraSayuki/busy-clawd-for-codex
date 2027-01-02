@@ -12,7 +12,8 @@ PLUGIN = f"plugins/{NAME}"
 APP = f"{PLUGIN}/runtime/Busy Clawd for Codex.app/Contents/MacOS/BusyClawdForCodex"
 CMD = "Busy Clawd for Codex.cmd"
 MARKET = ".agents/plugins/marketplace.json"
-PREVIEWS = ("crew-layout.png", "crew-replay.gif", "helper-actions.gif", "plan-and-tools.gif")
+PREVIEWS = ("crew-layout.png", "crew-replay.gif", "helper-actions.gif", "plan-and-tools.gif",
+            "visit-dispatch.gif", "visit-nap.gif", "visit-peek.gif", "visit-nuzzle.gif", "visit-rescue.gif", "visit-depart.gif")
 
 
 def check(condition, message):
@@ -51,7 +52,7 @@ def desktop_zip(output, package):
     with ZipFile(output) as archive:
         check(archive.testzip() is None, "Damaged desktop archive")
         check(archive.getinfo(prefix + APP).external_attr >> 16 & 0o111, "Missing executable bit")
-        for name in (MARKET, CMD, "clawd-workbench.html", f"{PLUGIN}/hooks/start.sh",
+        for name in (MARKET, CMD, "clawd-workbench.html", f"{PLUGIN}/ANTIGRAVITY-LICENSE.txt", f"{PLUGIN}/hooks/start.sh",
                      f"{PLUGIN}/hooks/hooks.json", f"{PLUGIN}/runtime/live.mjs",
                      f"{PLUGIN}/runtime/web.js", f"{PLUGIN}/runtime/windows/preload.cjs",
                      f"{PLUGIN}/runtime/windows/main.cjs", f"{PLUGIN}/runtime/windows/package-lock.json"):

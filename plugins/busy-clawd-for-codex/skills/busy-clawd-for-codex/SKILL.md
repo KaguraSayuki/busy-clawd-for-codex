@@ -7,6 +7,8 @@ For setup or a general request, explain that the plugin starts the crew automati
 
 Helpers appear when real subagents work locally. Suggest a parallel review using two agents to try it. For troubleshooting, check the hook status, the Motion agent limit and whether the chat logs locally. A native pet and the live crew are independent. See the [guide](https://github.com/KaguraSayuki/busy-clawd-for-codex/blob/main/ADVANCED.md).
 
+Guest desks appear when the local Codex log shows a supported external AI job. DSH supports both headless entry points. Optional JSON stream events can add activity detail. The Motion setting “显示外援小桌和任务交接动作” controls visitors and handoffs. A plain Zzz means a background task remains after the turn. A silver halo indicates a Persistent timer. The offline workbench uses simulated jobs.
+
 Use Clawd by default for a general request to add a native pet. Supported looks are clawd, classic, sprout, wizard, headphones, crown, santa and space. The [preview and downloads](https://github.com/KaguraSayuki/busy-clawd-for-codex#pets) show the default Clawd and the optional clouds. The desktop overlay has a separate character selector in Settings → Wardrobe → Character (设置 → 衣柜 → 角色). If the user only asks about the plugin, explain that this is a community pet and leave their picker alone.
 
 When asked to install the pet, run the bundled installer relative to this SKILL.md on macOS or Linux. Run `sh scripts/install.sh` for the default Clawd, or `sh scripts/install.sh wizard` for the wizard. Use the requested look only. The installer skips identical installations and refuses to replace different files. Report a conflict instead of overwriting it.

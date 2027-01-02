@@ -4,6 +4,7 @@ import type { Picture, Viewport } from './stage'
 type Side = 'right'|'left'
 export type Allocation={side:Side; near:number; away:number}
 export type Team = Allocation & {
+  widths?:readonly number[]
   slots:readonly (readonly Part[])[]
   monitor?:readonly Part[]
 }

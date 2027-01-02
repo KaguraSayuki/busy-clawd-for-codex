@@ -17,7 +17,11 @@
 
 **想换个角色？** 右键点桌宠，打开 **设置 → 衣柜 → 角色**，可以在 **Clawd、经典蓝云、晚霞橙云** 之间随时切换。主角和小助手还能分别换装。[看看衣柜](docs/wardrobe.png)
 
-## v2.2.0 · 小助手跟着主角坐
+## v2.3.0 · 外援来帮忙
+
+让 Codex 把一件事交给 DSH、Claude Code 或其他外部 AI 时，Clawd 身边会多一张小桌。主角查进度时会探头偷看，外援顺利交回任务后，两只小螃蟹会贴贴。[看六个新场景和支持的命令](#visitors)
+
+### 小助手跟着主角坐
 
 小助手先在主角身边落座，坐满了才去计时框另一边。下面这组有 10 只助手、6 个工位。显示器上的 `+4` 表示还有 4 只在排队。每组每 6 秒换一位，等候期间交稿或失败的助手下一轮优先出场。
 
@@ -107,6 +111,32 @@ MCP 工具有专属动作时，Clawd 会优先翻书、举放大镜或玩鼠标�
 [安装桌面版](#install) · [中文设置与排查](DESKTOP.zh-CN.md#使用) · [English gallery](ADVANCED.md#desk)
 
 <a name="classic"></a>
+<a name="visitors"></a>
+### 外援与后台任务
+
+<table>
+<tr>
+<td align="center" width="33%"><img src="docs/actions/visit-dispatch.gif" alt="递委托单" width="100%"><br><b>递委托单</b><br>小螃蟹把委托单抛进收件盒，外援在小桌旁接单。</td>
+<td align="center" width="33%"><img src="docs/actions/visit-nap.gif" alt="守着终端打盹" width="100%"><br><b>守着终端打盹</b><br>本轮结束，后台任务还在运行。小终端亮着，头顶只有 Zzz。</td>
+<td align="center" width="33%"><img src="docs/actions/visit-peek.gif" alt="探头偷看" width="100%"><br><b>探头偷看</b><br>查询后台任务时凑近屏幕。被发现了？赶紧跳回来吹口哨。</td>
+</tr>
+<tr>
+<td align="center" width="33%"><img src="docs/actions/visit-nuzzle.gif" alt="贴贴" width="100%"><br><b>贴贴</b><br>外援顺利交回结果，两只 Clawd 蹭蹭脸，一起跳起来。</td>
+<td align="center" width="33%"><img src="docs/actions/visit-rescue.gif" alt="送急救箱" width="100%"><br><b>送急救箱</b><br>外援任务失败或超时，小螃蟹拎着急救箱赶来。</td>
+<td align="center" width="33%"><img src="docs/actions/visit-depart.gif" alt="挥手离场" width="100%"><br><b>挥手离场</b><br>确认取消外援任务后，挥挥小短手，蹦跳着离开。</td>
+</tr>
+</table>
+
+**试试 DSH**　在 Codex 本地对话里，已有的 DSH 委托可以继续用 `dsh headless …` 或 `dsh --profile headless …`。加上 `--json` 后，如果 Codex 记录了中途返回的事件，小桌会跟着切换思考、读写、运行命令和回复。蓝色标签代表 DSH。桌宠不会安装、启动 CLI，也不会给你的命令添加参数。
+
+还能识别 `agy -p`、`claude -p`、`codex exec`、`codex review`、`codex resume`、`opencode run`、`grok -p`、`gemini -p`、`copilot -p` 和 `cursor-agent -p`。单写 `agent -p` 时用中性标记。Antigravity MCP 通过 `antigravity_start`、`antigravity_result`、`antigravity_cancel` 区分接单、查询和取消。普通 MCP 继续显示接线员。
+
+小桌跟随发起委托的主角，正常大小是主桌的 5/8。外援和小助手共用工位、轮换和人数上限。可在 **设置 → 动作 → 显示外援小桌和任务交接动作** 里关闭。后台打盹依然有效。
+
+只看得到结束记录时，可能直接出现交接动作。只有能归属到外援的零退出码或明确完成的 Antigravity 任务才触发贴贴。帮助、版本、管理命令和结果传给其他程序的管道不会触发。图鉴使用模拟任务。
+
+探头、贴贴和命令解析借鉴了 [M1yahanya-Yu](https://github.com/M1yahanya-Yu) 在 [Busy Clawd for Antigravity #3](https://github.com/KaguraSayuki/busy-clawd-for-antigravity/pull/3) 中的实现，沿用原始 [MIT](plugins/busy-clawd-for-codex/ANTIGRAVITY-LICENSE.txt) 许可。
+
 ### 从收到消息到写完回复
 
 <table>
@@ -183,7 +213,7 @@ MCP 工具有专属动作时，Clawd 会优先翻书、举放大镜或玩鼠标�
 
 **桌面版 Clawd** 默认让小助手紧挨自己的主角。靠主角的一侧坐满后，才坐到计时框另一侧。两侧都满时，主角屏幕上的 `+N` 表示还有 N 只在排队。每组每 6 秒轮换一个工位，排队时已经交稿或失败的助手优先出场。如果主角占满了整行，各组就在自己的显示器里轮播。彩条反映工作时长，助手完成时填满，不能用来估算完成百分比。
 
-每只助手按自己的本地记录表演，支持上面 26 种桌边动作中的 25 种。摘红点留给有已读回执的主角。只知道助手在执行命令时，它会敲键盘。主角和助手在原生计划模式下构思时画蓝图，调用工具时换道具，收到正式方案完成记录才卷图递交。详见[桌面设置](DESKTOP.zh-CN.md)。
+每只助手按自己的本地记录表演，支持原有 26 种桌边动作中的 25 种。摘红点留给有已读回执的主角。只知道助手在执行命令时，它会敲键盘。主角和助手在原生计划模式下构思时画蓝图，调用工具时换道具，收到正式方案完成记录才卷图递交。详见[桌面设置](DESKTOP.zh-CN.md)。
 
 信封要等客户端记录子代理来信才会出现。助手完成工作时，不一定会发来信件。命令转到后台并返回可追踪的进程编号后，Clawd 站起来时会在旁边打开小终端。同一批后台命令共用一台小终端，全部成功才打勾。
 

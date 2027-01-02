@@ -243,10 +243,23 @@ try{
         now+=3400
         frames(30)
         check(status().mains===3,'finished desk never retired')
+        const guest={provider:'dsh',id:1000029,act:'command'}
+        update([{...base,seat:90,guests:[guest]}])
+        frames(130)
+        check(status().mains===1 && status().helpers===1 && pixels().has(0x659fff),'missing blue DSH desk')
+        update([{...base,seat:90,act:'sleep',nap:true,shell:'running',guests:[guest]}])
+        frames(90)
+        check(status().halos===0 && !pixels().has(0xa5a5a5),'nap must not acquire a silver timer')
+        update([{...base,seat:90,persistent:true,encounters:[{kind:'nuzzle',id:1000030,provider:'dsh'}]}])
+        frames(51)
+        check(status().helpers===0 && pixels().has(0xff8fab) && pixels().has(0xbd97ed),'guest handoff or halo missing')
       }finally{Date.now=clock}
     })
     await host.evaluate(()=>window.showSettings(true))
     await host.getByRole('button',{name:'动作',exact:true}).click({timeout:3000})
+    const visitors=host.locator('#visitors')
+    assert.equal(await visitors.isChecked(),true)
+    await visitors.uncheck()
     const limit=host.getByLabel('小助手上限')
     assert.equal(await limit.inputValue(),'按可用宽度自动安排')
     await limit.selectOption({index:5})
@@ -254,6 +267,7 @@ try{
     await host.evaluate(()=>window.showSettings(true))
     await host.getByRole('button',{name:'动作',exact:true}).click({timeout:3000})
     assert.equal(await limit.inputValue(),'5 位小助手')
+    assert.equal(await visitors.isChecked(),false)
   }
   assert.deepEqual(errors,[])
   console.log('Both desktop bridges: adjacent helpers, Plan, deferred handoff, four screens, exit and saved manual ceiling passed.')

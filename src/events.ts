@@ -3,6 +3,7 @@ import { homedir } from 'node:os'
 import { join, resolve, toNamespacedPath } from 'node:path'
 import type { Act, Activity, Cut, Desk, Doing, Focus, Mail, Member, OwnWork, Reaction, Shell, Spent } from './types'
 import { CommandResults, outcome } from './command-results'
+import { Guests } from './guests'
 import { McpCalls } from './mcp'
 import type { compactReader } from './compaction'
 import type { Receipts } from './receipts'
@@ -150,6 +151,8 @@ type Track = {
   compactAt?: number
   openCalls: Map<string, boolean>
   jobs?: Map<string, number>
+  guests?: Guests
+  cli?: boolean
   closedJobs?: Map<string, number>
   shell?: Exclude<Shell, 'running'>
   shellUntil?: number
@@ -217,7 +220,11 @@ function consume(t: Track, record: Fields, now: number, nextEvent: () => number,
   const message = record.type === 'event_msg'
   const item = message && (kind === 'item_started' || kind === 'item_completed') ? fields(p.item) : undefined
   const turn = str(p.turn_id) || str(item?.turn_id)
-  if (turn && t.retiredTurns?.includes(turn)) return
+  // A detached process can finish on an old turn after a follow-up. Only the
+  // exact live handle may cross the turn boundary. Do not rebind its parent.
+  const exit=item?.type==='CommandExecution' && kind==='item_completed' ? item : message && kind==='exec_command_end' ? p : undefined
+  const carried=!!exit && !!t.jobs?.has(String(exit.process_id)) && !!turn && turn!==t.turnID
+  if (!carried && turn && t.retiredTurns?.includes(turn)) return
   if (item?.turn_id && item.turn_id !== turn) return
   const user = message && (kind === 'user_message' || item?.type === 'UserMessage')
   const implicit = user && ((!t.active && !!t.activity) || (!!t.turnHint && !!turn && turn !== t.turnID))
@@ -226,7 +233,7 @@ function consume(t: Track, record: Fields, now: number, nextEvent: () => number,
   // A context-only ID can predate an untagged user submission. Allow
   // its ordinary completion to correct that hint, never a plan or a
   // turn with an explicit start ID.
-  if (!starts && turn && t.turnID && turn !== t.turnID) {
+  if (!carried && !starts && turn && t.turnID && turn !== t.turnID) {
     if (!completes || !t.active || t.turnHint !== 'submitted' || t.plan || t.delivery) return
   }
   const stamp = Date.parse(str(record.timestamp))
@@ -266,10 +273,11 @@ function consume(t: Track, record: Fields, now: number, nextEvent: () => number,
   }
   // The initial 512 KiB tail of a large session may begin well after both
   // task_started and turn_context. Desktop item records repeat the turn id.
-  if (!starts && message && turn) bindTurn(t,turn)
+  if (!carried && !starts && message && turn) bindTurn(t,turn)
   if (user && !turn && t.turnHint) t.turnHint = 'submitted'
   t.latest = Math.max(t.latest, time)
-  const clearCalls = () => {
+  const visitors=()=>t.guests ??= new Guests(nextEvent)
+  const clearCalls = (boundary:'complete'|'next'|'abort') => {
     t.openCalls.clear()
     delete t.mcp
     delete t.waits
@@ -278,10 +286,16 @@ function consume(t: Track, record: Fields, now: number, nextEvent: () => number,
     delete t.wake
     delete t.question
     delete t.foreground
-    delete t.jobs
-    delete t.closedJobs
+    if(boundary==='abort'){
+      delete t.jobs
+      delete t.guests
+      delete t.closedJobs
+    }else {
+      t.guests?.boundary(t.jobs,boundary==='next')
+      if(boundary==='next')delete t.closedJobs
+    }
     delete t.results
-    delete t.reactions
+    if(boundary!=='complete' || !t.guests?.last)delete t.reactions
     delete t.compactAt
     delete t.shell
     delete t.shellUntil
@@ -294,7 +308,7 @@ function consume(t: Track, record: Fields, now: number, nextEvent: () => number,
     t.until = duration ? time + duration : 0
     t.active = !['idle', 'pause', 'done', 'lost', 'spent'].includes(act)
     if (!t.active) {
-      clearCalls()
+      clearCalls(act==='done'?'complete':'abort')
       delete t.plan
       // The final item and turn_complete can arrive in one disk flush.
       if (act !== 'done' || (!t.parent && t.delivery?.shown)) delete t.delivery
@@ -323,6 +337,10 @@ function consume(t: Track, record: Fields, now: number, nextEvent: () => number,
     work(tool(name,namespace),done,focusFor(name,namespace))
   const mcp = (id:string,name:string,server:unknown,done=false,item:Fields={}) => {
     if(done && id)t.openCalls.delete(id)
+    if(name.includes('antigravity_') && (t.active || t.guests?.detached)){
+      const args=fields(item.invocation).arguments ?? item.arguments
+      visitors().bridge(id,name,server,args,time,done?item:undefined)
+    }
     if(done && ((!t.active && t.act!=='idle') || (t.act==='compact' && !t.compacted)))return
     // A desktop or file tool keeps its more specific animation. The
     // generic cable is reserved for structural calls without one.
@@ -335,7 +353,10 @@ function consume(t: Track, record: Fields, now: number, nextEvent: () => number,
   const wait = (id: string, done: boolean) => {
     if (!id) return
     if (done) t.waits?.delete(id)
-    else if ((t.waits?.size ?? 0) < 64) (t.waits ??= new Set()).add(id)
+    else if ((t.waits?.size ?? 0) < 64) {
+      (t.waits ??= new Set()).add(id)
+      if([...t.agents.values()].some(a=>a.state==='active'))visitors().peek('team',time)
+    }
   }
   const reasoning = () => {
     // Reasoning often shares one disk flush with a tool result. Keep its
@@ -344,12 +365,12 @@ function consume(t: Track, record: Fields, now: number, nextEvent: () => number,
     show(t.task ? 'think' : 'ponder')
   }
   const finishCommand = (item: Fields) => {
-    const pid = typeof item.process_id === 'number' ? String(item.process_id) : str(item.process_id)
+    const call = str(item.id) || str(item.call_id)
+    const pid = typeof item.process_id === 'number' ? String(item.process_id) : str(item.process_id) || t.guests?.handle(call) || ''
     // The final poll can yield the same handle just after the exit record.
     // Keep a short, bounded memory of exits so it cannot restart the job.
-    const call = str(item.id) || str(item.call_id)
     const handle = /^\d{1,16}$/.test(pid) ? pid : call ? 'call:' + call : ''
-    if (!t.active && t.act !== 'idle') return true
+    if (!t.active && t.act !== 'idle' && !(t.act==='done' && t.jobs?.has(pid))) return true
     if (handle) {
       t.closedJobs ??= new Map()
       if ((t.closedJobs.get(handle) ?? 0) > time) return true
@@ -358,11 +379,12 @@ function consume(t: Track, record: Fields, now: number, nextEvent: () => number,
     }
     const mini = !!t.jobs?.delete(pid)
     const result = outcome(item)
+    const visit=visitors().finish(call,pid,item,time,result)
     t.results ??= new CommandResults()
     const kind = t.results.finish(item, result, time, mini, !t.jobs?.size)
     if (!mini) {
       delete t.foreground
-      if (kind) react(t,kind,false,time,now,nextEvent)
+      if (kind && !(visit && kind==='fixed')) react(t,kind,false,time,now,nextEvent)
       return false
     }
     t.activity = time
@@ -370,7 +392,7 @@ function consume(t: Track, record: Fields, now: number, nextEvent: () => number,
     if (!t.jobs?.size) {
       delete t.jobs
       t.shellUntil = time + SHELL_RESULT_MS
-      if (kind && (kind !== 'fixed' || t.shell === 'completed')) react(t,kind,true,time,now,nextEvent)
+      if (kind && (kind !== 'fixed' || (!visit && t.shell === 'completed'))) react(t,kind,true,time,now,nextEvent)
     }
     return true
   }
@@ -407,9 +429,10 @@ function consume(t: Track, record: Fields, now: number, nextEvent: () => number,
         // Desktop can wrap a named tool inside the generic functions.exec tool.
         const id = str(p.call_id)
         const name = str(p.name)
+        if (['exec','exec_command','write_stdin'].includes(name) || name.includes('antigravity_'))visitors().input(id,name,p,time,t.jobs)
         if (id && t.openCalls.size < 128) t.openCalls.set(id, ['exec','wait','exec_command','write_stdin'].includes(name))
         if (str(p.namespace).startsWith('mcp__') || name.startsWith('mcp__')) {
-          mcp(id,name,p.namespace)
+          mcp(id,name,p.namespace,false,p)
           break
         }
         if (name === 'request_user_input_async') t.question = 'async'
@@ -427,8 +450,11 @@ function consume(t: Track, record: Fields, now: number, nextEvent: () => number,
         if (t.question && t.question !== 'async' && t.question === id) delete t.question
         const exec = t.openCalls.get(id)
         if (t.openCalls.delete(id) && t.active) t.activity = time
+        if (exec===false && t.active)t.guests?.output(id,p.output,[],time)
         if (exec && t.active) {
           const jobs = yieldedJobs(p.output).filter(job => (t.closedJobs?.get(job) ?? 0) <= time)
+          const result=t.guests?.output(id,p.output,jobs,time)
+          if(result)finishCommand(result)
           if (jobs.length) {
             if (!t.jobs) {
               t.jobs = new Map()
@@ -472,7 +498,7 @@ function consume(t: Track, record: Fields, now: number, nextEvent: () => number,
       delete t.stack
       t.computer = (t.computer + 1) % 5
       t.mail = []
-      clearCalls()
+      clearCalls('next')
       // A prompt supersedes provisional spawns, but an explicit close still
       // overrides an older, unfinished tool record in the child's file.
       for (const [id, agent] of t.agents) {
@@ -534,7 +560,9 @@ function consume(t: Track, record: Fields, now: number, nextEvent: () => number,
       }
       break
     }
-    case 'exec_command_begin': t.foreground = true; work('command'); break
+    case 'exec_command_begin':
+      visitors().begin(str(p.call_id)||str(p.id),p.command,p.process_id,time)
+      t.foreground = true; work('command'); break
     case 'exec_command_end': if (!finishCommand(p)) work('command', true); break
     case 'patch_apply_begin': work('code',false,'tailor'); break
     case 'patch_apply_end': work('code', true,'tailor'); break
@@ -620,6 +648,7 @@ function consume(t: Track, record: Fields, now: number, nextEvent: () => number,
           const parts = Array.isArray(item.parsed_cmd) ? item.parsed_cmd : []
           const read = parts.length > 0 && parts.every(c => ['read', 'search', 'list_files'].includes(str(fields(c).type)))
           if (!done || item.status === 'in_progress' || item.status === 'inProgress') {
+            visitors().begin(str(item.id)||str(item.call_id),item.command,item.process_id,time)
             t.foreground = true
           } else if (finishCommand(item)) break
           // For a pipeline use the most distinctive confirmed sub-operation.
@@ -673,10 +702,12 @@ function discover(dir: string, since: number, depth = 0, out: [string, number][]
 }
 
 function pending(t: Track) {
-  return t.active && (!!t.sleep || !!t.mcp?.pending || t.openCalls.size > 0 || !!t.foreground || !!t.jobs)
+  return !!t.jobs || !!t.guests?.detached || t.active &&
+    (!!t.sleep || !!t.mcp?.pending || t.openCalls.size > 0 || !!t.foreground || !!t.guests?.pending)
 }
 function fresh(t: Track, now: number, limit: number) {
   if (t.sleep) return t.active && now < t.sleep.until
+  if(t.jobs && now - Math.max(...t.jobs.values())<=limit || t.guests?.detached && now-t.guests.latest<=limit)return true
   return t.active && now - t.activity <= (pending(t) ? limit : HELPER_FRESH)
 }
 
@@ -715,7 +746,8 @@ function update(path: string, previous: Track | undefined, now: number, nextEven
       const parent = str(spawn.parent_thread_id) || str(m.parent_thread_id)
       const id = str(m.id) || str(m.session_id)
       if (!id) return
-      t = { id, parent, nested: Number(spawn.depth) > 1, round: nextRound(), turn: 0, activity: 0, cwd: str(m.cwd), offset: end + 1, size, inode, mtime, latest: 0, active: false, act: 'idle',
+      const cli=!parent && (m.source==='exec' || m.source==='cli') && !/desktop|vscode/i.test(str(m.originator))
+      t = { id, parent, cli, nested: Number(spawn.depth) > 1, round: nextRound(), turn: 0, activity: 0, cwd: str(m.cwd), offset: end + 1, size, inode, mtime, latest: 0, active: false, act: 'idle',
         task: null, computer: 0, until: 0, openCalls: new Map(), agents: new Map(), mail: [] }
     }
     t.mtime = mtime
@@ -736,7 +768,7 @@ function update(path: string, previous: Track | undefined, now: number, nextEven
 }
 
 type Root = Pick<Track, 'id' | 'cwd' | 'latest' | 'mtime' | 'turn' | 'prompted' | 'activity' | 'mail' | 'active' | 'act' | 'plan' | 'delivery' |
-  'until' | 'task' | 'question' | 'computer' | 'compacted' | 'reactions' | 'jobs' | 'shell' | 'spent' | 'turnID' | 'persistent' | 'sleep' | 'focus' | 'stack' | 'waits' | 'wake' | 'recovered' | 'mcp'> & {round?:number}
+  'until' | 'task' | 'question' | 'computer' | 'compacted' | 'reactions' | 'jobs' | 'shell' | 'spent' | 'turnID' | 'persistent' | 'sleep' | 'focus' | 'stack' | 'waits' | 'wake' | 'recovered' | 'mcp' | 'guests'> & {round?:number}
 
 // Resolve a close or failure before ranking sessions. Otherwise a finished agent
 // can keep its parent selected when another chat still has real work to show.
@@ -771,7 +803,7 @@ function crew(root: Root, children: Track[], reports: Map<string, Agent> | undef
     agents.set(child.id, {state:active ? 'active' : terminal, at:child.activity, source:child, started:event?.started})
     if (active) lastWork = Math.max(lastWork, child.activity)
   }
-  const live = root.active || ((root.act === 'idle' || root.act === 'done') && !!lastWork)
+  const live = root.active || !!root.jobs || !!root.guests?.detached || ((root.act === 'idle' || root.act === 'done') && !!lastWork)
   const rank = !live ? 0 : lastWork ? 3 : [...agents.values()].some(agent => agent.state === 'active') ? 2 : 1
   return { root, agents, rank, latest: Math.max(root.latest, lastWork) }
 }
@@ -779,6 +811,27 @@ function crew(root: Root, children: Track[], reports: Map<string, Agent> | undef
 function inferredRoot(id:string, cwd:string, active:boolean): Root {
   return {id, cwd, latest:0, mtime:0, turn:0, activity:0, mail:[],
     active, act:active ? 'team' : 'idle', until:0, task:null, computer:0}
+}
+
+// A codex exec --json child can also turn up in our normal bounded scan.
+// Fold it into its guest only on a unique, explicit stream ID and CLI metadata.
+// CWD or launch time alone could hide an unrelated user's terminal session.
+function linkGuests(all: Track[], session?:string){
+  const claims=new Map<string,number>()
+  for(const host of all)for(const v of host.guests?.codex ?? []){
+    if(v.thread && v.thread!==host.id)claims.set(v.thread,(claims.get(v.thread)??0)+1)
+  }
+  const linked=new Set<Track>()
+  for(const host of all)for(const v of host.guests?.codex ?? []){
+    if(!v.thread || claims.get(v.thread)!==1 || v.thread===session)continue
+    const child=all.find(t=>t.id===v.thread && t!==host && t.cli)
+    if(!child)continue
+    linked.add(child)
+    switch(child.act){
+      case 'command':case 'read':case 'code':case 'reply':case 'web':case 'ponder':case 'think':v.act=child.act
+    }
+  }
+  return linked.size ? all.filter(t=>!linked.has(t)) : all
 }
 
 function select(all: Track[], options: WatchOptions, now: number, current: string, limit: number) {
@@ -924,6 +977,7 @@ export function watch(options: WatchOptions, emit: (doing: Doing) => void): () =
           }
           if (!t.jobs.size) { delete t.jobs; delete t.shell }
         }
+        t.guests?.expire(now,limit,!previous,t.jobs)
         if (t.shellUntil && now >= t.shellUntil) { delete t.shell; delete t.shellUntil }
         if (t.sleep && !persistent(t.id,t)) {
           // Missing/ordinary modes cannot resurrect an old desk.
@@ -935,7 +989,7 @@ export function watch(options: WatchOptions, emit: (doing: Doing) => void): () =
     }
     const all = [...tracks.values()].filter(t => now - t.latest <= STALE || (pending(t) && fresh(t, now, limit)))
     pinned = options.pinCurrent?.() ? (pinned || current) : ''
-    const { ranked, children, teamFor } = select(all, options, now, current, limit)
+    const { ranked, children, teamFor } = select(linkGuests(all,options.session), options, now, current, limit)
     const selected = pinned ? ranked.find(c => c.root.id === pinned) : ranked[0]
     current = selected?.root.id ?? ''
     type Team = ReturnType<typeof crew>
@@ -954,13 +1008,17 @@ export function watch(options: WatchOptions, emit: (doing: Doing) => void): () =
       if (links.helpers.length && !root.plan &&
           (act === 'think' || act === 'ponder' || act === 'idle' || act === 'done')) act = 'team'
       const notes = root.mail.map(({ id, way, target }) => ({ id, way, ...(target && { to: number(target) }) }))
-      const isPersistent = (rank || act !== 'idle') && persistent(root.id, root)
+      const nap=root.act==='done' && (!!root.jobs || !!root.guests?.detached) && !links.helpers.length && !root.question
+      if(nap)act='sleep'
+      const isPersistent = !nap && (rank || act !== 'idle') && persistent(root.id, root)
       if (isPersistent && root.sleep && now < root.sleep.until) act='sleep'
       const delivery = root.delivery
       const delivered = delivery && now - delivery.at < RESULT_MS && (root.active || !delivery.shown)
       if (delivered) delivery.shown = true
       return { act, task: act === 'idle' || act === 'sleep' ? null : root.task, computer: root.computer, born,
         ...(root.round && {round:root.round}),
+        ...root.guests?.snapshot(),
+        ...(nap && {nap:true}),
         ...(root.active && root.plan && {plan:true}),
         ...(delivered && {planDelivered:delivery.id}),
         ...(isPersistent && {persistent:true}),
@@ -973,7 +1031,7 @@ export function watch(options: WatchOptions, emit: (doing: Doing) => void): () =
         ...(root.stack && root.active && {stack:root.stack}),
         ...links, mail: notes, isCompacted: root.compacted,
         ...(root.reactions?.length && {reactions:root.reactions.map(({id,kind,mini}) => ({id,kind,mini}))}),
-        shell: root.jobs ? 'running' : root.shell, spent: act === 'spent' ? root.spent : undefined,
+        shell: root.jobs || root.guests?.detached ? 'running' : root.shell, spent: act === 'spent' ? root.spent : undefined,
         ...(root.question && {question:true}) }
     }
     const activity = (team: Team): Doing => {
@@ -1037,10 +1095,11 @@ export function watch(options: WatchOptions, emit: (doing: Doing) => void): () =
         // of how quickly a read receipt arrives. Never replay restored replies.
         // The longest optional usage-limit scene needs time to set the table.
         const ending = !root.active && seats.get(root.id)?.fromWork && (
+          root.shell!=null || !!root.guests?.last ||
           (root.until > now && now - root.activity < (root.act === 'spent' ? 12_000 : FINISH_MS)) ||
           [...group.agents.values()].some(a => a.state && a.state !== 'active' && now - a.at < RESULT_MS))
         if (rank || ending) {
-          add(root.id, group === selected ? doing : activity(group), !rank && !!receipt?.unread, true)
+          add(root.id, group === selected ? doing : activity(group), !root.active && !!receipt?.unread, true)
         }
       }
       // Receipts outlive the short JSONL discovery window. A successful read

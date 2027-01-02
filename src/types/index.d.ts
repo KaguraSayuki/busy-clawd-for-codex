@@ -11,6 +11,10 @@ export type Cut = 'failed' | 'stopped'
 export type Shell = 'running' | 'completed' | Cut
 /** Short-lived, local animation events. No command or thread identifiers. */
 export type Reaction = { id: number; kind: 'oops' | 'shield' | 'fixed' | 'summary'; mini: boolean }
+/** Local visitor numbers, coarse poses and a provider palette. No raw task IDs. */
+export type Provider = 'agy' | 'claude' | 'codex' | 'dsh' | 'opencode' | 'grok' | 'gemini' | 'copilot' | 'cursor' | 'agent'
+export type Guest = { id:number; provider:Provider; act:OwnWork | 'think' | 'ponder' }
+export type Encounter = { id:number; kind:'dispatch' | 'peek' | 'nuzzle' | 'depart' | 'rescue'; provider?:Provider; guest?:number }
 /** A message: to the agent of his own that has this number, or else a letter to or from another session. */
 export type Mail = { id: number; way: 'out' | 'in'; to?: number }
 /**
@@ -39,6 +43,9 @@ export type Activity = {
   planDelivered?: number
   round?: number
   crew?: readonly Member[]
+  guests?: readonly Guest[]
+  encounters?: readonly Encounter[]
+  nap?: boolean
   focus?: Focus
   mcp?: McpSignal
   stack?: 1 | 2 | 3
@@ -73,6 +80,7 @@ export type Member = Omit<Activity, 'crew' | 'round'> & {
   id: number
   round: number
   of?: number
+  guest?: Provider
   state: 'active' | 'finished' | 'failed' | 'stopped'
   at: number
 }

@@ -1,4 +1,5 @@
 import type { Act, Doing, Everyone, OwnWork } from './types'
+import { Encounters } from './encounters'
 import { Reactions } from './reactions'
 import { Gestures } from './gestures'
 import type { Picture } from './stage'
@@ -33,11 +34,13 @@ export function demo(send:(doing:Doing)=>void) {
 
 export class Engine {
   live: ReturnType<typeof cloud.begin>
+  readonly encounters = new Encounters()
   readonly reactions = new Reactions()
   readonly gestures = new Gestures()
   steps = 0
   limit = 5
   separateCrew = false
+  visitors = true
   still = false
   private silly?: number
   private spent?: string
@@ -48,6 +51,7 @@ export class Engine {
   }
   update(doing:Doing) {
     if (this.art !== cloud) {
+      this.encounters.update(doing,this.visitors && this.limit>0)
       this.reactions.update(doing,this.steps)
       // On desktop the actual assistant presents its own outcome, in its
       // own clothes, when it reaches a seat. Do not also play a stand-in.

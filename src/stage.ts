@@ -4,7 +4,7 @@ import type { Team } from './team-layout'
 
 /** All coordinates outside the source artwork are in local panel points. */
 export type Viewport = {width:number; height:number; gap:number; zoom:number}
-export type Picture = {pose?:string; span?:number; parts:readonly Part[]; room:number; team?:Team; unread?:boolean; reaction?:boolean; drawnHalo?:boolean; haloFrame?:number; sleeping?:boolean; resting?:'idle'|'sleep'|'terminal'}
+export type Picture = {pose?:string; visiting?:number; span?:number; parts:readonly Part[]; room:number; team?:Team; unread?:boolean; reaction?:boolean; drawnHalo?:boolean; haloFrame?:number; sleeping?:boolean; resting?:'idle'|'sleep'|'terminal'}
 type Slot = {desk:number; helper:number; start:number; units:number}
 export type Place = Slot & {x:number; side:'left'|'right'; drop?:number}
 export type Layout = {places:Place[]; scale:number; y:number}
@@ -71,7 +71,7 @@ export function arrange(pictures:Picture[], {width,height,gap,zoom}:Viewport, pr
   const mains = pictures.map(main)
   const managed=pictures.some(p=>p.team)
   const minis = pictures.flatMap(({room,team},desk)=>Array.from({length:team?.slots.length??room},(_,i)=>({
-    desk, helper:i+1, start:(room-i-1)*HELPER_WIDTH, units:HELPER_WIDTH
+    desk, helper:i+1, start:(room-i-1)*HELPER_WIDTH, units:team?.widths?.[i]??HELPER_WIDTH
   })))
   const cap = Math.min(zoom,height/HEIGHT)
   const lane = gap ? (width-gap)/2 : width
@@ -125,12 +125,12 @@ export function arrange(pictures:Picture[], {width,height,gap,zoom}:Viewport, pr
   const places:Place[] = []
   const inset = Math.min(22,width*0.045)
   let end = width - Math.min(inset,Math.max(0,lane-total(right)*scale))
-  let remaining = right.filter(s=>s.helper).length
+  let remaining = total(right.filter(s=>s.helper))
   for (const s of right) {
     if (splitRow && s.helper && (!managed || pictures[s.desk].team!.side==='left')) {
-      end = width-lane+remaining*HELPER_WIDTH*scale
+      end = width-lane+remaining*scale
     }
-    if(s.helper)remaining--
+    if(s.helper)remaining-=s.units
     end -= s.units*scale
     places.push({...s,x:end,side:'right'})
   }
@@ -138,12 +138,12 @@ export function arrange(pictures:Picture[], {width,height,gap,zoom}:Viewport, pr
   // even at smaller zoom levels where there is space between the groups.
   let x = Math.max(0,lane-total(left)*scale)
   if (left[0]?.helper === 0) x = Math.min(inset,x)
-  remaining = left.filter(s=>s.helper).length
+  remaining = total(left.filter(s=>s.helper))
   for (const s of left) {
     if (s.helper && (!managed || pictures[s.desk].team!.side==='right')) {
-      x = lane-remaining*HELPER_WIDTH*scale
+      x = lane-remaining*scale
     }
-    if(s.helper)remaining--
+    if(s.helper)remaining-=s.units
     places.push({...s,x,side:'left'})
     x += s.units*scale
   }
@@ -231,5 +231,8 @@ export function compose(pictures:Picture[], viewport:Viewport, layout=arrange(pi
 export function locate(layout:Layout, x:number, y:number) {
   const slot = layout.places.find(s=>x>=s.x && x<s.x+s.units*layout.scale)
   if (!slot || y<layout.y+(slot.drop??0) || y>=layout.y+HEIGHT*layout.scale) return
-  return {desk:slot.desk, x:slot.start+(x-slot.x)/layout.scale, y:(y-layout.y-(slot.drop??0))/layout.scale}
+  const local=(x-slot.x)/layout.scale
+  // Keep the inverse mapping in the logical 38-unit helper space.
+  const unit=slot.helper && slot.units>HELPER_WIDTH ? HELPER_WIDTH/slot.units : 1
+  return {desk:slot.desk, x:slot.start+local*unit, y:(y-layout.y-(slot.drop??0))/layout.scale}
 }

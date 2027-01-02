@@ -2,7 +2,7 @@
 
 ## 中文
 
-解压整个文件夹。双击 `clawd-workbench.html` 离线查看 26 种动作。`previews` 里另有助手轮换、队形和原生计划模式的演示。这些演示使用模拟数据。
+解压整个文件夹。双击 `clawd-workbench.html` 离线查看 32 个场景，其中「外援」分类包含 6 个新场景。`previews` 里另有助手轮换、队形和原生计划模式的演示。这些演示使用模拟数据。
 
 **Windows 手动启动**　安装 Node.js 22.12 或更高版本及 npm，然后双击 `Busy Clawd for Codex.cmd`。首次运行会下载 Electron 和 Koffi。升级时先从系统托盘退出旧版，再启动新版。
 
@@ -19,7 +19,7 @@ codex plugin add busy-clawd-for-codex@clawd-pets
 
 ## English
 
-Extract the entire folder. Open `clawd-workbench.html` to explore 26 gestures offline. The `previews` folder contains simulated helper rotations, layouts and native Plan mode examples.
+Extract the entire folder. Open `clawd-workbench.html` to explore 32 scenes offline, including six guest and background scenes. The `previews` folder contains simulated helper rotations, layouts and native Plan mode examples.
 
 **Manual Windows launch** requires Node.js 22.12+ and npm. Double-click `Busy Clawd for Codex.cmd`. The first launch downloads Electron and Koffi. Quit a previous crew from the tray before upgrading.
 

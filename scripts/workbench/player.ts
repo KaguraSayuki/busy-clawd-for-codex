@@ -1,7 +1,21 @@
-import { actions, gestures, type Gesture } from '../../src/gestures'
-import { sample, frames } from './scenes'
+import { gestures as original, type Gesture as Desk } from '../../src/gestures'
+import { sample as sampleDesk, frames as deskFrames } from './scenes'
+import { sampleVisit, visits, visitNames, type VisitScene } from './visitors'
+
+type Gesture=Desk|VisitScene
+const gestures={...original,...visits}
+const isVisit=(id:Gesture):id is VisitScene=>Object.hasOwn(visits,id)
+const frames=(id:Gesture)=>isVisit(id)?Math.round(visits[id].duration*30):deskFrames(id)
+const sample=(kind:Gesture,frame:number,ring:boolean,thumb=false)=>
+  isVisit(kind)?sampleVisit(kind,frame,ring):sampleDesk(kind,frame,ring,thumb)
 
 const copy:Record<Gesture,string>={
+  dispatch:'委托单翻过一道弧线，正好落在小桌的收件盒里。蓝色标记代表 DSH。',
+  peek:'悄悄凑近屏幕，刚好被逮个正着。它赶紧跳回来，若无其事地吹起口哨。',
+  nap:'终端还亮着。Clawd 闭上眼眯一会儿，头顶只有 Zzz。灰色光环留给 Persistent 定时休眠。',
+  depart:'任务取消了。小家伙挥挥手，蹦蹦跳跳地离场。',
+  rescue:'小终端冒烟了！外援带着急救箱赶来。这里单独播放救援片段。',
+  nuzzle:'外援交回任务，蹭蹭脸颊，两只一起高兴得蹦起来。',
   bell:'叮！铃铛差点飞走了。它接住铃，扭过头等你拿主意。',
   book:'小短手扶着书，书页翻得飞快。',
   lens:'线索在哪儿？放大镜扫过代码，最后放大了自己的一只眼睛。',
@@ -32,6 +46,7 @@ const copy:Record<Gesture,string>={
 const groups:Record<string,Gesture[]>={
   '工作':['mcp','toaster','tailor','bell','note','bind','repair','stack','candy'],
   '探索':['lens','photo','book','drawer','globe','cursor'],
+  '外援':visitNames,
   '团队':['deal','handin','nest','inbox','watch','fire'],
   'Persistent':['run','pillow','sand','alarm','fan']
 }
@@ -42,8 +57,8 @@ const button=(id:string)=>byId<HTMLButtonElement>(id)
 const stage=byId<HTMLCanvasElement>('stage'), bar=byId<HTMLInputElement>('track')
 const pad=(v:number)=>String(v).padStart(2,'0')
 const requested=location.hash.slice(1) as Gesture
-let selection=actions.includes(requested)?requested:all[0],filter='全部',list=all
-let time=0, auto=!actions.includes(requested), halo=true, running=!matchMedia('(prefers-reduced-motion: reduce)').matches
+let selection=all.includes(requested)?requested:all[0],filter='全部',list=all
+let time=0, auto=!all.includes(requested), halo=true, running=!matchMedia('(prefers-reduced-motion: reduce)').matches
 let was=performance.now(), previous=-1
 const speed=byId<HTMLSelectElement>('slow')
 function draw(c:HTMLCanvasElement,kind:Gesture,frame:number,ring:boolean,thumb=false) {
@@ -172,7 +187,7 @@ window.addEventListener('keydown',e=>{
 library('全部')
 window.addEventListener('hashchange',()=>{
   const target=location.hash.slice(1) as Gesture
-  if(!actions.includes(target))return
+  if(!all.includes(target))return
   auto=false
   if(!list.includes(target))library('全部')
   select(target)

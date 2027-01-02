@@ -1,6 +1,6 @@
 {
   "name": "busy-clawd-for-codex",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "description": "Busy Clawd for Codex follows local conversations on Mac and Windows. Choose Clawd or one of seven clouds as a standalone pet.",
   "author": {
     "name": "KaguraSayuki, based on Busy Codex by RishiGitH and Busy Clawd by samyin999"
@@ -18,7 +18,7 @@
   "interface": {
     "displayName": "Busy Clawd for Codex",
     "shortDescription": "跟随本地 Codex 工作的像素小队",
-    "longDescription": "在 Mac 或 Windows 的 Codex 输入框上方，每个本地对话都有一只主 Clawd。小助手按各自的工作记录表演 25 种动作，先坐在主角身边，空间不足时自动轮换。原生计划模式下，Clawd 会画蓝图、切换工具并卷图交稿。插件读取近期本地会话记录，使用两条启动钩子和两条上下文压缩钩子。Windows 需先安装浮窗依赖。",
+    "longDescription": "在 Mac 或 Windows 的 Codex 输入框上方，每个本地对话都有一只主 Clawd。小助手按各自的工作记录表演 25 种动作，先坐在主角身边，空间不足时自动轮换。原生计划模式下，Clawd 会画蓝图、切换工具并卷图交稿。委托 DSH 等外部 AI 时可显示外援小桌，后台任务未结束时主角会守着终端打盹。插件读取近期本地会话记录，使用两条启动钩子和两条上下文压缩钩子。Windows 需先安装浮窗依赖。",
     "developerName": "KaguraSayuki",
     "category": "Productivity",
     "brandColor": "#D97757",

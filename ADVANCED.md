@@ -6,7 +6,11 @@ Clawd is a little orange crab that sits on the top edge of the Codex composer on
 
 ![Clawd and three helpers following a simulated Codex turn](docs/response.gif)
 
-## v2.2.0 · Helpers follow their own Clawd
+## v2.3.0 · Guest desks
+
+When Codex hands a job to DSH, Claude Code or another supported AI, a small desk opens next to Clawd. Watch the pair check in, celebrate a handoff or deal with a failure. [See six new scenes and supported commands](#visitors).
+
+### Helpers follow their own Clawd
 
 Helpers fill the seats beside their lead before moving across the timer. In this simulated run, ten helpers share six seats. The monitor shows `+4` for those waiting. Every six seconds, one seat changes hands. A helper that finishes or fails in the queue gets priority at the next change.
 
@@ -152,6 +156,32 @@ MCP tools with a dedicated gesture keep it. Other calls light up the hub, with u
 The treadmill and pillow need the Persistent halo. Archiving a thread or losing access to receipts never triggers the candy gesture. These 26 gestures follow local session events. The [standalone pet](README.md#pets) has its own set of animations.
 
 [Desktop setup](#install) · [Update instructions](#update-remove-or-develop) · [中文图鉴](README.md#desk)
+
+<a name="visitors"></a>
+### Outside help and background jobs
+
+<table>
+<tr>
+<td align="center" width="33%"><img src="docs/actions/visit-dispatch.gif" alt="Send a brief" width="100%"><br><b>Send a brief</b><br>A recognized external AI command starts or Antigravity returns a running task.</td>
+<td align="center" width="33%"><img src="docs/actions/visit-nap.gif" alt="Nap on watch" width="100%"><br><b>Nap on watch</b><br>The turn ends with a live job. The terminal stays lit. Only timed Persistent sleep has a silver halo.</td>
+<td align="center" width="33%"><img src="docs/actions/visit-peek.gif" alt="Peek" width="100%"><br><b>Peek</b><br>Clawd checks on a live task, gets caught and hops back whistling.</td>
+</tr>
+<tr>
+<td align="center" width="33%"><img src="docs/actions/visit-nuzzle.gif" alt="Nuzzle" width="100%"><br><b>Nuzzle</b><br>A direct zero exit or a confirmed Antigravity completion brings a cheek-to-cheek celebration.</td>
+<td align="center" width="33%"><img src="docs/actions/visit-rescue.gif" alt="First aid" width="100%"><br><b>First aid</b><br>A failed outside job or an Antigravity timeout brings out the first aid kit.</td>
+<td align="center" width="33%"><img src="docs/actions/visit-depart.gif" alt="Wave goodbye" width="100%"><br><b>Wave goodbye</b><br>The outside job is cancelled. A little wave, then a hop offstage.</td>
+</tr>
+</table>
+
+**Try DSH.** Keep using `dsh headless …` or `dsh --profile headless …` from a local Codex conversation. With `--json`, a blue tab marks the DSH screen and intermediate events recorded by Codex can show thinking, reading, editing, commands and replies. The companion never installs or launches a CLI or changes its arguments.
+
+The watcher also recognizes `agy -p`, `claude -p`, `codex exec`, `codex review`, `codex resume`, `opencode run`, `grok -p`, `gemini -p`, `copilot -p` and `cursor-agent -p`. A bare `agent -p` gets a neutral marker. Antigravity MCP uses `antigravity_start`, `antigravity_result` and `antigravity_cancel` to distinguish an accepted job from its outcome. Other MCP calls keep the switchboard animation.
+
+Guests use a 5/8-scale desk beside the requesting Clawd when space allows. They share helper seats, rotation and the display limit. Toggle **设置 → 动作 → 显示外援小桌和任务交接动作** to hide guests and handoffs. Background naps stay available.
+
+If the log only records an exit, you may see just the handoff. Only an attributable zero exit or explicit Antigravity completion earns a nuzzle. Help, version and maintenance commands, conditional chains and output piped into another program do not qualify. The gallery uses simulated jobs.
+
+The peek, nuzzle and shell parser adapt [M1yahanya-Yu](https://github.com/M1yahanya-Yu)’s work in [Busy Clawd for Antigravity #3](https://github.com/KaguraSayuki/busy-clawd-for-antigravity/pull/3) under the original [MIT](plugins/busy-clawd-for-codex/ANTIGRAVITY-LICENSE.txt) license.
 
 ### From a new request to a finished turn
 
@@ -328,6 +358,8 @@ Choose `--style blocks` for terminals with Unicode octants or `--style quarters`
 
 The plugin and standalone companions read recent local JSONL session logs under `$CODEX_HOME/sessions` (normally `~/.codex/sessions`). They prioritize active groups of agents over unrelated solo chats and keep a working group together while different windows receive updates. The newest active chat wins when no agents are running. In standalone mode, pass `--cwd /path/to/project` or `--session THREAD_ID`. Use `--home PATH` for a different Codex home.
 
+To identify guests, the watcher parses literal work commands, process handles, Antigravity task envelopes and optional structured DSH or Codex stream events in the existing Codex log. A guest can borrow a local CLI session’s pose only when its explicit thread ID and CLI metadata match. No outside session folders or process listings are scanned. Only a provider category, local animation numbers and poses reach the overlay. Missing heartbeats expire after the same quiet interval as background commands.
+
 The watcher matches retries with a bounded set of command fingerprints in memory for the current turn. Compaction hooks create single-use empty markers in the plugin data directory. A filename contains a hash of the session and turn IDs, the phase and the time. The watcher removes the markers on its next poll. It sends only animation cues to the overlay.
 
 Session records can contain prompts, code and tool output. Busy Clawd for Codex parses recent records locally and sends only animation state to the renderer. It stores no transcript and leaves Codex configuration and logs untouched. The plugin keeps a process ID, live action category, helper counts, placement mode and optional pause marker in its private data directory. The Windows worker sends animation state to its child process through an inherited IPC pipe. The Mac plugin exchanges animation state over a private single-use Unix socket. The browser view binds only to `127.0.0.1` on a random port, with a per-launch random URL. It serves only the four UI assets and animation state. Neither renderer uploads session content. The overlay uses window bounds and optionally queries the role, parent and bounds of Codex controls. It never requests text or performs actions via Accessibility. Geometry stays in memory.
@@ -339,7 +371,7 @@ Logs are a best-effort signal. The watcher reads up to 512 KiB at a time, consid
 Quit the old crew from the menu bar or tray. Check `codex plugin marketplace list` to identify the source of `clawd-pets`.
 
 - **GitHub, default branch**. Run `codex plugin marketplace upgrade clawd-pets` followed by `codex plugin add busy-clawd-for-codex@clawd-pets`.
-- **Pinned release**. Upgrading a pinned source keeps its tag. To switch, verify the source first, then run `codex plugin marketplace remove clawd-pets`, `codex plugin marketplace add KaguraSayuki/busy-clawd-for-codex --ref v2.2.0` and `codex plugin add busy-clawd-for-codex@clawd-pets`.
+- **Pinned release**. Upgrading a pinned source keeps its tag. To switch, verify the source first, then run `codex plugin marketplace remove clawd-pets`, `codex plugin marketplace add KaguraSayuki/busy-clawd-for-codex --ref v2.3.0` and `codex plugin add busy-clawd-for-codex@clawd-pets`.
 - **Local ZIP marketplace**. Keep the original marketplace folder. Replace its `plugins/busy-clawd-for-codex` with the full folder from the new ZIP and run `codex plugin add busy-clawd-for-codex@clawd-pets` again.
 
 After a plugin upgrade on Windows, run `npm run setup` in the new installed copy’s `runtime/windows` folder. Review any changed hooks and start a fresh local chat. On Mac, check the new helper’s positioning permission if prompted.

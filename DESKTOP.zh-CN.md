@@ -4,13 +4,13 @@
 
 ![Clawd 在执行、思考和定时打盹时的状态](docs/clawd-states.png)
 
-[26 种桌边动作图鉴](README.md#desk) · [更新已有安装](#upgrade) · [English guide](ADVANCED.md)
+[26 种桌边动作](README.md#desk) · [6 个外援和后台场景](README.md#visitors) · [更新已有安装](#upgrade) · [English guide](ADVANCED.md)
 
 ## 安装桌面版
 
 [三种队形](docs/actions/crew-layout.png) · [工位轮换](docs/actions/crew-replay.gif) · [助手动作](docs/actions/helper-actions.gif) · [计划模式](docs/actions/plan-and-tools.gif)
 
-**先看看新动作**　解压 [v2.2.0 桌面版 ZIP](https://github.com/KaguraSayuki/busy-clawd-for-codex/releases/download/v2.2.0/busy-clawd-for-codex-desktop.zip)，双击 `clawd-workbench.html`。空格暂停，左右方向键逐帧查看，上下方向键切换动作。图鉴使用模拟事件，无需连接 Codex。
+**先看看新动作**　解压 [v2.3.0 桌面版 ZIP](https://github.com/KaguraSayuki/busy-clawd-for-codex/releases/download/v2.3.0/busy-clawd-for-codex-desktop.zip)，双击 `clawd-workbench.html`。空格暂停，左右方向键逐帧查看，上下方向键切换动作。图鉴使用模拟事件，无需连接 Codex。
 
 **Windows 直接启动**　安装 Node.js 22.12 或更高版本（含 npm），解压[桌面版 ZIP](https://github.com/KaguraSayuki/busy-clawd-for-codex/releases/latest/download/busy-clawd-for-codex-desktop.zip)，双击解压目录里的 [Busy Clawd for Codex.cmd](Busy%20Clawd%20for%20Codex.cmd)。第一次运行会安装 Electron 和 Koffi。桌宠使用 Windows 自带的 .NET Framework 编译定位助手，保存在 `%APPDATA%\Busy Clawd for Codex`。无需运行下方插件命令。
 
@@ -42,11 +42,11 @@ codex plugin marketplace upgrade clawd-pets
 codex plugin add busy-clawd-for-codex@clawd-pets
 ```
 
-**曾固定到旧标签**　普通更新会保留原标签。若希望改为固定使用 v2.2.0，核对来源后重新添加该市场。
+**曾固定到旧标签**　普通更新会保留原标签。若希望改为固定使用 v2.3.0，核对来源后重新添加该市场。
 
 ```sh
 codex plugin marketplace remove clawd-pets
-codex plugin marketplace add KaguraSayuki/busy-clawd-for-codex --ref v2.2.0
+codex plugin marketplace add KaguraSayuki/busy-clawd-for-codex --ref v2.3.0
 codex plugin add busy-clawd-for-codex@clawd-pets
 ```
 
@@ -83,7 +83,15 @@ Windows 支持传统 Codex.exe 和 OpenAI.Codex 包内的 ChatGPT.exe。使用�
 - **显示范围** 限于当前空间里位于前台的 Codex 窗口。切走、切换桌面或最小化时会收起，并保留菜单栏或系统托盘入口。
 - **退出 Busy Clawd for Codex** 后，当前会话的后续消息不会重新启动它。插件在下次新建会话时恢复。Windows 双击版可再次双击启动。想要长期停用，可禁用两条启动钩子并退出浮窗。
 
+### 外援和后台任务
+
+打开 **设置 → 动作 → 显示外援小桌和任务交接动作**。外援默认开启，最先入座的外援穿小助手 1 的衣服。窄窗口先缩小桌，再和小助手轮换，连一个工位都摆不下时会在主角的显示器内轮播。设为「隐藏小助手」会一起隐藏外援。打开离线工作台的「外援」分类可逐帧查看 6 个场景。
+
+只有 Codex 调起且本地日志记录到的命令才会出现。[支持的入口](README.md#visitors)中，DSH 支持 `dsh headless` 和 `dsh --profile headless`，可带 `--json`、`--session-id` 或从标准输入读取。仅在能看到中间事件时展示具体进度。单独打开另一个终端运行 DSH 不会接入。普通后台命令在对话结束后仍有明确的运行句柄时，主角会在终端旁打盹。对话继续、任务退出或超时后恢复。
+
 ## 数据范围
+
+外援识别只解析现有 Codex 日志中的直接命令、运行句柄、Antigravity 任务状态和可选的 DSH、Codex 结构化事件。显式线程编号与本地 CLI 会话类型均匹配时，会把该会话的动作合并到外援小桌。插件不扫描其他工具的会话目录，不查询系统进程列表。浮窗只收到外援类别、临时动画编号和动作状态。
 
 浮窗按约 350 毫秒的间隔检查新事件。并行模式下，已在工作的主角结束、中断或报错时会短暂停留约 4 秒。用量受限的动画较长，会为它保留最多约 12 秒。未读回执单独决定红点和后续驻留时间。连续操作时，下一项工作可能会打断前一个动作。
 
